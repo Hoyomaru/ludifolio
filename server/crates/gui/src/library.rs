@@ -294,7 +294,7 @@ impl LibraryPage {
             cx,
             |this, r, window, cx| match r {
                 Ok(v) => {
-                    this.status = Some((format!("{} 作品を集めました。", v.count), true));
+                    this.status = Some(m::collected_text(v.count, &v.import_leftovers));
                     this.load(window, cx);
                 }
                 Err(e) => this.status = Some((e, false)),

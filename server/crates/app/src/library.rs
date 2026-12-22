@@ -65,6 +65,8 @@ pub struct Collected {
     pub count: usize,
     pub missing_dirs: Vec<String>,
     pub unreadable_dirs: Vec<String>,
+    /// 途中で止まった取り込みが残した作業用のフォルダ
+    pub import_leftovers: Vec<String>,
 }
 
 impl JobResult for Collected {}
@@ -112,6 +114,7 @@ pub fn start_collect(app: &App) -> Result<JobId<Collected>, ApiError> {
                 }
                 ctx.keep(CollectOutput {
                     items,
+                    import_leftovers: cands.leftovers.clone(),
                     missing,
                     unreadable: bad,
                 });
@@ -144,6 +147,7 @@ fn finish_collect(app: &App, _: Value, payload: Option<Payload>) -> Result<Value
         count: cat.items.len(),
         missing_dirs: out.missing,
         unreadable_dirs: out.unreadable,
+        import_leftovers: out.import_leftovers,
     }
     .into_value())
 }
@@ -324,6 +328,7 @@ pub fn register_finishers(app: &mut App) {
 
 /// 集めた目録（裏の処理から後始末へ）
 pub struct CollectOutput {
+    import_leftovers: Vec<String>,
     items: Vec<Item>,
     missing: Vec<String>,
     unreadable: Vec<String>,

@@ -17,20 +17,18 @@ use std::time::{Duration, Instant};
 /// 送られてくる中身の上限（AS の結果は数千行になる）
 const BODY_LIMIT: usize = 512 * 1024 * 1024;
 
-/// 待ち受けて、終わるまで動かす。on_started は待ち受けを始めた直後（画面を開く）、
-/// on_quit は終わる合図に気づいたとき（二重起動を防ぐ印を手放す）に、どちらもこのスレッドで呼ぶ
-pub fn run(app: Arc<App>, listener: std::net::TcpListener, on_started: impl FnOnce(), mut on_quit: impl FnMut()) -> Result<(), String> {
+/// 待ち受けて、終わるまで動かす（終わる合図のあとも、動いている処理の区切りまで待つ）
+pub fn run(app: Arc<App>, listener: std::net::TcpListener) -> Result<(), String> {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| format!("動かす準備ができません: {e}"))?;
-    // block_on の中身はこのスレッドで動くので、on_quit で Mutex を手放すのも、取ったこのスレッドになる
-    let result = rt.block_on(serve(app, listener, on_started, &mut on_quit));
+    let result = rt.block_on(serve(app, listener));
     rt.shutdown_timeout(Duration::from_secs(2));
     result
 }
 
-async fn serve(app: Arc<App>, listener: std::net::TcpListener, on_started: impl FnOnce(), on_quit: &mut dyn FnMut()) -> Result<(), String> {
+async fn serve(app: Arc<App>, listener: std::net::TcpListener) -> Result<(), String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let listener = tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
@@ -42,7 +40,6 @@ async fn serve(app: Arc<App>, listener: std::net::TcpListener, on_started: impl 
             })
             .await
     });
-    on_started();
 
     let mut w = Watch::default();
     let mut failure = None;
@@ -53,7 +50,7 @@ async fn serve(app: Arc<App>, listener: std::net::TcpListener, on_started: impl 
             failure = Some("待ち受けが止まりました".to_string());
             break;
         }
-        if w.quit_step(&app, on_quit) {
+        if w.quit_step(&app) {
             break;
         }
     }

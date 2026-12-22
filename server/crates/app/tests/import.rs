@@ -230,3 +230,44 @@ fn import_refused_while_playing_old() {
     srv.refused(start(&s(&zip), "1.10", true));
     assert!(!c.new.exists());
 }
+
+/// 古い版を消したあとで links.json を書けなくても、取り込みは済んだことになり、更新の一覧とライブラリは新しい版になる
+#[cfg(windows)]
+#[test]
+fn import_finishes_when_links_are_unwritable() {
+    let c = start_import("import-links", true, |_| {});
+    let zip = new_zip(&c.base.join("dl").join("a.zip"), &[("g/Game.exe", "new")]);
+    let links = c.base.join("data").join("links.json");
+    write(&links, r#"{"same":{},"diff":{}}"#);
+    let mut m = std::fs::metadata(&links).unwrap().permissions();
+    m.set_readonly(true);
+    std::fs::set_permissions(&links, m).unwrap();
+
+    let r = c.srv.job(start(&s(&zip), "v1.10", true));
+    assert!(r.old_removed && !c.old.exists() && c.new.exists());
+    assert!(r.notes.iter().any(|n| n.contains("links.json")), "{:?}", r.notes);
+    assert_eq!(c.srv.read(updates::view).rows[0].path, s(&c.new));
+    let items = c.srv.read(library::view).items;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].name, "RJ01000080 かくうのげーむ v1.10");
+    assert_eq!(items[0].memo, "二章まで");
+}
+
+/// 記録の置き場に書けないなら、新しい版を置く前に止まる（直してからやり直せる）
+#[test]
+#[cfg_attr(not(windows), ignore = "ごみ箱へ送るのは Windows だけ（ほかの OS では消してよいかを聞き返す）")]
+fn import_stops_before_placing_when_log_is_unwritable() {
+    let c = start_import("import-log", false, |_| {});
+    let zip = new_zip(&c.base.join("dl").join("a.zip"), &[("g/Game.exe", "new")]);
+    // フォルダのはずの所にファイルがある
+    let logs = c.base.join("data").join("rename-logs");
+    write(&logs, "x");
+    let (_, v) = c.srv.job_view(start(&s(&zip), "v1.10", true));
+    assert_eq!(v.state, JobState::Failed);
+    assert!(v.error.contains("始めませんでした"), "{}", v.error);
+    assert!(c.old.exists() && !c.new.exists());
+
+    std::fs::remove_file(&logs).unwrap();
+    assert!(c.srv.job(start(&s(&zip), "v1.10", true)).old_removed);
+    assert!(c.new.exists());
+}

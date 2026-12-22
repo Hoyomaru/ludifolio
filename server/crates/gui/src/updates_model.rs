@@ -248,6 +248,14 @@ pub fn import_result_lines(r: &Imported) -> Vec<String> {
     lines
 }
 
+/// 済んだことの文に、気をつけることを足す。（文, 気をつけることがないか）
+pub fn with_notes(mut text: String, notes: &[String]) -> (String, bool) {
+    for n in notes {
+        text.push_str(&format!("\n・{n}"));
+    }
+    (text, notes.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,6 +346,12 @@ mod tests {
         assert_eq!(shown_rows(&rows, " ALPHA "), vec![2, 0]);
         assert_eq!(shown_rows(&rows, "rj01000002"), vec![1]);
         assert!(shown_rows(&rows, "ない言葉").is_empty());
+    }
+
+    #[test]
+    fn notes_are_added() {
+        assert_eq!(with_notes("済み".into(), &[]), ("済み".into(), true));
+        assert_eq!(with_notes("済み".into(), &["a".into()]), ("済み\n・a".into(), false));
     }
 
     #[test]

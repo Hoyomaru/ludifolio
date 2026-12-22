@@ -194,10 +194,10 @@ pub fn result_text(r: &DedupeDeleted) -> (String, bool) {
         }
         lines.push(line);
     }
-    for n in &r.save_notes {
+    for n in &r.notes {
         lines.push(format!("・{n}"));
     }
-    (lines.join("\n"), !r.failed.is_empty() || !r.save_notes.is_empty())
+    (lines.join("\n"), !r.failed.is_empty() || !r.notes.is_empty())
 }
 
 /// パスを（上のフォルダ, 名前）に分ける

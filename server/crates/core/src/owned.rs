@@ -336,6 +336,14 @@ pub fn save_links(path: &Path, links: &Links) -> std::io::Result<()> {
     fsx::write_text_safely(path, &text)
 }
 
+/// フォルダを動かした（消した）あとで links.json を直せなかったときの知らせ
+pub fn links_not_updated(e: &std::io::Error) -> String {
+    format!(
+        "確かめた対応（links.json）の場所を直せませんでした（{}）。「照らし合わせる」で「持っている」に出なくなった作品は、もう一度確かめてください。",
+        fsx::error_text(e)
+    )
+}
+
 /// links.json をその場で読み直し、change で変えて保存する。戻り値は保存した中身。
 /// 裏の処理と画面の操作が同じファイルを書くので、書く直前に読み直す。読み直しから保存までは、
 /// PowerShell 版と同じ名前の Mutex（パスの MD5）で 1 つずつにする

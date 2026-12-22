@@ -175,7 +175,12 @@ fn restore_inner(ctx: &JobCtx, src: &Path, target: &Path, backup_dir: &Path, w: 
     ctx.message("ブックマークを戻しています…");
     let before = bookmark_file::backup_file(target, backup_dir, "before-restore")
         .map_err(|e| JobError::User(format!("ブックマークのバックアップを取れません: {}", fsx::error_text(&e))))?;
-    std::fs::copy(src, target).map_err(|e| JobError::User(format!("バックアップを戻せません: {}", fsx::error_text(&e))))?;
+    fsx::replace_with_copy(src, target).map_err(|e| {
+        JobError::User(format!(
+            "バックアップを戻せません（ブックマークは前のままです）: {}",
+            fsx::error_text(&e)
+        ))
+    })?;
     Ok(Restored::Done {
         file,
         before: leaf(&before),

@@ -1,9 +1,10 @@
-// Ludifolio：拡張機能が古いままになっていないかを確かめる。
+// Ludifolio：拡張機能が古いままになっていないかを確かめる。あわせて、# で渡されたリストや合言葉をページから隠す（lib/page-hash.ts）。
 // Ludifolio は AS・DLsite を開く URL の # の後ろに「&gpt-ext=<Ludifolio の中にある拡張機能の版>」を付ける。
 // document_start で、ページ（AS Patch Finder・ブックマーク係）が # を読む前にそれを外し、自分の版より新しければ
 // 「edge://extensions で再読み込みを押してください」と出す（展開して読み込んだ拡張機能は、ファイルを新しくしても自動では変わらない）。
 import { browser } from 'wxt/browser';
 import { compareVersions, splitExt } from '../lib/ext-version';
+import { publicHash, stashHash } from '../lib/page-hash';
 
 export default defineContentScript({
   matches: ['https://www.anime-sharing.com/search/*', 'https://anime-sharing.com/search/*', 'https://www.dlsite.com/maniax/*'],
@@ -12,8 +13,12 @@ export default defineContentScript({
   noScriptStartedPostMessage: true,
   main() {
     const { hash, want } = splitExt(location.hash);
+    // 作品のリスト・合言葉・ブックマークの操作も、ページのスクリプト（アクセス解析など）が読む前に外す
+    const shown = publicHash(hash);
+    if (shown != null) stashHash(hash);
+    if (!want && shown == null) return;
+    history.replaceState(history.state, '', location.pathname + location.search + (shown ?? hash));
     if (!want) return;
-    history.replaceState(history.state, '', location.pathname + location.search + hash);
     const have = browser.runtime.getManifest().version;
     if (compareVersions(want, have) <= 0) return;
 

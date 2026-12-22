@@ -13,6 +13,8 @@ export interface KvStore {
   ready: Promise<void>;
   get(key: string): unknown;
   set(key: string, value: unknown): void;
+  // 書き終えたとき（書けなければ e に理由）。書き込みはあとから済むので、set の失敗はここでしか分からない
+  onSave: (key: string, e: Error | null) => void;
 }
 
 export function openStore(): KvStore {
@@ -40,20 +42,23 @@ export function openStore(): KvStore {
     }
   });
 
-  return {
+  const store: KvStore = {
     ready,
+    onSave: () => {},
     get: (key) => (Object.hasOwn(copy, key) ? copy[key] : undefined),
     set(key, value) {
       copy[key] = value;
       if (!pending[key]) pending[key] = [];
       pending[key].push(value);
-      browser.storage.local.set({ [key]: value }).catch((e) => {
+      browser.storage.local.set({ [key]: value }).then(() => store.onSave(key, null), (e) => {
         const mine = pending[key], i = mine ? mine.indexOf(value) : -1;
         if (i >= 0) mine?.splice(i, 1);
         console.error('[Ludifolio] 保存に失敗しました', key, e);
+        store.onSave(key, e instanceof Error ? e : new Error(String(e)));
       });
     },
   };
+  return store;
 }
 
 export const AUTO_KEY = 'apf-auto';
@@ -68,11 +73,17 @@ export const REV_KEY = 'apf-rev';
 export class ApfData {
   // 自動検索の保存。変えるときは必ず mutateAuto を通す
   readonly auto: ApfAuto;
-  // apf-auto を保存できなかったとき（画面に知らせる）
-  onSaveError: (e: Error) => void = () => {};
+  // 保存できなかったとき（e に理由）と、そのあと全部保存できたとき（null）に呼ぶ（画面に知らせる）
+  onSave: (e: Error | null) => void = () => {};
+  private readonly unsaved = new Set<string>();
 
   constructor(private readonly kv: KvStore, private readonly legacy: Storage | null) {
     this.auto = this.loadAuto();
+    kv.onSave = (key, e) => this.saved(key, e);
+  }
+  private saved(key: string, e: Error | null): void {
+    if (e) this.unsaved.add(key); else if (!this.unsaved.delete(key)) return;
+    if (e || !this.unsaved.size) this.onSave(e);
   }
 
   // 保存したときの形（JSON から読んだまま）
@@ -120,7 +131,7 @@ export class ApfData {
   private saveAuto(): void {
     this.auto.lists[this.auto.list] = this.auto.queue;
     try { this.save(AUTO_KEY, this.auto); }
-    catch (e) { this.onSaveError(e as Error); }
+    catch (e) { this.saved(AUTO_KEY, e as Error); }
   }
   // auto を変えるときは必ずこれを通す。保存領域から読み直してから fn で変えて書く
   // （AS のタブを 2 つ開いていても、片方の保存で、もう片方の検索結果や設定を消さないように）

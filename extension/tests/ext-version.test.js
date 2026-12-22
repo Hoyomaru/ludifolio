@@ -6,6 +6,7 @@ import { test, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import extVersion from '../entrypoints/ext-version.content';
 import { compareVersions, splitExt } from '../lib/ext-version';
+import { publicHash, takeHash } from '../lib/page-hash';
 
 // # が hash のページで、版が have の拡張機能の content script を動かす
 function run(hash, have) {
@@ -32,11 +33,26 @@ test('ext-version: 版の比べ方と、# の後ろの版の取り出し', () =>
 
 test('ext-version: 付いた版はページが読む前に外し、自分より新しいときだけ知らせる', () => {
   const older = run('#apf-auto=RJ00000001&gpt-ext=2.2.0', '2.1.0');
-  assert.deepEqual(older.replaced, ['/search/#apf-auto=RJ00000001']);
+  assert.deepEqual(older.replaced, ['/search/#apf-auto']);
   assert.equal(older.shown.length, 1);
   const same = run('#apf-auto=RJ00000001&gpt-ext=2.1.0', '2.1.0');
-  assert.deepEqual(same.replaced, ['/search/#apf-auto=RJ00000001']);
+  assert.deepEqual(same.replaced, ['/search/#apf-auto']);
   assert.equal(same.shown.length, 0);
-  const none = run('#apf-auto=RJ00000001', '2.1.0');
+  const none = run('#apf-auto', '2.1.0');
   assert.deepEqual(none.replaced, []);
+});
+
+test('page-hash: リストと合言葉はページが読む前に外し、使う側が 1 回だけ取り出す', () => {
+  takeHash();
+  const owned = '#apf-owned=RJ00000001~1.0&apf-return=18999.' + 'a'.repeat(32);
+  assert.deepEqual(run(owned + '&gpt-ext=2.1.0', '2.1.0').replaced, ['/search/#apf-auto']);
+  assert.equal(takeHash(), owned);
+  assert.equal(takeHash(), null);
+  // 版が付いていなくても外す
+  assert.deepEqual(run('#gpt-bookmarks=%7B%7D', '2.1.0').replaced, ['/search/']);
+  assert.equal(takeHash(), '#gpt-bookmarks=%7B%7D');
+  // ほかの # には触らない（版だけ外す）
+  assert.equal(publicHash('#apf-auto'), null);
+  assert.deepEqual(run('#post-1&gpt-ext=2.1.0', '2.1.0').replaced, ['/search/#post-1']);
+  assert.equal(takeHash(), null);
 });

@@ -34,6 +34,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `extension/entrypoints/` | 入口（TypeScript）。`background.ts`（service worker。ブックマーク係の書き換えと、AS Patch Finder の通信の受け口）、`bookmark-panel.content.ts`（ブックマーク係のパネル）、`apf.content.ts`（AS Patch Finder を始める）、`ext-version.content.ts`（Ludifolio が URL に付けた `&gpt-ext=<版>` をページが読む前に外し、拡張機能のほうが古ければ「再読み込みを押してください」と出す）。どのページで動くか（`matches`・`runAt`）は各ファイルに書く。ページやブラウザを触る処理は `main()` の中に書く（組み立てのときに Node で読まれるため） |
 | `extension/lib/bookmark-ops.ts` | ブックマーク係の判定（何を消す・足す・移すか。画面もブラウザも触らない）と、頼み・答えの形 |
 | `extension/lib/apf/` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの）。`index.ts`（ページを見て始める）、`types.ts`（保存の形などのデータの形）、`parse.ts`（解析。画面を触らない）、`store.ts`（保存の写しと `mutateAuto`）、`fetch.ts`（`background.ts` に頼む通信）、`revisions.ts`（DLsite の更新情報）、`works.ts`（作品の印）、`dom.ts`（画面の小さな部品）、`search-page.ts`（検索結果の整理）、`auto-panel.ts`（自動検索のパネル）、`forum-page.ts`（フォーラム・スレッドの印）、`dlsite-box.ts`（DLsite の作品ページの箱） |
+| `extension/lib/page-hash.ts` | URL の `#` で渡された作品のリスト・合言葉・ブックマークの操作を、ページのスクリプトから隠す。`ext-version.content.ts` が `document_start` で外して置き、AS Patch Finder とブックマーク係が 1 回だけ取り出す |
 | `extension/lib/ext-version.ts` | 版を比べる・URL の `#` から版を外す（`ext-version.content.ts` とテストが使う） |
 | `extension/tsconfig.json` | 拡張機能の型の確かめ（`tsc`。`strict`。下の「テスト」）の設定 |
 | `extension/public/icons/` | 拡張機能のアイコン（16・32・48・128） |

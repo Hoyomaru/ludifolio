@@ -4,7 +4,7 @@
 use super::now_text;
 use crate::fsx;
 use crate::pathsep::SEP;
-use crate::settings::read_json;
+use crate::settings::read_saved;
 use crate::title::{ci_eq, ci_key, lower_invariant, upper_invariant};
 use crate::values::{get_ci, ps_string, truthy};
 use serde_json::{Map, Value, json};
@@ -93,19 +93,10 @@ fn note_of(v: &Value) -> Note {
 }
 
 /// library-notes.json（形: { items: { 鍵: { mark; memo; exe; at } } }）。
-/// ないときは空。壊れていたら横に写して空。前の版が書いた遊んだ時間（playSeconds・lastPlayed・playCount）は読まない（次に書くときに消える）
-pub fn read_notes(path: &Path) -> Notes {
+/// ないときは空。壊れていたら横に写して空。読めなければ Err。前の版が書いた遊んだ時間（playSeconds・lastPlayed・playCount）は読まない（次に書くときに消える）
+pub fn read_notes(path: &Path) -> Result<Notes, crate::error::ReadError> {
     let mut notes = Notes::default();
-    if !path.exists() {
-        return notes;
-    }
-    let v = match read_json(path) {
-        Ok(v) => v,
-        Err(_) => {
-            let _ = fsx::save_broken_copy(path);
-            return notes;
-        }
-    };
+    let Some(v) = read_saved(path)? else { return Ok(notes) };
     if let Some(o) = v
         .as_object()
         .and_then(|o| get_ci(o, "items"))
@@ -116,7 +107,7 @@ pub fn read_notes(path: &Path) -> Notes {
             notes.set(k, note_of(n));
         }
     }
-    notes
+    Ok(notes)
 }
 
 pub fn save_notes(path: &Path, notes: &Notes) -> std::io::Result<()> {

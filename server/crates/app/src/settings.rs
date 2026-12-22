@@ -10,25 +10,19 @@ use crate::values::set_ci;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
-/// ファイルの中身（知らない項目も残すため、読んだままの形）。ないときは初回の形（見つかったブラウザのブックマークを 1 つ）
-fn read_raw(app: &App) -> Value {
-    let path = &app.paths.settings;
-    if path.exists() {
-        // 読めない（壊れている）ときは、横に写しを残して初回の形で続ける（画面から設定し直せるように。写しは帯で知らせる）
-        match read_json(path) {
-            Ok(v) => return v,
-            Err(_) => {
-                let _ = fsx::save_broken_copy(path);
-            }
-        }
+/// ファイルの中身（知らない項目も残すため、読んだままの形）。ないときは初回の形（見つかったブラウザのブックマークを 1 つ）。
+/// 壊れているときも、横に写しを残して初回の形で続ける（画面から設定し直せるように。写しは帯で知らせる）。読めなければ Err
+fn read_raw(app: &App) -> Result<Value, ApiError> {
+    if let Some(v) = read_saved(&app.paths.settings)? {
+        return Ok(v);
     }
     let first: Vec<String> = find_browser_bookmarks().into_iter().take(1).map(|b| b.path).collect();
-    json!({ "Sources": first, "GameDirs": [], "Depth": 2, "Threshold": 0.6, "BookmarkFolder": "", "ExtensionReady": false })
+    Ok(json!({ "Sources": first, "GameDirs": [], "Depth": 2, "Threshold": 0.6, "BookmarkFolder": "", "ExtensionReady": false }))
 }
 
 /// 今の設定（画面の操作と裏の処理の両方から使う）
 pub fn current(app: &App) -> Result<Settings, ApiError> {
-    to_dto(&read_raw(app))
+    to_dto(&read_raw(app)?)
 }
 
 /// 設定の変える所（None は変えない）
@@ -54,7 +48,7 @@ fn threshold_error() -> ApiError {
 
 /// 設定を変えて保存する。答えは保存したあとの設定
 pub fn update(app: &App, p: &SettingsPatch) -> Result<Settings, ApiError> {
-    let mut raw = read_raw(app);
+    let mut raw = read_raw(app)?;
     if !raw.is_object() {
         raw = Value::Object(Map::new());
     }

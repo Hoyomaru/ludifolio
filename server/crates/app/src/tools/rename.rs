@@ -349,7 +349,7 @@ pub fn start_rename_collect(app: &App) -> Result<JobId<RenameCollected>, ApiErro
                 };
                 ctx.check_cancel()?;
                 ctx.message("名前を変えるフォルダを集めています…");
-                let links = owned::read_links(&links_path);
+                let links = owned::read_links(&links_path)?;
                 let wish = crate::updates::owned_wishlist(&s.sources, &s.bookmark_folder, &backup_dir)?;
                 let known = rename::rename_targets(&wish, &cands, s.threshold, Some(&links), &s.game_dirs);
                 let mut excl = exclude;
@@ -371,7 +371,8 @@ fn finish_rename_collect(app: &App, _: Value, payload: Option<Payload>) -> Resul
     let targets = payload
         .and_then(|p| p.0.downcast::<Vec<RenameRow>>().ok())
         .ok_or_else(|| ApiError::Bug("集めた一覧がありません".into()))?;
-    let cache = identify::read_search_cache(&search_cache_path(app));
+    // 前の検索の結果は、読めなくても集めた一覧は出す（書かないので、中身は消えない）
+    let cache = identify::read_search_cache(&search_cache_path(app)).unwrap_or_default();
     let mut st = app.rename();
     st.targets = *targets;
     st.collected = true;
@@ -404,7 +405,7 @@ pub fn start_rename_search(app: &App) -> Result<(JobId<RenameSearched>, usize), 
     if !app.rename().collected {
         return Err(not_collected());
     }
-    let terms = rename_search_terms(&app.rename(), &identify::read_search_cache(&search_cache_path(app)));
+    let terms = rename_search_terms(&app.rename(), &identify::read_search_cache(&search_cache_path(app))?);
     let fake = read_fake_dlsite(app)?;
     let n = terms.len();
     let id = app
@@ -476,12 +477,17 @@ fn finish_rename_search(app: &App, _: Value, payload: Option<Payload>) -> Result
         .and_then(|p| p.0.downcast::<SearchOutput>().ok())
         .ok_or_else(|| ApiError::Bug("検索の結果がありません".into()))?;
     let path = search_cache_path(app);
-    let mut cache = identify::read_search_cache(&path);
+    let saved = identify::read_search_cache(&path);
+    // 前の結果を読めなければ書かない（今回の分だけで上書きすると、前の分が消える）
+    let can_save = saved.is_ok();
+    let mut cache = saved.unwrap_or_default();
     for (k, e) in out.results {
         cache.set(&k, e);
     }
     // 書けなくても、今回の一覧には使う
-    let _ = identify::save_search_cache(&path, &cache);
+    if can_save {
+        let _ = identify::save_search_cache(&path, &cache);
+    }
     let mut st = app.rename();
     rename::set_search_results(&mut st.targets, &cache);
     let titles = st.titles.clone();
@@ -850,13 +856,13 @@ mod tests {
             },
         );
         identify::save_search_cache(&path, &c).unwrap();
-        let back = identify::read_search_cache(&path);
+        let back = identify::read_search_cache(&path).unwrap();
         assert_eq!(back.len(), 2);
         assert!(identify::search_needed(&back, "abc"));
         assert!(!identify::search_needed(&back, "OK"));
         assert!(identify::search_needed(&back, "ない"));
         std::fs::write(&path, "{ 壊れた").unwrap();
-        assert!(identify::read_search_cache(&path).is_empty());
+        assert!(identify::read_search_cache(&path).unwrap().is_empty());
         assert!(
             std::fs::read_dir(&d)
                 .unwrap()

@@ -616,3 +616,40 @@ fn check_follows_updates_screen() {
     // It: AS の結果があれば、その作品の欄に出る
     assert_eq!(check_row(&c, "RJ01000001").as_cell.as_ref().unwrap().version, "v1.10");
 }
+
+/// ほかのソフトが設定のファイルを開いていて読めないときは、変えずに断る（前は、空の設定で上書きしていた）
+#[cfg(windows)]
+#[test]
+fn held_settings_are_not_overwritten() {
+    use ludifolio_app::settings::{self, SettingsPatch};
+    use std::os::windows::fs::OpenOptionsExt;
+    let t = temp_dir("held-settings");
+    let data = t.join("data");
+    let games = t.join("ゲーム");
+    mkdirs(&[&data, &games]);
+    let srv = Srv::start(&data, |_| {});
+    let depth = |d: i32| SettingsPatch {
+        depth: Some(d),
+        ..SettingsPatch::default()
+    };
+    srv.write(|app| {
+        settings::update(
+            app,
+            &SettingsPatch {
+                game_dirs: Some(vec![s(&games)]),
+                ..depth(2)
+            },
+        )
+    });
+    let p = data.join("settings.json");
+    let before = std::fs::read(&p).unwrap();
+    // 読むのは断り、差し替えるのは許す（FILE_SHARE_DELETE）
+    let f = std::fs::OpenOptions::new().read(true).share_mode(4).open(&p).unwrap();
+    let why = srv.refused(|app| settings::update(app, &depth(3)));
+    drop(f);
+    assert!(why.contains("settings.json を読めません"), "{why}");
+    assert_eq!(std::fs::read(&p).unwrap(), before);
+    let after = srv.write(|app| settings::update(app, &depth(3)));
+    assert_eq!(after.depth, 3);
+    assert_eq!(after.game_dirs, vec![s(&games)]);
+}

@@ -318,7 +318,7 @@ pub struct NewVersion {
 
 /// 取り込みの計画（持っている作品を状態ファイルから探してから）
 fn new_version_plan(app: &App, nv: &NewVersion) -> Result<ImportPlan, ApiError> {
-    let st = updates::read_now(app);
+    let st = updates::read_now(app)?;
     let Some(o) = st.owned.iter().find(|o| ci_eq(&o.code, &nv.code)) else {
         return Err(ApiError::User(
             "その作品が見つかりません。「AS で更新を調べる」をやり直してください。".into(),
@@ -463,7 +463,7 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
         .and_then(|p| p.0.downcast::<ImportOutput>().ok())
         .ok_or_else(|| ApiError::Bug("取り込みの結果がありません".into()))?;
     let r = &out.result;
-    let mut st = updates::read_now(app);
+    let mut st = updates::read_now(app)?;
     for o in st.owned.iter_mut().filter(|o| ci_eq(o.path.trim_end_matches(SEP), &r.old_path)) {
         updates::set_owned_path(o, &r.new_path);
     }

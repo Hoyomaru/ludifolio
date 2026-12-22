@@ -837,7 +837,7 @@ mod tests {
             .collect();
         assert!(names.contains(&"作品 v1.0a".to_string()), "{names:?}");
         assert!(Path::new(&r.log).with_extension("links.json").exists());
-        let moved = owned::read_links(&links);
+        let moved = owned::read_links(&links).unwrap();
         assert_eq!(
             moved.same_get("RJ01000001"),
             Some(win(&format!("{}\\中", games.join("作品 v1.0a").display())).as_str())
@@ -847,7 +847,7 @@ mod tests {
         assert_eq!((u.done, u.skipped.len()), (1, 0));
         assert!(std::fs::read_dir(&games).unwrap().any(|e| e.unwrap().file_name() == "作品 V1.0A"));
         assert_eq!(
-            owned::read_links(&links).same_get("RJ01000001"),
+            owned::read_links(&links).unwrap().same_get("RJ01000001"),
             Some(win(&format!("{a_s}\\中")).as_str())
         );
         // 2 回目は何もしない

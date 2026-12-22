@@ -108,28 +108,87 @@ fn read_live_lock(path: &Path) -> Option<(u16, String, u32)> {
     sys::process_alive(pid).then_some((port, token, pid))
 }
 
-/// 動いている Ludifolio に「窓を前に出して」と頼む（POST /api/show）。答えが 200 なら true
-fn ask_show(port: u16, token: &str) -> bool {
+/// 「窓を前に出して」と頼んだ答え
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shown {
+    /// 窓を前に出した
+    Yes,
+    /// 終わる途中（動いている処理を区切りまで終えている）
+    Ending,
+    /// 答えがない（起動の途中・終わる直前など）
+    NoAnswer,
+}
+
+/// 動いている Ludifolio に「窓を前に出して」と頼む（POST /api/show）
+fn ask_show(port: u16, token: &str) -> Shown {
     use std::io::{Read, Write};
     let Ok(mut s) = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(3))
     else {
-        return false;
+        return Shown::NoAnswer;
     };
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
     let req = format!(
         "POST /api/show HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Owned-Token: {token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     );
-    if s.write_all(req.as_bytes()).is_err() {
-        return false;
-    }
     let mut head = [0u8; 12];
-    s.read_exact(&mut head).is_ok() && head.starts_with(b"HTTP/1.1 200")
+    if s.write_all(req.as_bytes()).is_err() || s.read_exact(&mut head).is_err() {
+        return Shown::NoAnswer;
+    }
+    match &head[9..] {
+        b"200" => Shown::Yes,
+        b"409" => Shown::Ending,
+        _ => Shown::NoAnswer,
+    }
+}
+
+/// ほかの Ludifolio が印を持っていたとき、答えがないまま待つ時間
+const NO_ANSWER_WAIT: Duration = Duration::from_secs(30);
+/// 終わる途中と分かってから、知らせの窓を出すまで（ふつうは 1 秒もかからずに終わるので、すぐには出さない）
+const ENDING_NOTICE_AFTER: Duration = Duration::from_secs(2);
+
+/// 二重起動を防ぐ印を取る。ほかが持っていれば ask（窓を前に出してもらう）で様子を聞き、
+/// 出してもらえたら None（こちらは終わる）。終わる途中なら、終わるのを待って印を取る
+/// （前の処理がまだファイルを動かしたり記録を書いたりしている間に、2 つ目が同じ data を使わないように）。
+/// 待ちが長いときは on_ending を 1 回だけ呼ぶ
+fn take_turn(
+    acquire: impl Fn() -> Result<InstanceMutex, String>,
+    ask: impl Fn() -> Shown,
+    on_ending: impl FnOnce(),
+    no_answer_wait: Duration,
+    notice_after: Duration,
+) -> Result<Option<InstanceMutex>, String> {
+    let mut until = Instant::now() + no_answer_wait;
+    let mut ending_since: Option<Instant> = None;
+    let mut on_ending = Some(on_ending);
+    loop {
+        let m = acquire()?;
+        if m.held() {
+            return Ok(Some(m));
+        }
+        drop(m);
+        match ask() {
+            Shown::Yes => return Ok(None),
+            Shown::Ending => {
+                let since = *ending_since.get_or_insert_with(Instant::now);
+                until = Instant::now() + no_answer_wait;
+                if since.elapsed() >= notice_after
+                    && let Some(f) = on_ending.take()
+                {
+                    f();
+                }
+            }
+            Shown::NoAnswer if Instant::now() >= until => return Ok(None),
+            Shown::NoAnswer => {}
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::NaiveDateTime) -> Result<i32, String> {
     // ---------- 二重起動の防止 ----------
-    // 置き場ごとの名前付き Mutex を、動いている間ずっと持つ（終わる途中になったら手放す）。
-    // 取れなければ、ほかが動いている（か起動している途中）なので、その lock ができるのを待って、そちらの窓を前に出してもらい、終わる
+    // 置き場ごとの名前付き Mutex を、終わるまでずっと持つ（窓を閉じたあと、動いている処理を区切りまで待つ間も）。
+    // 取れなければ、ほかが動いている（か起動している途中）なので、その lock ができるのを待って、そちらの窓を前に出してもらい、終わる。
+    // そちらが終わる途中なら、終わるのを待ってから起動する（take_turn）
     // -DataDir がないときは、前の置き場（exe の横）から data\ へ引っ越す。前の版が前の置き場で動いていれば、
     // そちらの窓を前に出して終わる（データを使っている最中なので、移すのは閉じたあとの起動で）
     let old_place = a.data_dir.is_none().then(|| app_root.clone());
@@ -143,24 +202,29 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
         return Ok(0);
     }
     let paths = Paths::new(app_root, data_dir);
-    let mut mutex =
-        InstanceMutex::try_acquire(&instance_mutex_name(&paths.data_dir)).map_err(|e| format!("二重起動を防ぐ印を作れません: {e}"))?;
-    if !mutex.held() {
-        // 前の版（v3 まで）は同じ名前の Mutex を持ち、起動中の印を前の名前で書く
-        let old_lock = paths.data_dir.join(relocate::OLD_LOCK);
-        let until = Instant::now() + Duration::from_secs(30);
-        while Instant::now() < until {
-            if let Some((port, token, pid)) = read_live_lock(&paths.lock).or_else(|| read_live_lock(&old_lock)) {
-                if !a.no_browser {
-                    sys::allow_foreground(pid);
-                    ask_show(port, &token);
-                }
-                break;
+    let mutex_name = instance_mutex_name(&paths.data_dir);
+    // 前の版（v3 まで）は同じ名前の Mutex を持ち、起動中の印を前の名前で書く
+    let old_lock = paths.data_dir.join(relocate::OLD_LOCK);
+    let turn = take_turn(
+        || InstanceMutex::try_acquire(&mutex_name).map_err(|e| format!("二重起動を防ぐ印を作れません: {e}")),
+        || match read_live_lock(&paths.lock).or_else(|| read_live_lock(&old_lock)) {
+            None => Shown::NoAnswer,
+            // 窓を使わない起動（テスト用）は、動いていると分かれば終わる
+            Some(_) if a.no_browser => Shown::Yes,
+            Some((port, token, pid)) => {
+                sys::allow_foreground(pid);
+                ask_show(port, &token)
             }
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        return Ok(0);
-    }
+        },
+        || {
+            std::thread::spawn(|| {
+                shell::notice_box("前の Ludifolio が、動いていた処理を区切りまで終えています。\n\n終わったら、窓を自動で開きます。");
+            });
+        },
+        NO_ANSWER_WAIT,
+        ENDING_NOTICE_AFTER,
+    )?;
+    let Some(mut mutex) = turn else { return Ok(0) };
     // 印を持ってから名前を変える・移す（2 つ同時に起動しても、するのは 1 つだけ）
     // 前の版（v3 まで）が置き場に残した起動中の印（動いていないのは、Mutex を取れたことで確かめた）
     let _ = std::fs::remove_file(paths.data_dir.join(relocate::OLD_LOCK));
@@ -221,34 +285,31 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     let window = !a.no_browser && cfg!(windows);
     let app = Arc::new(App::new(a, paths, port, token, started_at));
     let result = if window {
-        serve_with_gui(app, listener, &mut mutex)
+        serve_with_gui(app, listener)
     } else {
-        // 終わる合図に気づいたら Mutex を手放す（2 つ目の起動が待ち受けられるように）
-        ludifolio_http::run(app, listener, || {}, || mutex.release())
+        ludifolio_http::run(app, listener)
     };
-    mutex.release();
-    // 自分の lock なら消す
+    // 自分の lock なら消す。印は最後に手放す（次の起動が書いた lock を消さないように）
     if read_lock_pid(&lock_path) == Some(std::process::id()) {
         let _ = std::fs::remove_file(&lock_path);
     }
+    mutex.release();
     result.map(|_| 0)
 }
 
 /// GPUI の画面。待ち受けは別のスレッドで動かし、このスレッドで窓を動かす（GPUI は最初のスレッドで動かす）。
-/// 窓を閉じたら、すぐ終わる合図を出す（「終了」と同じ。動いている処理があれば区切りまで待つ）。
-/// 二重起動を防ぐ印は、取ったこのスレッドで、窓を閉じたらすぐ手放す（処理の区切りを待つ間も、次の起動が待ち受けられるように）
+/// 窓を閉じたら、すぐ終わる合図を出す（「終了」と同じ。動いている処理があれば区切りまで待つ）
 #[cfg(windows)]
-fn serve_with_gui(app: Arc<App>, listener: std::net::TcpListener, mutex: &mut InstanceMutex) -> Result<(), String> {
+fn serve_with_gui(app: Arc<App>, listener: std::net::TcpListener) -> Result<(), String> {
     let server_app = app.clone();
-    let server = std::thread::spawn(move || ludifolio_http::run(server_app, listener, || {}, || {}));
+    let server = std::thread::spawn(move || ludifolio_http::run(server_app, listener));
     ludifolio_gui::run(app.clone());
     app.life().running = false;
-    mutex.release();
     server.join().unwrap_or_else(|_| Err("待ち受けが止まりました".into()))
 }
 
 #[cfg(not(windows))]
-fn serve_with_gui(_app: Arc<App>, _listener: std::net::TcpListener, _mutex: &mut InstanceMutex) -> Result<(), String> {
+fn serve_with_gui(_app: Arc<App>, _listener: std::net::TcpListener) -> Result<(), String> {
     unreachable!("窓は Windows だけ")
 }
 
@@ -294,12 +355,73 @@ mod tests {
             s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
             String::from_utf8_lossy(&buf[..n]).to_string()
         });
-        assert!(ask_show(port, "abc123"));
+        assert_eq!(ask_show(port, "abc123"), Shown::Yes);
         let req = server.join().unwrap();
         assert!(req.starts_with("POST /api/show HTTP/1.1\r\n"), "{req}");
         assert!(req.contains("X-Owned-Token: abc123\r\n"), "{req}");
-        // 待ち受けていなければ false（閉じた port）
+        // 待ち受けていなければ答えなし（閉じた port）
         let closed = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-        assert!(!ask_show(closed, "t"));
+        assert_eq!(ask_show(closed, "t"), Shown::NoAnswer);
+    }
+
+    #[test]
+    fn ask_show_tells_ending() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = vec![0u8; 1024];
+            let _ = s.read(&mut buf).unwrap();
+            s.write_all(b"HTTP/1.1 409 Conflict\r\nContent-Length: 0\r\n\r\n").unwrap();
+        });
+        assert_eq!(ask_show(port, "t"), Shown::Ending);
+        server.join().unwrap();
+    }
+
+    /// 別のスレッドで印を持ち、ms たったら手放す
+    fn hold(name: &str, ms: u64) -> std::thread::JoinHandle<()> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let name = name.to_string();
+        let h = std::thread::spawn(move || {
+            let mut m = InstanceMutex::try_acquire(&name).unwrap();
+            assert!(m.held());
+            tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(ms));
+            m.release();
+        });
+        rx.recv().unwrap();
+        h
+    }
+
+    #[test]
+    fn turn_waits_while_the_other_is_ending() {
+        let name = format!("Local\\ludifolio-test-turn-{}", std::process::id());
+        let acquire = || InstanceMutex::try_acquire(&name).map_err(|e| e.to_string());
+        let ms = Duration::from_millis;
+        // 終わる途中なら、手放すまで待って自分が取る（答えがない間の期限 100 ミリ秒を過ぎても待つ）。知らせは 1 回
+        let h = hold(&name, 900);
+        let notices = std::cell::Cell::new(0);
+        let start = Instant::now();
+        let m = take_turn(acquire, || Shown::Ending, || notices.set(notices.get() + 1), ms(100), ms(300)).unwrap();
+        assert!(m.as_ref().is_some_and(InstanceMutex::held));
+        assert!(start.elapsed() >= ms(500));
+        assert_eq!(notices.get(), 1);
+        h.join().unwrap();
+        drop(m);
+        // 窓を前に出してもらえたら、待たずに終わる
+        let h = hold(&name, 300);
+        assert!(
+            take_turn(acquire, || Shown::Yes, || panic!("知らせない"), ms(100), ms(0))
+                .unwrap()
+                .is_none()
+        );
+        // 答えがなければ、期限で終わる
+        assert!(
+            take_turn(acquire, || Shown::NoAnswer, || panic!("知らせない"), ms(0), ms(0))
+                .unwrap()
+                .is_none()
+        );
+        h.join().unwrap();
     }
 }

@@ -88,7 +88,7 @@ impl Srv {
             loop {
                 std::thread::sleep(ludifolio_app::watch::TICK);
                 w.tick(&app);
-                if w.quit_step(&app, &mut || {}) {
+                if w.quit_step(&app) {
                     break;
                 }
             }

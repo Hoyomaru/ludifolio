@@ -64,8 +64,8 @@ impl Watch {
     }
 
     /// 終わる合図のあとか。初めて気づいたときは、AS の途中の結果を書き、
-    /// 裏の処理に止まるよう頼み、on_quit を呼ぶ（二重起動を防ぐ印を手放す）。終わってよいなら true
-    pub fn quit_step(&mut self, app: &App, on_quit: &mut dyn FnMut()) -> bool {
+    /// 裏の処理に止まるよう頼む。終わってよいなら true
+    pub fn quit_step(&mut self, app: &App) -> bool {
         if app.running() {
             return false;
         }
@@ -77,7 +77,6 @@ impl Watch {
             }
             self.stop_until = Some(now + Duration::from_secs(app.args.quit_wait_seconds));
             app.jobs.request_stop();
-            on_quit();
         }
         !app.jobs.is_busy() || self.stop_until.is_some_and(|u| now > u)
     }

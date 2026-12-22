@@ -405,7 +405,7 @@ pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
     match op {
         OverHttp::Ping => match ping(app) {
             Some(p) => Outgoing::json(200, &json!({ "ok": true, "broken": p.broken, "shown": p.shown })),
-            // 終わる途中なら 503。2 つ目の起動は、終わりかけのこちらを開かずに、新しく起動する
+            // 終わる途中なら 503。2 つ目の起動は、終わりかけのこちらを開かずに、終わるのを待って起動する
             None => Outgoing::error(503, "Ludifolio を終了しています。"),
         },
         // 窓は GPUI が見張って、増えたら前に出す（-NoBrowser で窓がなければ数えるだけ）

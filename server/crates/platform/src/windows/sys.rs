@@ -65,7 +65,7 @@ impl InstanceMutex {
         self.held
     }
 
-    /// 手放す（終わる途中になったら。動いている処理を待つ間に起動されたら、新しく起動できるように）
+    /// 手放す（動いている処理が区切りまで終わり、もう data を使わなくなってから）
     pub fn release(&mut self) {
         if self.held {
             // SAFETY: このスレッドが持っている Mutex

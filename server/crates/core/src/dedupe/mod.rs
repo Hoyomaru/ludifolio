@@ -207,11 +207,13 @@ struct Todo<'a> {
 }
 
 /// delete のものを消す。組ごとに、残すもの（delete でないもの）が今もあるか確かめ、なければその組は消さない。
+/// 1 つ消す直前にも、残すものがあるかをもう一度確かめる。
 /// 消す前に記録ファイル（log_dir\dedupe-日時.json）に全件を書き、1 件ごとに done を書き足す。
 /// links.json があれば、先に同じ名前の .links.json に写し、消せたものだけ直す。
 /// セーブ（消すときにもう一度数える）：
 ///   ・セーブのあるものは、消す前に save_backup_dir\<日時>\<組の名前>\<消すものの名前>\ へ写す（退避）。退避できなければ消さない。
-///     save_backup_dir がないときや、セーブが 1 GB を超えるときも消さない
+///     save_backup_dir がないときや、セーブが 1 GB を超えるときも消さない。
+///     中に開けない場所があるときも、セーブを見落とすかもしれないので消さない
 ///   ・save_mode が "copy" なら、組の中でセーブを最後に書いたのが一番新しいものから、残すほうへ写す（ゲームの本体の位置をそろえる）。
 ///     残すほうがアーカイブのとき・残すほうにもうセーブがあるときは写さない
 pub fn dedupe_delete(
@@ -254,7 +256,15 @@ pub fn dedupe_delete(
                 ));
                 continue;
             }
-            let saves = if d.is_archive { None } else { saves_of(&d.path) };
+            let scan = if d.is_archive { Scan::default() } else { scan_of(&d.path) };
+            if let Some(place) = &scan.unreadable {
+                out.failed.push((
+                    name,
+                    format!("中に開けない場所（{place}）があり、セーブがあるか確かめられないので、消しませんでした"),
+                ));
+                continue;
+            }
+            let saves = save_info(&scan);
             if saves.as_ref().is_some_and(|s| s.too_big) {
                 out.failed.push((
                     name,
@@ -276,12 +286,18 @@ pub fn dedupe_delete(
         }
         // 残すほうへ写すのは、セーブを最後に書いたのが一番新しいもの 1 つだけ
         if save_mode.eq_ignore_ascii_case("copy") && mine.iter().any(|t| t.saves.is_some()) {
+            let kept_scan = scan_of(&keep[0].path);
             if keep[0].is_archive {
                 out.save_notes.push(format!(
                     "「{}」は残すほうがアーカイブなので、セーブは写さずに退避だけしました。",
                     g.key
                 ));
-            } else if saves_of(&keep[0].path).is_some() {
+            } else if kept_scan.unreadable.is_some() {
+                out.save_notes.push(format!(
+                    "「{}」は残すほうに開けない場所があり、セーブがあるか確かめられないので、写さずに退避だけしました。",
+                    g.key
+                ));
+            } else if save_info(&kept_scan).is_some() {
                 out.save_notes.push(format!(
                     "「{}」は残すほうにもセーブがあるので、写さずに退避だけしました（混ぜると、片方のセーブが見えなくなることがあるため）。",
                     g.key
@@ -324,7 +340,17 @@ pub fn dedupe_delete(
     let mut moved: Vec<(String, String)> = Vec::new();
     for (i, t) in todo.iter().enumerate() {
         let it = t.item;
+        // 始めるときに見てから時間がたっている（前の分を消していた）ので、残すほうがまだあるかを、消すたびに確かめる
+        let kept_exists = || -> Result<(), String> {
+            if Path::new(&t.kept).exists() {
+                Ok(())
+            } else {
+                Err("残すものが見つからなくなったので、消しませんでした".into())
+            }
+        };
         let r = (|| -> Result<(), String> {
+            // セーブを写す前にも見る（写すと、残すほうのフォルダができてしまう）
+            kept_exists()?;
             if let (Some(saves), Some(run)) = (&t.saves, &save_run) {
                 let mut dest = join(&join(run, &safe_file_name(&t.group_key)), leaf(&it.path));
                 let mut n = 2;
@@ -357,6 +383,7 @@ pub fn dedupe_delete(
                 }
                 write_dedupe_log(&log, &entries).map_err(|e| fsx::error_text(&e))?;
             }
+            kept_exists()?;
             remover(&it.path, it.is_archive, it.can_recycle)?;
             entries[i]["done"] = json!(true);
             out.done += 1;
@@ -540,6 +567,115 @@ mod tests {
         assert_eq!(log["entries"][0]["done"], true);
         assert_eq!(log["entries"][0]["savesCopied"], 1);
         assert!(Path::new(&r.log).with_extension("links.json").exists());
+    }
+
+    fn pair(key: &str, keep: &str, del: &str) -> DedupeGroup {
+        let mut del = DedupeItem::new(del, false);
+        del.delete = true;
+        DedupeGroup {
+            key: key.into(),
+            items: vec![DedupeItem::new(keep, false), del],
+            ..Default::default()
+        }
+    }
+
+    /// 前の組を消している間に残すほうがなくなったら、もう一方は消さない（両方なくさない）
+    #[test]
+    fn delete_checks_kept_each_time() {
+        let d = temp_dir("dedupe-kept-gone");
+        // 深い方から消すので、a1 が先になる
+        for p in ["in\\a1", "a2", "b1", "b2"] {
+            put(&d, &format!("{p}\\Game.exe"), "x");
+        }
+        put(&d, "b1\\save\\1.sav", "s");
+        let s = |p: &str| d.join(win(p)).to_string_lossy().into_owned();
+        let gone = d.join("b2");
+        let remover = move |p: &str, a: bool, r: bool| {
+            if p.ends_with("a1") {
+                fs::remove_dir_all(&gone).unwrap();
+            }
+            no_recycle_remove(p, a, r)
+        };
+        let groups = [pair("a", &s("a2"), &s("in\\a1")), pair("b", &s("b2"), &s("b1"))];
+        let r = dedupe_delete(&groups, &d.join("logs"), None, &remover, "copy", Some(&d.join("backup"))).unwrap();
+        assert_eq!(r.done, 1);
+        assert_eq!(r.failed.len(), 1);
+        assert!(r.failed[0].1.contains("残すものが見つからなくなった"), "{:?}", r.failed);
+        assert!(d.join(win("b1\\save\\1.sav")).exists());
+        // セーブを写して、残すほうのフォルダを作ってしまわない
+        assert!(!d.join("b2").exists());
+    }
+
+    /// 読み取り専用のセーブも退避して写せる（日時も合う）
+    #[test]
+    fn delete_with_readonly_save() {
+        let d = temp_dir("dedupe-readonly");
+        put(&d, "new\\Game.exe", "n");
+        put(&d, "old\\Game.exe", "o");
+        put(&d, "old\\save\\1.sav", "s");
+        let s = |p: &str| d.join(win(p)).to_string_lossy().into_owned();
+        let sav = d.join(win("old\\save\\1.sav"));
+        let mut p = fs::metadata(&sav).unwrap().permissions();
+        p.set_readonly(true);
+        fs::set_permissions(&sav, p).unwrap();
+        #[cfg(windows)]
+        let at = fs::metadata(&sav).unwrap().modified().unwrap();
+        let r = dedupe_delete(
+            &[pair("k", &s("new"), &s("old"))],
+            &d.join("logs"),
+            None,
+            &no_recycle_remove,
+            "copy",
+            Some(&d.join("backup")),
+        )
+        .unwrap();
+        assert_eq!((r.done, r.saves_backed_up, r.saves_copied), (1, 1, 1), "{:?}", r.failed);
+        let copied = d.join(win("new\\save\\1.sav"));
+        assert_eq!(fs::read_to_string(&copied).unwrap(), "s");
+        #[cfg(windows)]
+        assert_eq!(fs::metadata(&copied).unwrap().modified().unwrap(), at);
+    }
+
+    /// 開けない場所があれば、セーブを見落とすかもしれないので消さない
+    #[cfg(windows)]
+    #[test]
+    fn delete_refuses_unreadable_place() {
+        let d = temp_dir("dedupe-unreadable");
+        put(&d, "new\\Game.exe", "n");
+        put(&d, "old\\Game.exe", "o");
+        put(&d, "old\\save\\1.sav", "s");
+        let s = |p: &str| d.join(p).to_string_lossy().into_owned();
+        let me = std::env::var("USERNAME").unwrap();
+        let icacls = |args: &[&str]| {
+            let o = std::process::Command::new("icacls")
+                .arg(d.join("old\\save"))
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        };
+        icacls(&["/deny", &format!("{me}:(RD)")]);
+        let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let c = called.clone();
+        let remover = move |_: &str, _: bool, _: bool| {
+            c.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        };
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            dedupe_delete(
+                &[pair("k", &s("new"), &s("old"))],
+                &d.join("logs"),
+                None,
+                &remover,
+                "copy",
+                Some(&d.join("backup")),
+            )
+        }));
+        icacls(&["/remove:d", &me]);
+        let r = r.unwrap().unwrap();
+        assert!(!called.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(r.done, 0);
+        assert!(r.failed[0].1.contains("開けない場所（save）"), "{:?}", r.failed);
     }
 
     #[test]

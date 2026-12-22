@@ -268,17 +268,22 @@ pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>)
                 "古い版を消せませんでした（{why}）。新しい版は置いてあります。古い版は「重なった作品」で消せます。"
             ));
         }
-    } else if !plan.old_is_archive
-        && let Some(saves) = dedupe::saves_of(old)
-    {
-        if saves.too_big {
+    } else if !plan.old_is_archive {
+        let scan = dedupe::scan_of(old);
+        if let Some(place) = &scan.unreadable {
+            out.notes.push(format!(
+                "古い版に開けない場所（{place}）があります。そこにセーブがあれば写していません。古い版に残っています。"
+            ));
+        }
+        let saves = dedupe::save_info(&scan);
+        if saves.as_ref().is_some_and(|s| s.too_big) {
             out.notes
                 .push("古い版のセーブらしいものが 1 GB を超える（か多すぎる）ので、写していません。".into());
-        } else if dedupe::saves_of(new).is_some() {
+        } else if saves.is_some() && dedupe::saves_of(new).is_some() {
             out.notes.push(
                 "新しい版にもうセーブがあるので、古い版のセーブは写していません（混ぜると、片方のセーブが見えなくなることがあるため）。古い版は残してあります。".into(),
             );
-        } else {
+        } else if let Some(saves) = saves {
             prog.say("セーブを写しています…");
             let rels = dedupe::save_target_rels(old, &saves.files, new);
             match dedupe::copy_save_files(old, &saves.files, new, Some(&rels)) {

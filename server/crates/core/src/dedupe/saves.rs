@@ -107,9 +107,20 @@ pub struct Scan {
     pub saves: Vec<SaveFile>,
     pub save_bytes: u64,
     pub too_many: bool,
+    /// 開けなかった場所（最初の 1 つ。作品のフォルダからの相対パス）。ここにセーブがあっても見えていない
+    pub unreadable: Option<String>,
 }
 
-/// 大きさを数えるついでに、セーブらしいファイルを集める。つなぎの先は見ない。アーカイブ（ファイル）は大きさだけ
+impl Scan {
+    fn cannot_read(&mut self, rel: &str) {
+        if self.unreadable.is_none() {
+            self.unreadable = Some(if rel.is_empty() { ".".into() } else { rel.into() });
+        }
+    }
+}
+
+/// 大きさを数えるついでに、セーブらしいファイルを集める。つなぎの先は見ない。アーカイブ（ファイル）は大きさだけ。
+/// 開けない場所があれば unreadable に残して続ける（消す前に数えるときは、これがあれば消さない）
 pub fn scan_of(path: &str) -> Scan {
     let mut r = Scan::default();
     let p = Path::new(path);
@@ -118,21 +129,34 @@ pub fn scan_of(path: &str) -> Scan {
         return r;
     }
     if !p.is_dir() {
+        // ないのではなく、見られないだけのとき
+        if fs::metadata(p).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound) {
+            r.cannot_read("");
+        }
         return r;
     }
     // (場所, 中の相対パス, セーブのフォルダの中か)
     let mut stack: Vec<(String, String, bool)> = vec![(path.to_string(), String::new(), false)];
     while let Some((dir, rel, in_save)) = stack.pop() {
-        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let Ok(rd) = fs::read_dir(&dir) else {
+            r.cannot_read(&rel);
+            continue;
+        };
         let mut dirs = Vec::new();
         for e in rd {
-            let Ok(e) = e else { break };
-            let Ok(m) = e.metadata() else { continue };
+            let Ok(e) = e else {
+                r.cannot_read(&rel);
+                break;
+            };
             let name = e.file_name().to_string_lossy().into_owned();
             let child_rel = if rel.is_empty() {
                 name.clone()
             } else {
                 format!("{rel}{SEP}{name}")
+            };
+            let Ok(m) = e.metadata() else {
+                r.cannot_read(&child_rel);
+                continue;
             };
             let a = m.file_attributes();
             if a & FILE_ATTRIBUTE_DIRECTORY != 0 {
@@ -222,12 +246,12 @@ pub fn copy_save_files(src_root: &str, rels: &[String], dest_root: &str, dest_re
         }
         fs::copy(&src, dp).map_err(err)?;
         let sm = fs::metadata(&src).map_err(err)?;
-        if let Ok(t) = sm.modified() {
-            fs::File::options()
-                .write(true)
-                .open(dp)
-                .and_then(|f| f.set_modified(t))
-                .map_err(err)?;
+        // 書き込みの日時も合わせる（Windows では写すときに付いてくる）。読み取り専用のファイルは書くために開けず、
+        // 日時だけ合わなくても中身は写せているので、できなくても失敗にしない
+        if let Ok(t) = sm.modified()
+            && fs::metadata(dp).and_then(|m| m.modified()).ok() != Some(t)
+        {
+            let _ = fs::File::options().write(true).open(dp).and_then(|f| f.set_modified(t));
         }
         if fs::metadata(dp).map_err(err)?.len() != sm.len() {
             return Err(format!("写したファイルの大きさが合いません：{rel}"));

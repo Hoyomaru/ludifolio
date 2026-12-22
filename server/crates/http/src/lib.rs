@@ -5,7 +5,7 @@
 mod headers;
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::{Body, HttpBody, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::Response;
@@ -14,8 +14,10 @@ use ludifolio_app::watch::{self, Watch};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// 送られてくる中身の上限（AS の結果は数千行になる）
-const BODY_LIMIT: usize = 512 * 1024 * 1024;
+/// 送られてくる中身の上限。AS の結果は数千行（数 MB）になるので、その 10 倍ほどを見ておく
+const BODY_LIMIT: usize = 64 * 1024 * 1024;
+/// 断る要求の、残りの中身を読み捨てる時間
+const DRAIN_TIME: Duration = Duration::from_secs(2);
 
 /// 待ち受けて、終わるまで動かす（終わる合図のあとも、動いている処理の区切りまで待つ）
 pub fn run(app: Arc<App>, listener: std::net::TcpListener) -> Result<(), String> {
@@ -64,29 +66,56 @@ fn header_text(h: &HeaderMap, name: &str) -> String {
     h.get(name).and_then(|v| v.to_str().ok()).unwrap_or("").to_string()
 }
 
-async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
-    let (parts, body) = req.into_parts();
-    let out = match to_bytes(body, BODY_LIMIT).await {
-        Err(_) => Outgoing::error(400, "送られた中身を読めません"),
-        Ok(bytes) => {
-            let incoming = Incoming {
-                method: parts.method.as_str().to_string(),
-                path: parts.uri.path().to_string(),
-                host: header_text(&parts.headers, "host"),
-                origin: header_text(&parts.headers, "origin"),
-                token: header_text(&parts.headers, "x-owned-token"),
-                body: bytes.to_vec(),
-            };
-            let a = app.clone();
-            match tokio::task::spawn_blocking(move || server::dispatch(&a, incoming)).await {
-                Ok(o) => o,
-                Err(e) => {
-                    app.log(&format!("{} {}\n{e}", parts.method, parts.uri.path()));
-                    Outgoing::error(500, &e.to_string())
-                }
+/// 断る要求の中身を、ためずに読み捨てる。読まずに答えて切ると、送っている途中の相手には答え（合言葉が違う など）が
+/// 届かず、ただ「つながらない」に見えることがある。長くは付き合わない（BODY_LIMIT と DRAIN_TIME まで）
+async fn drain(mut body: Body) {
+    let read = async {
+        let mut left = BODY_LIMIT;
+        while let Some(Ok(f)) = std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await {
+            let n = f.data_ref().map_or(0, |d| d.len());
+            if n > left {
+                break;
             }
+            left -= n;
         }
     };
+    let _ = tokio::time::timeout(DRAIN_TIME, read).await;
+}
+
+/// 頭を確かめてから中身を受け取り、app に渡す
+async fn answer(app: &Arc<App>, req: Request) -> Outgoing {
+    let (parts, body) = req.into_parts();
+    let mut incoming = Incoming {
+        method: parts.method.as_str().to_string(),
+        path: parts.uri.path().to_string(),
+        host: header_text(&parts.headers, "host"),
+        origin: header_text(&parts.headers, "origin"),
+        token: header_text(&parts.headers, "x-owned-token"),
+        body: Vec::new(),
+    };
+    if let Some(no) = server::refuse_by_head(app, &incoming) {
+        drain(body).await;
+        return no;
+    }
+    if body.size_hint().lower() > BODY_LIMIT as u64 {
+        return Outgoing::error(413, "送られた中身が大きすぎます");
+    }
+    match to_bytes(body, BODY_LIMIT).await {
+        Ok(bytes) => incoming.body = bytes.to_vec(),
+        Err(_) => return Outgoing::error(400, "送られた中身を読めません"),
+    }
+    let a = app.clone();
+    match tokio::task::spawn_blocking(move || server::dispatch(&a, incoming)).await {
+        Ok(o) => o,
+        Err(e) => {
+            app.log(&format!("{} {}\n{e}", parts.method, parts.uri.path()));
+            Outgoing::error(500, &e.to_string())
+        }
+    }
+}
+
+async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
+    let out = answer(&app, req).await;
     // 要求を受けたら、画面が開いているとみなす（フォルダを選ぶ窓の間は合図を処理できず、待たせていた合図がまとめて届くため）。
     // 受けない道順（404）は数えない
     if out.status != 404 {

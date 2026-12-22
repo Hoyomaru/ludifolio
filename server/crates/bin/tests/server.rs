@@ -121,6 +121,29 @@ fn http_only_three_paths() {
         host: None,
     };
     assert_eq!(srv.send_with("GET", "/api/ping", None, no_token).status, 403);
+
+    // It: 合言葉が違えば、大きな中身でも受け取らずに断り、断った答え（403）は相手に届く
+    // （AS Patch Finder は、403 なら送るのをやめる。Ludifolio を起動し直すと合言葉が変わる）
+    let big = json!("x".repeat(8 * 1024 * 1024));
+    let wrong = Opt {
+        token: Some("ちがう合言葉"),
+        origin: None,
+        host: None,
+    };
+    assert_eq!(srv.send_with("POST", "/api/as-results", Some(&big), wrong).status, 403);
+
+    // It: 大きすぎる中身は、届くのを待たずに断る（頭の Content-Length で見る）
+    use std::io::{Read, Write};
+    let mut st = std::net::TcpStream::connect(("127.0.0.1", srv.port)).unwrap();
+    st.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
+    let head = format!(
+        "POST /api/as-results HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Owned-Token: {}\r\nContent-Length: 200000000\r\nConnection: close\r\n\r\n",
+        srv.port, srv.token
+    );
+    st.write_all(head.as_bytes()).unwrap();
+    let mut got = [0u8; 12];
+    st.read_exact(&mut got).unwrap();
+    assert_eq!(&got, b"HTTP/1.1 413");
     kill(&mut srv.process);
 }
 

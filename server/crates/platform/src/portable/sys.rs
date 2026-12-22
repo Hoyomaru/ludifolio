@@ -219,9 +219,6 @@ pub fn shell_open(_file: &str, _params: Option<&str>) -> bool {
     false
 }
 
-/// 画面（Edge のアプリ窓）は開けない
-pub fn open_app_window(_url: &str) {}
-
 /// 窓を前に出す決まりはない
 pub fn allow_foreground(_pid: u32) {}
 

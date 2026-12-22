@@ -394,3 +394,40 @@ fn backups_same_second_newest_first() {
         ]
     );
 }
+
+/// 2 つ目のファイルを書けなくても、先に消した分の結果は返す
+#[cfg(windows)]
+#[test]
+fn delete_keeps_results_when_one_file_fails() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let t = temp_dir("del-part");
+    let games = delete_games(&t);
+    let data = t.join("data");
+    let (a, b) = (t.join("a").join("Bookmarks"), t.join("b").join("Bookmarks"));
+    new_test_bookmarks(&a, false);
+    new_test_bookmarks(&b, false);
+    new_check_data(&data, &a, &[&games], false);
+    let srv = Srv::start(&data, |x| x.skip_browser_check = true);
+    srv.write(|app| {
+        settings::update(
+            app,
+            &settings::SettingsPatch {
+                sources: Some(vec![s(&a), s(&b)]),
+                ..Default::default()
+            },
+        )
+    });
+    run_check(&srv);
+    // 読むのは許し、差し替えは断る（FILE_SHARE_READ）
+    let f = std::fs::OpenOptions::new().read(true).share_mode(1).open(&b).unwrap();
+    let x = delete(&srv, &["RJ01000001"]);
+    drop(f);
+    assert_eq!(x.len(), 2);
+    assert!(matches!(&x[0], WriteResult::Done { removed: Some(1), .. }), "{x:?}");
+    let WriteResult::Skipped { file, reason } = &x[1] else {
+        panic!("{x:?}")
+    };
+    assert_eq!(file, &s(&b));
+    assert!(reason.starts_with("変えていません。"), "{reason}");
+    assert!(!read(&a).contains("RJ01000001") && read(&b).contains("RJ01000001"));
+}

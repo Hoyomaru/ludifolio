@@ -389,13 +389,22 @@ impl OverHttp {
     }
 }
 
+/// 頭（合言葉・Host・Origin・道順）だけを見て、受けない要求なら断る答えを返す。中身（body）は見ない。
+/// HTTP の受け口は、中身を受け取る前にこれを呼ぶ（合言葉のない要求の大きな中身をためない）
+pub fn refuse_by_head(app: &App, r: &Incoming) -> Option<Outgoing> {
+    accept(app, r).err()
+}
+
+fn accept(app: &App, r: &Incoming) -> Result<OverHttp, Outgoing> {
+    web::check_request(&r.host, &r.origin, &r.token, &r.path, app.port, &app.token).map_err(|no| Outgoing::error(no.status, no.reason))?;
+    OverHttp::of(&r.method, &r.path).ok_or_else(|| Outgoing::error(404, "その操作はありません"))
+}
+
 /// HTTP で来た要求に答える。受けるのは 3 本だけ（OverHttp。ほかは 404）
 pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
-    if let Err(no) = web::check_request(&r.host, &r.origin, &r.token, &r.path, app.port, &app.token) {
-        return Outgoing::error(no.status, no.reason);
-    }
-    let Some(op) = OverHttp::of(&r.method, &r.path) else {
-        return Outgoing::error(404, "その操作はありません");
+    let op = match accept(app, &r) {
+        Ok(op) => op,
+        Err(o) => return o,
     };
     // 終わる途中は、合図のほかは受けない（show・as-results は変える操作）
     let _serial = match enter(app, op != OverHttp::Ping) {

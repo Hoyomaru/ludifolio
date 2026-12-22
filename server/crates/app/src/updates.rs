@@ -213,17 +213,40 @@ pub fn start_check(app: &App) -> Result<JobId<AsHandoff>, ApiError> {
         .map_err(ApiError::User)
 }
 
+/// 持っている作品を AS Patch Finder に渡す URL
+fn handoff_url(app: &App, owned: &[OwnedWork]) -> String {
+    let parts: Vec<String> = owned
+        .iter()
+        .map(|o| {
+            if o.version.is_empty() {
+                o.code.clone()
+            } else {
+                format!("{}~{}", o.code, escape_data_string(&o.version))
+            }
+        })
+        .collect();
+    app.paths.with_extension_version(&format!(
+        "https://www.anime-sharing.com/search/#apf-owned={}&apf-return={}.{}",
+        parts.join(","),
+        app.port,
+        app.token
+    ))
+}
+
 fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, ApiError> {
     let out = payload
         .and_then(|p| p.0.downcast::<OwnedOutput>().ok())
         .ok_or_else(|| ApiError::Bug("持っている作品の結果がありません".into()))?;
     let mut st = read_now(app)?;
     let now = now_text();
+    let url = handoff_url(app, &out.owned);
+    // 長すぎて渡せないときは、AS で調べ始めない（「調べている途中」のまま、届かない結果を待ち続けないように）
+    let too_long = url.encode_utf16().count() > 30000;
     st.owned = out.owned.clone();
     st.owned_at = Some(now.clone());
     st.missing_dirs = out.missing.clone();
     st.unreadable_dirs = out.unreadable.clone();
-    if !out.owned.is_empty() {
+    if !out.owned.is_empty() && !too_long {
         st.check_started_at = Some(now);
         st.done = false;
         st.done_at = None;
@@ -234,24 +257,7 @@ fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
             "RJ番号がわかる持っている作品が見つかりませんでした。設定の気になるリストとゲームフォルダを確かめてください。".into(),
         ));
     }
-    let parts: Vec<String> = out
-        .owned
-        .iter()
-        .map(|o| {
-            if o.version.is_empty() {
-                o.code.clone()
-            } else {
-                format!("{}~{}", o.code, escape_data_string(&o.version))
-            }
-        })
-        .collect();
-    let url = app.paths.with_extension_version(&format!(
-        "https://www.anime-sharing.com/search/#apf-owned={}&apf-return={}.{}",
-        parts.join(","),
-        app.port,
-        app.token
-    ));
-    if url.encode_utf16().count() > 30000 {
+    if too_long {
         return Err(ApiError::User(format!("作品が多すぎて渡せません（{} 作品）。", out.owned.len())));
     }
     Ok(AsHandoff {
@@ -522,4 +528,43 @@ pub struct VersionPlan {
     index: usize,
     old_name: String,
     new_name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::args::Args;
+    use crate::server::Paths;
+    use crate::testutil::temp_dir;
+
+    /// 作品が多すぎて URL にできないときは、集めた一覧だけ残し、「調べている途中」にしない
+    #[test]
+    fn too_many_works_do_not_start_checking() {
+        let root = temp_dir("too-many");
+        let paths = Paths::new(root.clone(), root.join("data"));
+        std::fs::create_dir_all(&paths.data_dir).unwrap();
+        let app = App::new(Args::default(), paths, 18731, "tok".into(), chrono::Local::now().naive_local());
+        let run = |n: usize| {
+            let owned = (0..n)
+                .map(|i| OwnedWork {
+                    code: format!("RJ{i:08}"),
+                    ..OwnedWork::default()
+                })
+                .collect();
+            let out = OwnedOutput {
+                owned,
+                missing: vec![],
+                unreadable: vec![],
+            };
+            finish_owned(&app, Value::Null, Some(Payload(Box::new(out))))
+        };
+        let Err(ApiError::User(m)) = run(3000) else { panic!() };
+        assert!(m.contains("3000 作品"), "{m}");
+        let st = read_now(&app).unwrap();
+        assert_eq!(st.owned.len(), 3000);
+        assert!(st.check_started_at.is_none() && !checking(&st));
+        run(3).unwrap();
+        assert!(checking(&read_now(&app).unwrap()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

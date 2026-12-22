@@ -541,13 +541,6 @@ pub fn shell_open(file: &str, params: Option<&str>) -> bool {
     r as usize > 32
 }
 
-/// 画面を Edge のアプリ窓で開く。Edge で開けなければ、ふだんのブラウザで開く
-pub fn open_app_window(url: &str) {
-    if !shell_open("msedge.exe", Some(&format!("--app={url}"))) {
-        shell_open(url, None);
-    }
-}
-
 /// 動いている Ludifolio（pid）が、自分の窓を前に出せるようにする。2 つ目の起動が「窓を前に出して」と頼む前に呼ぶ
 /// （Windows は、前にいないプロセスが勝手に窓を前に出すのを止める。いま起動された自分は前に出してよいので、それを渡す）
 pub fn allow_foreground(pid: u32) {

@@ -457,12 +457,20 @@ pub fn delete(app: &App, codes: &[String]) -> Result<Vec<WriteResult>, ApiError>
     let folder = &s.bookmark_folder;
     let code_set: HashSet<String> = codes.iter().cloned().collect();
     let mut results = Vec::new();
+    // 途中のファイルで失敗しても、先に消した分の結果をなくさない（失敗したファイルは、変えていないと知らせて次へ進む）
+    let failed = |file: &str, e: ApiError| {
+        let (ApiError::User(m) | ApiError::Bug(m)) = e;
+        WriteResult::Skipped {
+            file: file.to_string(),
+            reason: format!("変えていません。{m}"),
+        }
+    };
     for bf in &files {
         let p = Path::new(bf);
         let profile = bookmark_file::edge_profile_dir(bf);
         if !profile.is_empty() {
             let urls = bookmark_file::delete_op_urls(folder, &codes, bookmark_file::root_index(p, folder), 30000);
-            results.push(new_op(app, p, profile, urls, folder)?);
+            results.push(new_op(app, p, profile, urls, folder).unwrap_or_else(|e| failed(bf, e)));
             continue;
         }
         if bookmark_file::is_synced(p) {
@@ -484,7 +492,13 @@ pub fn delete(app: &App, codes: &[String]) -> Result<Vec<WriteResult>, ApiError>
             });
             continue;
         }
-        let r = bookmark_file::remove_by_code(p, &code_set, &app.paths.backups, folder).map_err(ApiError::User)?;
+        let r = match bookmark_file::remove_by_code(p, &code_set, &app.paths.backups, folder) {
+            Ok(r) => r,
+            Err(e) => {
+                results.push(failed(bf, ApiError::User(e)));
+                continue;
+            }
+        };
         let backup = r.backup.map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
         results.push(WriteResult::Done {
             file: bf.clone(),

@@ -6,6 +6,10 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.1.1] - 2026-12-22
+
+保存・削除・取り込みが途中でうまくいかなかったときに、データや作品をなくさないようにした版です。
+
 - 拡張機能の版が 4.1.1 になります。更新するときは、`edge://extensions` で「Ludifolio」の「再読み込み」を押します
 
 ### 修正
@@ -146,7 +150,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.1.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.1.1...HEAD
+[4.1.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.4.0...v4.0.0
 [3.4.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.3.0...v3.4.0

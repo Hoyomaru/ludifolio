@@ -25,8 +25,7 @@ use std::sync::LazyLock;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-/// 展開の途中に置く作業用のフォルダの名前の頭（古い版と同じフォルダに作る。最後は名前を変えるだけで済むように）
-pub const TEMP_PREFIX: &str = ".gpt-import-";
+pub use ludifolio_core::owned::IMPORT_TEMP_PREFIX as TEMP_PREFIX;
 /// アーカイブの中で数えないもの（Mac の付けるもの、エクスプローラーの付けるもの）
 const JUNK_DIRS: [&str; 1] = ["__MACOSX"];
 const JUNK_FILES: [&str; 3] = ["desktop.ini", "Thumbs.db", ".DS_Store"];

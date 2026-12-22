@@ -26,6 +26,10 @@ static SYSTEM_DIR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&patterns::S
 const ARCHIVE_EXT: [&str; 4] = [".zip", ".rar", ".7z", ".lzh"];
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 
+/// 新しい版の取り込みで、展開の途中に置く作業用のフォルダの名前の頭（古い版と同じフォルダに作る。最後は名前を変えるだけで済むように）。
+/// ふつうは取り込みの終わりに消すが、途中で電源が落ちたときなどに残る。作品ではないので候補にしない
+pub const IMPORT_TEMP_PREFIX: &str = ".gpt-import-";
+
 /// 手元の作品の候補（フォルダか、アーカイブのファイル）
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
@@ -41,6 +45,8 @@ pub struct Candidate {
 pub struct Candidates {
     pub list: Vec<Candidate>,
     pub cands: Vec<Cand>,
+    /// 途中で止まった取り込みが残した作業用のフォルダ（IMPORT_TEMP_PREFIX。候補には入れない）
+    pub leftovers: Vec<String>,
 }
 
 impl Candidates {
@@ -117,6 +123,10 @@ impl Walker {
             }
             let full = dir.join(&name);
             let full_s = full.to_string_lossy().into_owned();
+            if name.starts_with(IMPORT_TEMP_PREFIX) {
+                self.out.leftovers.push(full_s);
+                continue;
+            }
             self.out.push(name, full_s.clone());
             self.collect(&full, &full_s, level + 1);
         }
@@ -457,6 +467,21 @@ mod tests {
         assert_eq!(l.diff_get("RJ01000007").unwrap().len(), 1);
         let r = &compare_owned(&wishes[2..3], &c, 0.6, Some(&l))[0];
         assert_eq!(r.status, "notowned");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn import_leftovers_are_not_works() {
+        let d = temp_dir("leftover");
+        let (work, left) = (d.join("RJ01000001 作品 v1"), d.join(".gpt-import-20260101-000000-000"));
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(left.join("RJ01000001 作品 v2")).unwrap();
+        let (c, bad) = game_candidates(&[d.to_string_lossy().into_owned()], 3).unwrap();
+        assert!(bad.is_empty());
+        let names: Vec<&str> = c.list.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(names, ["RJ01000001 作品 v1"]);
+        assert_eq!(c.leftovers.len(), 1);
+        assert!(c.leftovers[0].ends_with(".gpt-import-20260101-000000-000"), "{:?}", c.leftovers);
         let _ = std::fs::remove_dir_all(&d);
     }
 

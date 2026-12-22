@@ -436,6 +436,24 @@ pub fn safe_url(url: &str) -> Option<String> {
     (lower.starts_with("http://") || lower.starts_with("https://")).then(|| s.to_string())
 }
 
+/// 集め直したあとの知らせ。（文, 気をつけることがないか）
+pub fn collected_text(count: usize, leftovers: &[String]) -> (String, bool) {
+    let mut text = format!("{count} 作品を集めました。");
+    if !leftovers.is_empty() {
+        text.push_str(&format!(
+            "\n前に途中で止まった「新しい版を取り込む」の作業用のフォルダが {} 個残っています（一覧には出していません）。中を見て、いらなければ手で消してください。",
+            leftovers.len()
+        ));
+        for p in leftovers.iter().take(10) {
+            text.push_str(&format!("\n・{p}"));
+        }
+        if leftovers.len() > 10 {
+            text.push_str(&format!("\n…ほか {} 個", leftovers.len() - 10));
+        }
+    }
+    (text, leftovers.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,6 +479,16 @@ mod tests {
     }
 
     /// GET /api/library の中身（型）から、画面で使う形にする
+    #[test]
+    fn collected_tells_leftovers() {
+        assert_eq!(collected_text(3, &[]), ("3 作品を集めました。".into(), true));
+        let (t, ok) = collected_text(3, &["D:\\g\\.gpt-import-1".into()]);
+        assert!(
+            !ok && t.contains("1 個残っています") && t.ends_with("・D:\\g\\.gpt-import-1"),
+            "{t}"
+        );
+    }
+
     #[test]
     fn reads_library_view() {
         use ludifolio_app::library::{AsView, MarkView, SavesView};

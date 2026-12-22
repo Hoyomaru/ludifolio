@@ -45,6 +45,22 @@ pub fn save_now(app: &App, s: &WebState) -> std::io::Result<()> {
     Ok(())
 }
 
+/// フォルダを動かしたあとで、状態を読み直して直す。直せなければ、その知らせを返す（動かした操作は失敗にしない）
+pub fn change_state(app: &App, change: impl FnOnce(&mut WebState)) -> Option<String> {
+    let r = read_now(app).map_err(std::io::Error::from).and_then(|mut st| {
+        change(&mut st);
+        save_now(app, &st)
+    });
+    r.err().map(|e| state_not_updated(&e))
+}
+
+fn state_not_updated(e: &std::io::Error) -> String {
+    format!(
+        "更新の一覧（as-results.json）を直せませんでした（{}）。「AS で更新を調べる」をやり直すと直ります。",
+        fsx::error_text(e)
+    )
+}
+
 /// 途中結果があり、前に書いてから SAVE_EVERY たった（または force）なら書く。戻り値: 書いたか。
 /// 書けなければ途中結果を残したまま Err（次に呼ばれたときに書き直す）
 pub fn save_pending(app: &App, force: bool) -> std::io::Result<bool> {
@@ -340,6 +356,8 @@ pub struct Renamed {
     /// 名前を戻すための記録
     pub log: String,
     pub new_name: String,
+    /// 名前は直したが、うまくいかなかったこと（記録を書けないなど）
+    pub notes: Vec<String>,
 }
 
 /// 作品（code）のフォルダ名の版を version に直す（「名前を元に戻す」で戻せる）
@@ -375,7 +393,10 @@ pub fn rename_version(app: &App, code: &str, version: &str) -> Result<Renamed, A
     set_owned_path(&mut p.st.owned[p.index], &new_path);
     p.st.set_log(&code, r.log.clone());
     crate::check::clear_candidates(app);
-    save_now(app, &p.st).map_err(|e| ApiError::Bug(format!("as-results.json を書けません: {e}")))?;
+    let mut notes = r.notes;
+    if let Err(e) = save_now(app, &p.st) {
+        notes.push(state_not_updated(&e));
+    }
     let row = update_dtos(&p.st)
         .map_err(ApiError::User)?
         .into_iter()
@@ -384,6 +405,7 @@ pub fn rename_version(app: &App, code: &str, version: &str) -> Result<Renamed, A
         row,
         log: r.log,
         new_name: p.new_name,
+        notes,
     })
 }
 
@@ -394,6 +416,8 @@ pub struct Undone {
     pub done: usize,
     /// 戻せなかったもの
     pub skipped: Vec<Skipped>,
+    /// 名前は戻したが、うまくいかなかったこと（記録を書けないなど）
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -430,9 +454,16 @@ pub fn undo_rename(app: &App, log: &str) -> Result<Undone, ApiError> {
         st.logs.retain(|(_, v)| !ci_eq(v, log));
         crate::check::clear_candidates(app);
     }
-    save_now(app, &st).map_err(|e| ApiError::Bug(format!("as-results.json を書けません: {e}")))?;
+    let mut notes = r.notes;
+    if let Err(e) = save_now(app, &st) {
+        notes.push(state_not_updated(&e));
+    }
     let skipped = r.skipped.into_iter().map(|(name, reason)| Skipped { name, reason }).collect();
-    Ok(Undone { done: r.done, skipped })
+    Ok(Undone {
+        done: r.done,
+        skipped,
+        notes,
+    })
 }
 
 /// ゲームフォルダの中のもの（path）をエクスプローラーで開く。ファイルなら、それを選んだ形で開く

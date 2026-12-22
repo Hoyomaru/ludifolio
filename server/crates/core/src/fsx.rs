@@ -45,6 +45,14 @@ fn retryable(e: &io::Error) -> bool {
     !matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidFilename)
 }
 
+/// dir にファイルを書けるか（なければ作る）。元に戻せないことを始める前に、記録や退避の置き場を確かめる
+pub fn check_can_write(dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let probe = dir.join(format!("check-{}.tmp", crate::ids::hex(&crate::ids::random_bytes::<4>())));
+    fs::write(&probe, b"")?;
+    fs::remove_file(&probe)
+}
+
 /// 失敗の文言（末尾の「 (os error 5)」は外す。PowerShell 版の例外の文言に近づける）
 pub fn error_text(e: &io::Error) -> String {
     let s = e.to_string();

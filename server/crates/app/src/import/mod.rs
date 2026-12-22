@@ -205,6 +205,20 @@ pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>)
         ));
     }
 
+    // 古い版を消す記録とセーブの退避を書けないなら、新しい版を置く前に止まる
+    if o.recycle_old {
+        let backup = o.save_backup_dir.filter(|_| plan.old_saves.is_some());
+        for dir in [Some(o.log_dir), backup].into_iter().flatten() {
+            fsx::check_can_write(dir).map_err(|e| {
+                JobError::User(format!(
+                    "記録やセーブの退避を書けないので、始めませんでした（{}）。このフォルダに書けるか確かめてください: {}",
+                    fsx::error_text(&e),
+                    dir.display()
+                ))
+            })?;
+        }
+    }
+
     // ---- 1. 新しい版を古い版の横に置く ----
     if plan.source_is_archive {
         let tmp = join(&parent(old), &format!("{TEMP_PREFIX}{}", Local::now().format("%Y%m%d-%H%M%S-%3f")));
@@ -255,18 +269,22 @@ pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>)
             items: vec![keep, del],
             ..Default::default()
         };
-        let r = dedupe::dedupe_delete(&[group], o.log_dir, o.links_path, o.remover, "copy", o.save_backup_dir)
-            .map_err(|e| JobError::Bug(format!("古い版を消す記録を書けません: {e}")))?;
-        out.old_removed = r.done >= 1;
-        out.saves_backed_up = r.saves_backed_up;
-        out.saves_copied = r.saves_copied;
-        out.save_backup_dir = r.save_backup_dir;
-        out.log = r.log;
-        out.notes.extend(r.save_notes);
-        for (_, why) in r.failed {
-            out.notes.push(format!(
-                "古い版を消せませんでした（{why}）。新しい版は置いてあります。古い版は「重なった作品」で消せます。"
-            ));
+        let not_removed =
+            |why: &str| format!("古い版を消せませんでした（{why}）。新しい版は置いてあります。古い版は「重なった作品」で消せます。");
+        match dedupe::dedupe_delete(&[group], o.log_dir, o.links_path, o.remover, "copy", o.save_backup_dir) {
+            Ok(r) => {
+                out.old_removed = r.done >= 1;
+                out.saves_backed_up = r.saves_backed_up;
+                out.saves_copied = r.saves_copied;
+                out.save_backup_dir = r.save_backup_dir;
+                out.log = r.log;
+                out.notes.extend(r.notes);
+                out.notes.extend(r.failed.iter().map(|(_, why)| not_removed(why)));
+            }
+            // 新しい版はもう置いたので、ここで失敗にしない（失敗にすると、一覧と目録が古い版のままになる）
+            Err(e) => out
+                .notes
+                .push(not_removed(&format!("消す前の記録を書けません：{}", fsx::error_text(&e)))),
         }
     } else if !plan.old_is_archive {
         let scan = dedupe::scan_of(old);
@@ -468,12 +486,14 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
         .and_then(|p| p.0.downcast::<ImportOutput>().ok())
         .ok_or_else(|| ApiError::Bug("取り込みの結果がありません".into()))?;
     let r = &out.result;
-    let mut st = updates::read_now(app)?;
-    for o in st.owned.iter_mut().filter(|o| ci_eq(o.path.trim_end_matches(SEP), &r.old_path)) {
-        updates::set_owned_path(o, &r.new_path);
-    }
-    st.logs.retain(|(k, _)| !ci_eq(k, &out.code));
-    updates::save_now(app, &st).map_err(|e| ApiError::Bug(format!("as-results.json を書けません: {e}")))?;
+    let mut notes = r.notes.clone();
+    // フォルダはもう動いたので、更新の一覧を直せなくても、残り（目録など）は続けて直す
+    notes.extend(updates::change_state(app, |st| {
+        for o in st.owned.iter_mut().filter(|o| ci_eq(o.path.trim_end_matches(SEP), &r.old_path)) {
+            updates::set_owned_path(o, &r.new_path);
+        }
+        st.logs.retain(|(k, _)| !ci_eq(k, &out.code));
+    }));
     // ライブラリの行は新しい版へ移す（印・メモ・遊んだ時間はそのまま）。ごみ箱へ送ったアーカイブが目録にあれば外す
     let removed: Vec<(String, String)> = if r.archive_removed {
         vec![(out.source.clone(), r.new_path.clone())]
@@ -499,7 +519,7 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
         saves_copied: r.saves_copied,
         save_backup_dir: r.save_backup_dir.clone(),
         archive_removed: r.archive_removed,
-        notes: r.notes.clone(),
+        notes,
     }
     .into_value())
 }

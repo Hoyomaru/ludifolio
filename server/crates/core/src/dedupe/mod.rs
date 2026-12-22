@@ -170,7 +170,12 @@ pub struct DeleteResult {
     pub saves_backed_up: usize,
     pub saves_copied: usize,
     pub save_backup_dir: String,
-    pub save_notes: Vec<String>,
+    /// 気をつけること（写さなかったセーブ・直せなかった記録など）
+    pub notes: Vec<String>,
+    /// 消したもの（パス, 残したほう）
+    pub removed: Vec<(String, String)>,
+    /// セーブを写した残すほう（大きさとセーブを数え直すもの）
+    pub saves_added: Vec<String>,
 }
 
 /// links.json：消したところ（とその下）を指す same は残したほうへ付け替え、diff からは取り除く（大文字小文字は区別しない）
@@ -209,6 +214,7 @@ struct Todo<'a> {
 /// delete のものを消す。組ごとに、残すもの（delete でないもの）が今もあるか確かめ、なければその組は消さない。
 /// 1 つ消す直前にも、残すものがあるかをもう一度確かめる。
 /// 消す前に記録ファイル（log_dir\dedupe-日時.json）に全件を書き、1 件ごとに done を書き足す。
+/// Err になるのは、まだ何も消していないときだけ。消したあとで記録や links.json を書けなければ notes で知らせる。
 /// links.json があれば、先に同じ名前の .links.json に写し、消せたものだけ直す。
 /// セーブ（消すときにもう一度数える）：
 ///   ・セーブのあるものは、消す前に save_backup_dir\<日時>\<組の名前>\<消すものの名前>\ へ写す（退避）。退避できなければ消さない。
@@ -288,17 +294,17 @@ pub fn dedupe_delete(
         if save_mode.eq_ignore_ascii_case("copy") && mine.iter().any(|t| t.saves.is_some()) {
             let kept_scan = scan_of(&keep[0].path);
             if keep[0].is_archive {
-                out.save_notes.push(format!(
+                out.notes.push(format!(
                     "「{}」は残すほうがアーカイブなので、セーブは写さずに退避だけしました。",
                     g.key
                 ));
             } else if kept_scan.unreadable.is_some() {
-                out.save_notes.push(format!(
+                out.notes.push(format!(
                     "「{}」は残すほうに開けない場所があり、セーブがあるか確かめられないので、写さずに退避だけしました。",
                     g.key
                 ));
             } else if save_info(&kept_scan).is_some() {
-                out.save_notes.push(format!(
+                out.notes.push(format!(
                     "「{}」は残すほうにもセーブがあるので、写さずに退避だけしました（混ぜると、片方のセーブが見えなくなることがあるため）。",
                     g.key
                 ));
@@ -337,7 +343,7 @@ pub fn dedupe_delete(
         })
         .collect();
     write_dedupe_log(&log, &entries)?;
-    let mut moved: Vec<(String, String)> = Vec::new();
+    let mut log_error = None;
     for (i, t) in todo.iter().enumerate() {
         let it = t.item;
         // 始めるときに見てから時間がたっている（前の分を消していた）ので、残すほうがまだあるかを、消すたびに確かめる
@@ -368,14 +374,17 @@ pub fn dedupe_delete(
                         Ok((c, skipped)) => {
                             entries[i]["savesCopied"] = json!(c);
                             out.saves_copied += c;
+                            if c > 0 && !out.saves_added.contains(&t.kept) {
+                                out.saves_added.push(t.kept.clone());
+                            }
                             if skipped > 0 {
-                                out.save_notes.push(format!(
+                                out.notes.push(format!(
                                     "「{}」のセーブのうち {skipped} 個は、残すほうに同じ名前のものがあったので写していません（退避先にあります）。",
                                     t.group_key
                                 ));
                             }
                         }
-                        Err(e) => out.save_notes.push(format!(
+                        Err(e) => out.notes.push(format!(
                             "「{}」のセーブを残すほうへ写せませんでした（{e}）。退避先にあります。",
                             t.group_key
                         )),
@@ -390,23 +399,33 @@ pub fn dedupe_delete(
             if it.size > 0 {
                 out.freed += it.size;
             }
-            moved.push((it.path.clone(), t.kept.clone()));
-            write_dedupe_log(&log, &entries).map_err(|e| fsx::error_text(&e))?;
+            out.removed.push((it.path.clone(), t.kept.clone()));
+            // もう消したので、記録を書けなくても失敗にはしない（次に書けたときに、まとめて書かれる）
+            log_error = write_dedupe_log(&log, &entries).err();
             Ok(())
         })();
         if let Err(e) = r {
             out.failed.push((leaf(&it.path).to_string(), e));
         }
     }
+    if let Some(e) = log_error {
+        out.notes.push(format!(
+            "消した記録を最後まで書けませんでした（{}）。記録に「消した」と付いていないものがあります。",
+            fsx::error_text(&e)
+        ));
+    }
     // 消している間に画面で覚えた対応を消さないよう、保存の直前に読み直して、消した分だけ直す
     if out.done > 0
         && let Some(lp) = links_path
     {
-        owned::update_links(lp, |l| {
-            for (d, k) in &moved {
+        let r = owned::update_links(lp, |l| {
+            for (d, k) in &out.removed {
                 update_links_after_delete(l, d, k);
             }
-        })?;
+        });
+        if let Err(e) = r {
+            out.notes.push(owned::links_not_updated(&e));
+        }
     }
     out.log = log.to_string_lossy().into_owned();
     if out.saves_backed_up > 0 {

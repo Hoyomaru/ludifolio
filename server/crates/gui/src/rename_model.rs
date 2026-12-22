@@ -223,7 +223,8 @@ pub fn apply_lines(r: &Applied) -> (String, bool) {
     if failed.len() > 10 {
         lines.push(format!("…ほか {} 件", failed.len() - 10));
     }
-    (lines.join("\n"), !failed.is_empty())
+    lines.extend(r.notes.iter().map(|n| format!("・{n}")));
+    (lines.join("\n"), !failed.is_empty() || !r.notes.is_empty())
 }
 
 /// 元の名前に戻した結果の文。（文, 戻せなかったものがあるか）
@@ -232,7 +233,8 @@ pub fn undo_lines(r: &Undone) -> (String, bool) {
     for x in r.skipped.iter().take(10) {
         lines.push(format!("・{} → {}", x.name, x.reason));
     }
-    (lines.join("\n"), !r.skipped.is_empty())
+    lines.extend(r.notes.iter().map(|n| format!("・{n}")));
+    (lines.join("\n"), !r.skipped.is_empty() || !r.notes.is_empty())
 }
 
 #[cfg(test)]
@@ -385,6 +387,7 @@ mod tests {
             done: 2,
             log: "C:\\d\\rename-logs\\rename-1.json".into(),
             failed: vec![],
+            notes: vec![],
         });
         assert_eq!(t, "2 件の名前を変えました。（記録：rename-1.json。下の「戻す」で戻せます）");
         assert!(!warn);
@@ -398,6 +401,7 @@ mod tests {
             done: 0,
             log: String::new(),
             failed,
+            notes: vec![],
         });
         assert!(warn);
         assert!(t.starts_with("0 件の名前を変えました。\n・f0 → 使用中"));
@@ -408,8 +412,9 @@ mod tests {
                 name: "a".into(),
                 reason: "ない".into(),
             }],
+            notes: vec!["記録を書けませんでした".into()],
         });
-        assert_eq!(t, "1 件を元の名前に戻しました。\n・a → ない");
+        assert_eq!(t, "1 件を元の名前に戻しました。\n・a → ない\n・記録を書けませんでした");
         assert!(warn);
     }
 }

@@ -657,6 +657,8 @@ pub struct Applied {
     /// 名前を変えた記録（戻すときに使う）
     pub log: String,
     pub failed: Vec<FailedRename>,
+    /// 名前は変えたが、うまくいかなかったこと（記録を書けないなど）
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -702,17 +704,10 @@ pub fn apply_rename(app: &App, generation: &str, ids: &[i32]) -> Result<Applied,
     let is_moved = |t: &RenameRow| !t.new_path.is_empty() && Path::new(&t.new_path).exists() && !Path::new(&t.path).exists();
     // 途中で失敗しても、選ばなかった行（skip）を残さない（残すとチェックを入れられなくなる）。
     // 変わったものはライブラリの目録に伝え、一覧から外す（もう一度集め直せば、残りが出る）
-    let moves: Vec<(String, String)> = match &r {
-        Ok(r) => r.moves.clone(),
-        Err(_) => st
-            .targets
-            .iter()
-            .filter(|t| is_moved(t))
-            .map(|t| (t.path.clone(), t.new_path.clone()))
-            .collect(),
-    };
-    if !moves.is_empty() {
-        crate::library::update_after_changes(app, &moves, &[], &[]);
+    if let Ok(r) = &r
+        && !r.moves.is_empty()
+    {
+        crate::library::update_after_changes(app, &r.moves, &[], &[]);
     }
     crate::check::clear_candidates(app);
     st.targets.retain(|t| t.state != "done" && !is_moved(t));
@@ -735,6 +730,7 @@ pub fn apply_rename(app: &App, generation: &str, ids: &[i32]) -> Result<Applied,
         done: r.done,
         log: r.log,
         failed,
+        notes: r.notes,
     })
 }
 

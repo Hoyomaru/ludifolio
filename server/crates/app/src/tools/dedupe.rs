@@ -6,11 +6,9 @@ use crate::fsx;
 use crate::identify;
 use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::owned::{self, Candidates};
-use crate::rename;
 use crate::server::{ApiError, App};
 use crate::settings;
 use crate::title::{ci_eq, upper_invariant};
-use crate::values::{get_ci, ps_string, truthy};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -206,7 +204,7 @@ pub struct DedupeDeleted {
     pub saves_backed_up: usize,
     pub saves_copied: usize,
     pub save_backup_dir: String,
-    pub save_notes: Vec<String>,
+    pub notes: Vec<String>,
 }
 
 impl JobResult for DedupeDeleted {}
@@ -318,26 +316,8 @@ fn finish_dedupe_delete(app: &App, _: Value, payload: Option<Payload>) -> Result
     }
     crate::check::clear_candidates(app);
     // ライブラリの目録からも外し、記録を残したほうへまとめる。セーブを写した残すほうは数え直す
-    if !r.log.is_empty() && Path::new(&r.log).exists() {
-        match rename::read_log_entries(Path::new(&r.log)) {
-            Ok(entries) => {
-                let f = |e: &Value, n: &str| e.as_object().and_then(|o| get_ci(o, n)).cloned().unwrap_or(Value::Null);
-                let done: Vec<&Value> = entries.iter().filter(|e| truthy(&f(e, "done"))).collect();
-                let removed: Vec<(String, String)> = done.iter().map(|e| (ps_string(&f(e, "path")), ps_string(&f(e, "kept")))).collect();
-                let mut rescan: Vec<String> = Vec::new();
-                for e in &done {
-                    let copied = f(e, "savesCopied").as_f64().unwrap_or(0.0);
-                    let kept = ps_string(&f(e, "kept"));
-                    if copied > 0.0 && !rescan.contains(&kept) {
-                        rescan.push(kept);
-                    }
-                }
-                if !removed.is_empty() {
-                    crate::library::update_after_changes(app, &[], &removed, &rescan);
-                }
-            }
-            Err(e) => app.log(&format!("消した記録を読めませんでした（ライブラリは「調べ直す」で直ります）\n{e}")),
-        }
+    if !r.removed.is_empty() {
+        crate::library::update_after_changes(app, &[], &r.removed, &r.saves_added);
     }
     let r = *r;
     Ok(DedupeDeleted {
@@ -348,7 +328,7 @@ fn finish_dedupe_delete(app: &App, _: Value, payload: Option<Payload>) -> Result
         saves_backed_up: r.saves_backed_up,
         saves_copied: r.saves_copied,
         save_backup_dir: r.save_backup_dir,
-        save_notes: r.save_notes,
+        notes: r.notes,
     }
     .into_value())
 }

@@ -493,7 +493,7 @@ impl UpdatesPage {
                     Ok(v) => {
                         this.mode = Mode::Detail;
                         this.preview = None;
-                        this.status = Some((format!("名前を変えました：{}", v.new_name), true));
+                        this.status = Some(m::with_notes(format!("名前を変えました：{}", v.new_name), &v.notes));
                         this.load(window, cx);
                     }
                     Err(e) => this.row_error = Some(e),
@@ -510,7 +510,7 @@ impl UpdatesPage {
             let r = cx.background_executor().spawn(async move { api.undo_rename(&log) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.status = Some(match r {
-                    Ok(v) if v.done > 0 => ("名前を元に戻しました。".into(), true),
+                    Ok(v) if v.done > 0 => m::with_notes("名前を元に戻しました。".into(), &v.notes),
                     Ok(v) => {
                         let why: Vec<String> = v.skipped.into_iter().map(|s| s.reason).collect();
                         let why = if why.is_empty() {

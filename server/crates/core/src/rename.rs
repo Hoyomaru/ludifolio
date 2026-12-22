@@ -82,6 +82,8 @@ pub struct RenameResult {
     pub failed: Vec<(String, String)>,
     /// 変えたもの（古いパス, 新しいパス）
     pub moves: Vec<(String, String)>,
+    /// 名前は変えたが、記録や links.json を書けなかったときの知らせ
+    pub notes: Vec<String>,
 }
 
 /// links.json に覚えているパスのうち、old そのものと、その下にあるパスを new に書き換える（大文字小文字は区別しない）
@@ -145,7 +147,8 @@ pub fn rename_case_safe(path: &str, new_name: &str) -> Result<(), String> {
 
 /// 名前を変える。変える前に記録ファイル（log_dir\rename-日時.json）に全件を書き、1 件ごとに done を書き足す。
 /// links.json があれば、先に同じ名前の .links.json に写してから書き換える。
-/// 使用中などで変えられなかったものは飛ばして続ける
+/// 使用中などで変えられなかったものは飛ばして続ける。
+/// Err になるのは、まだ何も変えていないときだけ。変えたあとで記録や links.json を書けなければ notes で知らせる
 pub fn invoke_folder_rename(targets: &[RenameTarget], log_dir: &Path, links_path: Option<&Path>) -> std::io::Result<RenameResult> {
     // 入れ子になった別の作品があっても困らないよう、深い方から変える
     let mut todo: Vec<&RenameTarget> = targets.iter().collect();
@@ -165,6 +168,7 @@ pub fn invoke_folder_rename(targets: &[RenameTarget], log_dir: &Path, links_path
         .map(|t| json!({ "old": t.path, "new": t.new_path, "done": false }))
         .collect();
     write_log(&log, &entries)?;
+    let mut log_error = None;
     for (i, t) in todo.iter().enumerate() {
         if let Err(e) = rename_case_safe(&t.path, &t.new_name) {
             out.failed.push((t.old_name.clone(), e));
@@ -173,11 +177,18 @@ pub fn invoke_folder_rename(targets: &[RenameTarget], log_dir: &Path, links_path
         entries[i]["done"] = json!(true);
         out.done += 1;
         out.moves.push((t.path.clone(), t.new_path.clone()));
-        if let Err(e) = write_log(&log, &entries) {
-            out.failed.push((t.old_name.clone(), fsx::error_text(&e)));
-        }
+        // もう変えたので、記録を書けなくても失敗にはしない（次に書けたときに、まとめて書かれる）
+        log_error = write_log(&log, &entries).err();
     }
-    save_link_path_moves(links_path, &out.moves)?;
+    if let Some(e) = log_error {
+        out.notes.push(format!(
+            "名前を変えた記録を最後まで書けませんでした（{}）。「戻す」で戻せないものがあります。",
+            fsx::error_text(&e)
+        ));
+    }
+    if let Err(e) = save_link_path_moves(links_path, &out.moves) {
+        out.notes.push(owned::links_not_updated(&e));
+    }
     out.log = log.to_string_lossy().into_owned();
     Ok(out)
 }
@@ -189,6 +200,8 @@ pub struct UndoResult {
     pub skipped: Vec<(String, String)>,
     /// 戻したもの（今のパス, 戻したパス）
     pub moves: Vec<(String, String)>,
+    /// 名前は戻したが、記録や links.json を書けなかったときの知らせ
+    pub notes: Vec<String>,
 }
 
 /// 記録ファイルの entries（読めなければ Err）
@@ -200,13 +213,15 @@ pub fn read_log_entries(log: &Path) -> Result<Vec<Value>, String> {
 
 /// 記録ファイルの done のものを逆の順に元の名前へ戻し、links.json のパスも戻す。戻したものは done を外す（2 回戻しても困らない）。
 /// 元の名前のものがもうある・新しい名前のものが見つからない（手で動かした）ものは飛ばす。
-/// 入れ子（内側を変えたあとに外側を変えた）で外側を戻せなかったときは、内側を今の場所（外側の新しい名前の下）で見つけて戻す
+/// 入れ子（内側を変えたあとに外側を変えた）で外側を戻せなかったときは、内側を今の場所（外側の新しい名前の下）で見つけて戻す。
+/// Err になるのは、記録を読めないとき（まだ何も戻していない）だけ
 pub fn undo_folder_rename(log: &Path, links_path: Option<&Path>) -> Result<UndoResult, String> {
     let mut entries = read_log_entries(log)?;
     let field = |e: &Value, name: &str| e.as_object().and_then(|o| get_ci(o, name)).cloned().unwrap_or(Value::Null);
     let mut out = UndoResult::default();
     // 戻せなかったもの（古いパス, 今のパス）。この下のパスは今のほうにある
     let mut still: Vec<(String, String)> = Vec::new();
+    let mut log_error = None;
     for i in (0..entries.len()).rev() {
         if !truthy(&field(&entries[i], "done")) {
             continue;
@@ -239,10 +254,8 @@ pub fn undo_folder_rename(log: &Path, links_path: Option<&Path>) -> Result<UndoR
                 }
                 out.done += 1;
                 out.moves.push((cur.clone(), back));
-                if let Err(e) = write_log(log, &entries) {
-                    out.skipped.push((name, fsx::error_text(&e)));
-                    still.push((old, cur));
-                }
+                // もう戻したので、記録を書けなくても失敗にはしない（もう一度戻しても、見つからないものは飛ばすだけ）
+                log_error = write_log(log, &entries).err();
             }
             Err(e) => {
                 out.skipped.push((name, e));
@@ -250,7 +263,15 @@ pub fn undo_folder_rename(log: &Path, links_path: Option<&Path>) -> Result<UndoR
             }
         }
     }
-    save_link_path_moves(links_path, &out.moves).map_err(|e| fsx::error_text(&e))?;
+    if let Some(e) = log_error {
+        out.notes.push(format!(
+            "戻した記録を最後まで書けませんでした（{}）。戻したものが、記録では「変えたまま」になっています。",
+            fsx::error_text(&e)
+        ));
+    }
+    if let Err(e) = save_link_path_moves(links_path, &out.moves) {
+        out.notes.push(owned::links_not_updated(&e));
+    }
     Ok(out)
 }
 

@@ -120,7 +120,7 @@ fn run_check(
     };
     ctx.check_cancel()?;
     ctx.message("照らし合わせています…");
-    let links = owned::read_links(links_path);
+    let links = owned::read_links(links_path)?;
     let results = owned::compare_owned(&wish, &cands, s.threshold, Some(&links));
     Ok(CheckOutput {
         results,
@@ -278,7 +278,7 @@ pub fn view(app: &App) -> Result<CheckView, ApiError> {
     let s = settings::current(app)?;
     let can_delete = !bookmark_sources(&s).is_empty();
     // AS の結果（更新で受け取ったものと、読み込んだ「気になる」の結果）
-    let info = crate::updates::as_info_for_check(app);
+    let info = crate::updates::as_info_for_check(app)?;
     let st = app.check();
     let rows = st
         .results
@@ -332,7 +332,7 @@ fn update_row(app: &App, row: &CheckRow) -> Result<(), ApiError> {
         url: row.url.clone(),
         title,
     };
-    let links = owned::read_links(&app.paths.links);
+    let links = owned::read_links(&app.paths.links)?;
     let new = owned::compare_owned(&[wish], &cands, s.threshold, Some(&links)).remove(0);
     let mut st = app.check();
     if let Some(rows) = st.results.as_mut() {

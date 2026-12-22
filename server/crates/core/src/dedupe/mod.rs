@@ -535,7 +535,7 @@ mod tests {
         );
         let backup = Path::new(&r.save_backup_dir).join(win("作品\\old\\www\\save\\file1.rpgsave"));
         assert_eq!(fs::read_to_string(backup).unwrap(), "old-save");
-        assert_eq!(owned::read_links(&links).same[0].1, s("G\\new"));
+        assert_eq!(owned::read_links(&links).unwrap().same[0].1, s("G\\new"));
         let log: Value = serde_json::from_str(&fs::read_to_string(&r.log).unwrap()).unwrap();
         assert_eq!(log["entries"][0]["done"], true);
         assert_eq!(log["entries"][0]["savesCopied"], 1);

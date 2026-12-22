@@ -1,7 +1,8 @@
 // 設定（settings.json。v3 までは owned-gui-settings.json）と、ブラウザのブックマーク（owned-web-routes.ps1 の設定の道順、
 // owned-core.ps1 の Find-BrowserBookmarks・Get-BookmarkFolderPaths・Test-BookmarksFile）
 
-use crate::error::ApiError;
+use crate::error::{ApiError, ReadError};
+use crate::fsx;
 use crate::values::{fold_ordinal, get_ci, is_path_rooted, items, ps_string, truthy};
 use platform::sys::MetadataAttrs;
 use serde::Serialize;
@@ -56,6 +57,48 @@ pub fn read_json(path: &Path) -> Result<Value, String> {
         return Ok(Value::Null);
     }
     serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+/// data に保存したファイル（JSON）を読む。変えて書き戻すものは、必ずこれで読む。
+/// None は「空から始めてよい」：ファイルがないか、中身が壊れていて、横に写しを残せたとき。
+/// ほかのソフトが一瞬開いているだけのことがあるので、読めなければ何回かやり直し、それでもだめなら Err
+/// （ここで空を返すと、次の保存で前の中身が消える）
+pub fn read_saved(path: &Path) -> Result<Option<Value>, ReadError> {
+    let text = match fsx::retry_io(|| read_text(path)) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(ReadError(format!(
+                "{} を読めません（{}）。ほかのソフトが開いていないか確かめて、もう一度試してください。",
+                file_name(path),
+                fsx::error_text(&e)
+            )));
+        }
+    };
+    if text.is_empty() {
+        return Ok(Some(Value::Null));
+    }
+    match serde_json::from_str(&text) {
+        Ok(v) => Ok(Some(v)),
+        Err(_) => set_broken_aside(path).map(|()| None),
+    }
+}
+
+/// 中身が壊れているファイルの写しを横に残す（残せたら、空から始めてよい。写しは帯で知らせる）
+pub fn set_broken_aside(path: &Path) -> Result<(), ReadError> {
+    match fsx::save_broken_copy(path) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(ReadError(format!(
+            "{} の中身が壊れていて、写しも残せません（{}）。フォルダに書き込めるか確かめてください: {}",
+            file_name(path),
+            fsx::error_text(&e),
+            path.display()
+        ))),
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// [int]$x（数か、数字の文字。小数は偶数への丸め）

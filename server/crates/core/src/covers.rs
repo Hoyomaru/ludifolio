@@ -2,7 +2,7 @@
 // RJ番号は DLsite の作品情報をまとめて、Steam などお店の番号は 1 件ずつ取る（送るのは番号だけ）
 
 use crate::jobs::JobCtx;
-use crate::settings::read_json;
+use crate::settings::read_saved;
 use crate::stores::{self, StoreCover, split_url};
 use crate::title::{ci_key, upper_invariant};
 use crate::values::{ps_string, truthy};
@@ -87,20 +87,11 @@ impl CoverIndex {
     }
 }
 
-/// covers\index.json（形: { 鍵: { title; file; missing; at } }）。ないときは空。壊れていたら横に写して空
-pub fn read_cover_index(dir: &Path) -> CoverIndex {
+/// covers\index.json（形: { 鍵: { title; file; missing; at } }）。ないときは空。壊れていたら横に写して空。読めなければ Err
+pub fn read_cover_index(dir: &Path) -> Result<CoverIndex, crate::error::ReadError> {
     let p = dir.join("index.json");
     let mut idx = CoverIndex::default();
-    if !p.exists() {
-        return idx;
-    }
-    let v = match read_json(&p) {
-        Ok(v) => v,
-        Err(_) => {
-            let _ = crate::fsx::save_broken_copy(&p);
-            return idx;
-        }
-    };
+    let Some(v) = read_saved(&p)? else { return Ok(idx) };
     if let Some(o) = v.as_object() {
         for (k, e) in o {
             let f = |name: &str| {
@@ -120,7 +111,7 @@ pub fn read_cover_index(dir: &Path) -> CoverIndex {
             );
         }
     }
-    idx
+    Ok(idx)
 }
 
 pub fn save_cover_index(dir: &Path, idx: &CoverIndex) -> std::io::Result<()> {
@@ -298,7 +289,7 @@ static DLSITE_CODE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:R
 ///   区切りごとに index.json を保存する（やめても取れた分は残る）。ctx があれば進み具合を書き、やめるを見る
 pub fn update_covers(codes: &[String], dir: &Path, f: &dyn CoverFetch, gap_ms: u64, ctx: Option<&JobCtx>) -> std::io::Result<CoverResult> {
     std::fs::create_dir_all(dir)?;
-    let mut idx = read_cover_index(dir);
+    let mut idx = read_cover_index(dir)?;
     // Select-Object -Unique は大文字小文字を区別する
     let mut keys: Vec<String> = Vec::new();
     for c in codes.iter().filter(|c| !c.is_empty()) {
@@ -463,7 +454,7 @@ mod tests {
         assert_eq!((r.got, r.missing, r.failed, r.error.as_str()), (2, 1, 1, "つながりません"));
         assert_eq!(f.texts.borrow().len(), 1);
         assert!(f.texts.borrow()[0].ends_with("product_id=RJ01000001,RJ01000002"));
-        let idx = read_cover_index(&d);
+        let idx = read_cover_index(&d).unwrap();
         assert_eq!(idx.get("RJ01000001").unwrap().file, "RJ01000001.jpg");
         assert_eq!(idx.get("rj01000001").unwrap().title, "架空の館");
         assert!(idx.get("RJ01000002").unwrap().missing);
@@ -482,6 +473,6 @@ mod tests {
         };
         let r = update_covers(&codes[..1], &d2, &f2, 0, None).unwrap();
         assert_eq!((r.got, r.failed, r.error.as_str()), (0, 1, "画像ではありません（text/html）"));
-        assert!(!read_cover_index(&d2).contains("RJ01000001"));
+        assert!(!read_cover_index(&d2).unwrap().contains("RJ01000001"));
     }
 }

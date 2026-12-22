@@ -35,8 +35,8 @@ fn try_update_after_changes(app: &App, moves: &[(String, String)], removed: &[(S
     if !cat_path.exists() {
         return Ok(());
     }
-    let mut cat = read_catalog(cat_path);
-    let mut notes = read_notes(notes_path);
+    let mut cat = read_catalog(cat_path)?;
+    let mut notes = read_notes(notes_path)?;
     let moved = move_paths(&mut cat, Some(&mut notes), moves);
     let removed = remove_paths(&mut cat, Some(&mut notes), removed);
     let mut scan: Vec<&mut Item> = cat
@@ -94,7 +94,7 @@ pub fn start_collect(app: &App) -> Result<JobId<Collected>, ApiError> {
                 ctx.check_cancel()?;
                 ctx.message("作品を見分けています…");
                 // ブックマークで「持っている」になった作品の番号（名前に番号のない作品に付ける）。読めなくても、名前の番号で作る
-                let links = crate::owned::read_links(&links_path);
+                let links = crate::owned::read_links(&links_path)?;
                 let owned =
                     updates::owned_works(&s.sources, &s.bookmark_folder, &backup_dir, &cands, s.threshold, &links).unwrap_or_default();
                 let mut items = library_items(&cands, &s.game_dirs, &owned);
@@ -132,8 +132,8 @@ fn finish_collect(app: &App, _: Value, payload: Option<Payload>) -> Result<Value
         items: out.items,
     };
     // 鍵が変わった作品（お店の番号を読むようになった作品など）の印とメモを、新しい鍵へ移す
-    let old = read_catalog(&app.paths.library);
-    let mut notes = read_notes(&app.paths.library_notes);
+    let old = read_catalog(&app.paths.library)?;
+    let mut notes = read_notes(&app.paths.library_notes)?;
     if carry_notes(&old, &cat, &mut notes)
         && let Err(e) = save_notes(&app.paths.library_notes, &notes)
     {
@@ -156,7 +156,7 @@ pub fn page_link(code: &str) -> Option<(&'static str, String)> {
 /// ライブラリの一覧（目録に AS の結果・印とメモ・表紙・遊んでいるかを付けたもの）。
 /// Ludifolio の外で消した作品は、ここで目録から外す
 pub fn view(app: &App) -> Result<LibraryView, ApiError> {
-    let mut cat = read_catalog(&app.paths.library);
+    let mut cat = read_catalog(&app.paths.library)?;
     // Ludifolio の外で消した作品は、集め直さなくても一覧から外す（ゲームフォルダごと見つからないときは残す）
     let gone = settings::current(app)
         .map_err(|e| match e {
@@ -171,12 +171,13 @@ pub fn view(app: &App) -> Result<LibraryView, ApiError> {
     if let Err(e) = gone {
         app.log(&format!("見つからない作品を目録から外せませんでした\n{e}"));
     }
-    let st = updates::read_now(app);
+    let st = updates::read_now(app)?;
     let info = (st.received_at.is_some() && !st.head.is_empty())
         .then(|| updates::from_as_rows(&st.head, &st.rows).ok())
         .flatten();
-    let notes = read_notes(&app.paths.library_notes);
-    let covers = covers::read_cover_index(&app.paths.covers);
+    let notes = read_notes(&app.paths.library_notes)?;
+    // 表紙は見た目だけなので、読めなくても一覧は出す（書くのは「表紙を取る」だけで、そちらは読めなければ止まる）
+    let covers = covers::read_cover_index(&app.paths.covers).unwrap_or_default();
     let items = library_dtos(&cat.items, info.as_ref(), &notes, &covers, &app.play().sessions);
     Ok(LibraryView {
         scanned_at: cat.scanned_at,
@@ -190,11 +191,11 @@ pub fn view(app: &App) -> Result<LibraryView, ApiError> {
 
 /// 作品（key）の印とメモを書く。mark は MARKS の値か空
 pub fn save_note(app: &App, key: &str, mark: &str, memo: &str) -> Result<(), ApiError> {
-    let known = key_set(&read_catalog(&app.paths.library));
+    let known = key_set(&read_catalog(&app.paths.library)?);
     if key.is_empty() || !known.contains(&ci_key(key)) {
         return Err(ApiError::User("その作品はライブラリにありません。集め直してください。".into()));
     }
-    let mut notes = read_notes(&app.paths.library_notes);
+    let mut notes = read_notes(&app.paths.library_notes)?;
     set_note(&mut notes, key, mark, memo).map_err(ApiError::User)?;
     save_notes(&app.paths.library_notes, &notes)
         .map_err(|e| ApiError::Bug(format!("library-notes.json を書けません: {}", fsx::error_text(&e))))
@@ -236,7 +237,7 @@ pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
         ));
     }
     let p = path.trim_end_matches(SEP);
-    let cat = read_catalog(&app.paths.library);
+    let cat = read_catalog(&app.paths.library)?;
     let code = cat
         .items
         .iter()
@@ -244,7 +245,7 @@ pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
         .map(|i| i.code.clone())
         .unwrap_or_default();
     let key = library_key(&code, &path);
-    let mut notes = read_notes(&app.paths.library_notes);
+    let mut notes = read_notes(&app.paths.library_notes)?;
     let saved = notes.get(&key).map(|n| n.exe.clone()).unwrap_or_default();
     let t = resolve_launch_target(&path, chosen, &saved).map_err(ApiError::User)?;
     let Some(file) = t.file.clone() else {
@@ -277,7 +278,7 @@ pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
 
 /// お店から表紙を取る裏の処理を始める。答えは処理の id（結果は取った数 CoverResult）
 pub fn start_covers(app: &App) -> Result<JobId<CoverResult>, ApiError> {
-    let cat = read_catalog(&app.paths.library);
+    let cat = read_catalog(&app.paths.library)?;
     // Select-Object -Unique（大文字小文字を区別する）
     let mut codes: Vec<String> = Vec::new();
     for it in &cat.items {

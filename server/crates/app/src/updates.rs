@@ -19,20 +19,21 @@ use crate::server::{ApiError, App};
 use crate::settings::{self};
 use crate::title::ci_eq;
 use crate::values::{get_ci, ps_string, strict_bool, truthy};
+use ludifolio_core::error::ReadError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// 状態ファイルを読み、メモリの途中結果を重ねる
-pub fn read_now(app: &App) -> WebState {
-    let mut s = read_web_state(&app.paths.state);
+pub fn read_now(app: &App) -> Result<WebState, ReadError> {
+    let mut s = read_web_state(&app.paths.state)?;
     if let Some(p) = &app.updates().pending {
         s.head = p.head.clone();
         s.rows = p.rows.clone();
         s.received_at = Some(p.received_at.clone());
     }
-    s
+    Ok(s)
 }
 
 /// read_now で読んだ状態を書く。書けたら途中結果は要らない
@@ -58,7 +59,7 @@ pub fn save_pending(app: &App, force: bool) -> std::io::Result<bool> {
         // 書けなかったときも、次に試すのは SAVE_EVERY 後（サーバーのループで何度も待たない）
         u.saved_at = Some(Instant::now());
     }
-    let s = read_now(app);
+    let s = read_now(app)?;
     save_now(app, &s)?;
     Ok(true)
 }
@@ -82,7 +83,7 @@ fn save_as_rows(app: &App, head: Vec<String>, rows: Vec<Vec<String>>, done: bool
         received_at: at.clone(),
     });
     if done {
-        let mut st = read_now(app);
+        let mut st = read_now(app)?;
         st.done = true;
         st.done_at = Some(at);
         save_now(app, &st).map_err(|e| ApiError::Bug(format!("as-results.json を書けません: {e}")))?;
@@ -95,8 +96,8 @@ fn save_as_rows(app: &App, head: Vec<String>, rows: Vec<Vec<String>>, done: bool
 // ---------- 照らし合わせの画面で使うもの ----------
 
 /// 照らし合わせで使う AS の結果：更新で受け取ったものに、読み込んだ「気になる」の結果を重ねる
-pub fn as_info_for_check(app: &App) -> AsInfo {
-    let st = read_now(app);
+pub fn as_info_for_check(app: &App) -> Result<AsInfo, ReadError> {
+    let st = read_now(app)?;
     let mut info = AsInfo::default();
     if st.received_at.is_some()
         && let Ok(i) = from_as_rows(&st.head, &st.rows)
@@ -108,7 +109,7 @@ pub fn as_info_for_check(app: &App) -> AsInfo {
     {
         info.merge(w);
     }
-    info
+    Ok(info)
 }
 
 // ---------- 更新の画面 ----------
@@ -134,7 +135,7 @@ pub struct UpdatesView {
 
 /// 更新の一覧（持っている作品のうち、AS に新しい版があるもの）と、調べている様子
 pub fn view(app: &App) -> Result<UpdatesView, ApiError> {
-    let st = read_now(app);
+    let st = read_now(app)?;
     let rows = update_dtos(&st).map_err(ApiError::User)?;
     Ok(UpdatesView {
         owned_count: st.owned.len(),
@@ -183,7 +184,7 @@ pub fn start_check(app: &App) -> Result<JobId<AsHandoff>, ApiError> {
                 let (cands, unreadable) = owned::game_candidates(&s.game_dirs, s.depth)?;
                 ctx.check_cancel()?;
                 ctx.message("持っている作品を集めています…");
-                let links = owned::read_links(&links_path);
+                let links = owned::read_links(&links_path)?;
                 let owned = owned_works(&s.sources, &s.bookmark_folder, &backups, &cands, s.threshold, &links).map_err(JobError::User)?;
                 ctx.keep(OwnedOutput {
                     owned,
@@ -200,7 +201,7 @@ fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
     let out = payload
         .and_then(|p| p.0.downcast::<OwnedOutput>().ok())
         .ok_or_else(|| ApiError::Bug("持っている作品の結果がありません".into()))?;
-    let mut st = read_now(app);
+    let mut st = read_now(app)?;
     let now = now_text();
     st.owned = out.owned.clone();
     st.owned_at = Some(now.clone());
@@ -271,7 +272,7 @@ pub fn import_tsv(app: &App, text: &str) -> Result<usize, ApiError> {
 pub fn import_check_tsv(app: &App, text: &str) -> Result<usize, ApiError> {
     let (head, rows) = split_tsv(text)?;
     let info = from_as_rows(&head, &rows).map_err(ApiError::User)?;
-    let mut st = read_now(app);
+    let mut st = read_now(app)?;
     st.wish_head = head;
     st.wish_rows = rows;
     st.wish_received_at = Some(now_text());
@@ -280,7 +281,7 @@ pub fn import_check_tsv(app: &App, text: &str) -> Result<usize, ApiError> {
 }
 
 fn version_plan(app: &App, code: &str, version: &str) -> Result<VersionPlan, ApiError> {
-    let st = read_now(app);
+    let st = read_now(app)?;
     let Some(index) = st.owned.iter().position(|o| ci_eq(&o.code, code)) else {
         return Err(ApiError::User(
             "その作品が見つかりません。「AS で更新を調べる」をやり直してください。".into(),
@@ -411,9 +412,10 @@ pub fn undo_rename(app: &App, log: &str) -> Result<Undone, ApiError> {
         return Err(ApiError::User("その記録は戻せません。".into()));
     }
     let entries = rename::read_log_entries(Path::new(log)).map_err(ApiError::Bug)?;
+    // フォルダを動かす前に読む（読めないなら、何も変えないうちに止まる）
+    let mut st = read_now(app)?;
     let r = rename::undo_folder_rename(Path::new(log), Some(&app.paths.links)).map_err(ApiError::Bug)?;
     crate::library::update_after_changes(app, &r.moves, &[], &[]);
-    let mut st = read_now(app);
     for e in &entries {
         let f = |k: &str| e.as_object().and_then(|o| get_ci(o, k)).map(ps_string).unwrap_or_default();
         let (old, new) = (f("old"), f("new"));

@@ -17,7 +17,7 @@ use crate::identify::{work_code, work_units};
 use crate::owned::{Candidates, leaf};
 use crate::pathsep::SEP;
 use crate::rename::strip_prefix_ci;
-use crate::settings::read_json;
+use crate::settings::read_saved;
 use crate::title::{ci_eq, ci_key, upper_invariant};
 use crate::updates::{self, folder_version};
 use crate::values::{get_ci, items, ps_string, truthy};
@@ -193,17 +193,10 @@ fn str_list(v: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// 目録（library.json）。ないときは空。読めない（壊れている）ときは、横に写しを残して空として読む
-pub fn read_catalog(path: &Path) -> Catalog {
-    if !path.exists() {
-        return Catalog::default();
-    }
-    let v = match read_json(path) {
-        Ok(v) => v,
-        Err(_) => {
-            let _ = fsx::save_broken_copy(path);
-            return Catalog::default();
-        }
+/// 目録（library.json）。ないときは空。壊れているときは、横に写しを残して空として読む。読めなければ Err
+pub fn read_catalog(path: &Path) -> Result<Catalog, crate::error::ReadError> {
+    let Some(v) = read_saved(path)? else {
+        return Ok(Catalog::default());
     };
     let o = v.as_object().cloned().unwrap_or_default();
     let g = |name: &str| get_ci(&o, name);
@@ -238,7 +231,7 @@ pub fn read_catalog(path: &Path) -> Catalog {
             }),
         });
     }
-    cat
+    Ok(cat)
 }
 
 pub fn save_catalog(path: &Path, c: &Catalog) -> std::io::Result<()> {
@@ -523,9 +516,9 @@ mod tests {
             items: vec![it],
         };
         save_catalog(&cp, &cat).unwrap();
-        assert_eq!(read_catalog(&cp), cat);
+        assert_eq!(read_catalog(&cp).unwrap(), cat);
         std::fs::write(&cp, "{ 壊れた").unwrap();
-        assert_eq!(read_catalog(&cp), Catalog::default());
+        assert_eq!(read_catalog(&cp).unwrap(), Catalog::default());
         let np = d.join("sub").join("library-notes.json");
         let mut n = Notes::default();
         n.set(
@@ -536,14 +529,14 @@ mod tests {
             },
         );
         save_notes(&np, &n).unwrap();
-        assert_eq!(read_notes(&np).get("RJ01000001"), n.get("RJ01000001"));
+        assert_eq!(read_notes(&np).unwrap().get("RJ01000001"), n.get("RJ01000001"));
         // 前の版の遊んだ時間は読まず、次に書くときに消す（遊んだ時間だけだったものは記録ごと消す）
         std::fs::write(
             &np,
             r#"{"items":{"a":{"playSeconds":12,"playCount":1,"lastPlayed":"2026-01-01T00:00:00","mark":"later"},"b":{"playSeconds":30,"playCount":2}}}"#,
         )
         .unwrap();
-        let n = read_notes(&np);
+        let n = read_notes(&np).unwrap();
         assert_eq!(n.get("A").map(|a| a.mark.as_str()), Some("later"));
         save_notes(&np, &n).unwrap();
         let text = std::fs::read_to_string(&np).unwrap();
@@ -551,7 +544,7 @@ mod tests {
             !text.contains("playSeconds") && !text.contains("lastPlayed") && !text.contains("playCount"),
             "{text}"
         );
-        assert!(read_notes(&np).get("b").is_none());
+        assert!(read_notes(&np).unwrap().get("b").is_none());
     }
 
     #[test]

@@ -263,18 +263,11 @@ fn hit_of(v: &Value) -> Option<Hit> {
     })
 }
 
-/// 読む（Read-SearchCache）。読めなければ横に写しを残して空
-pub fn read_search_cache(path: &Path) -> SearchCache {
+/// 読む（Read-SearchCache）。ないときは空。壊れていたら横に写しを残して空。読めなければ Err
+pub fn read_search_cache(path: &Path) -> Result<SearchCache, crate::error::ReadError> {
     let mut c = SearchCache::default();
-    if !path.exists() {
-        return c;
-    }
-    let v = match crate::settings::read_json(path) {
-        Ok(v) => v,
-        Err(_) => {
-            let _ = crate::fsx::save_broken_copy(path);
-            return c;
-        }
+    let Some(v) = crate::settings::read_saved(path)? else {
+        return Ok(c);
     };
     if let Some(o) = v.as_object() {
         for (k, e) in o {
@@ -299,7 +292,7 @@ pub fn read_search_cache(path: &Path) -> SearchCache {
             );
         }
     }
-    c
+    Ok(c)
 }
 
 /// 保存した検索結果では足りず、検索が要るか（Test-SearchNeeded）。失敗したもの・前のやり方（V が 2 未満）で 0 件だったものは検索する

@@ -12,7 +12,7 @@ use crate::fsx;
 use crate::owned::{self, Candidates, Links, leaf};
 use crate::patterns;
 use crate::rename::{self, safe_file_name};
-use crate::settings::read_json;
+use crate::settings::read_saved;
 use crate::title::{NET_W, ci_eq, ci_group, ci_key, ci_replace, lower_invariant, upper_invariant};
 use crate::values::{fold_ordinal, get_ci, items, ps_string, truthy};
 use crate::wishlist::{Wish, read_wishlist};
@@ -319,18 +319,9 @@ fn parse_state(v: &Value) -> WebState {
     s
 }
 
-/// ないときは空の形。壊れていたら横に写して（次の保存で消えないように）空の形
-pub fn read_web_state(path: &Path) -> WebState {
-    if !path.exists() {
-        return WebState::default();
-    }
-    match read_json(path) {
-        Ok(v) => parse_state(&v),
-        Err(_) => {
-            let _ = fsx::save_broken_copy(path);
-            WebState::default()
-        }
-    }
+/// ないときは空の形。壊れていたら横に写して（次の保存で消えないように）空の形。読めなければ Err
+pub fn read_web_state(path: &Path) -> Result<WebState, crate::error::ReadError> {
+    Ok(read_saved(path)?.map_or_else(WebState::default, |v| parse_state(&v)))
 }
 
 /// 書く（字下げしない。AS の結果が数千行あると、字下げでファイルが何倍にもなる）
@@ -658,7 +649,7 @@ mod tests {
     fn state_round_trip_and_broken() {
         let d = temp_dir("state");
         let p = d.join("as-results.json");
-        assert_eq!(read_web_state(&p), WebState::default());
+        assert_eq!(read_web_state(&p).unwrap(), WebState::default());
         let mut st = WebState {
             received_at: Some("2026-12-01T10:00:00".into()),
             head: s(&["作品コード", "<&'>"]),
@@ -678,9 +669,9 @@ mod tests {
         let text = std::fs::read_to_string(&p).unwrap();
         assert!(text.starts_with(r#"{"ReceivedAt":"2026-12-01T10:00:00","OwnedAt":null,"#), "{text}");
         assert!(text.contains(r"\u003c\u0026\u0027\u003e"));
-        assert_eq!(read_web_state(&p), st);
+        assert_eq!(read_web_state(&p).unwrap(), st);
         std::fs::write(&p, "{ 壊れた").unwrap();
-        assert_eq!(read_web_state(&p), WebState::default());
+        assert_eq!(read_web_state(&p).unwrap(), WebState::default());
         assert!(
             std::fs::read_dir(&d)
                 .unwrap()

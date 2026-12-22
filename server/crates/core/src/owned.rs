@@ -3,7 +3,7 @@
 
 use crate::fsx;
 use crate::patterns;
-use crate::settings::read_json;
+use crate::settings::read_saved;
 use crate::title::{self, BestMatch, Cand, ci_eq, ci_is_match, ci_key, find_code, normalize_title};
 use crate::values::{items, ps_string};
 use crate::wishlist::Wish;
@@ -297,19 +297,10 @@ impl Links {
     }
 }
 
-/// links.json を読む。ないときは空。読めない（壊れている）ときは、横に写しを残して（次の保存で消えないように）空として読む
-pub fn read_links(path: &Path) -> Links {
+/// links.json を読む。ないときは空。壊れているときは、横に写しを残して（次の保存で消えないように）空として読む。読めなければ Err
+pub fn read_links(path: &Path) -> Result<Links, crate::error::ReadError> {
     let mut links = Links::default();
-    if !path.exists() {
-        return links;
-    }
-    let o = match read_json(path) {
-        Ok(v) => v,
-        Err(_) => {
-            let _ = fsx::save_broken_copy(path);
-            return links;
-        }
-    };
+    let Some(o) = read_saved(path)? else { return Ok(links) };
     let obj = |name: &str| {
         o.as_object()
             .and_then(|m| crate::values::get_ci(m, name))
@@ -330,7 +321,7 @@ pub fn read_links(path: &Path) -> Links {
             set_key(&mut links.diff, k, list);
         }
     }
-    links
+    Ok(links)
 }
 
 /// 保存する（RJ 番号の順。空の「別の作品」は書かない）
@@ -353,7 +344,7 @@ pub fn update_links(path: &Path, change: impl FnOnce(&mut Links)) -> std::io::Re
     let lower = title::lower_invariant(&full.to_string_lossy());
     let hash: String = Md5::digest(lower.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     sys::with_named_mutex(&format!("Local\\owned-links-{hash}"), || {
-        let mut links = read_links(path);
+        let mut links = read_links(path)?;
         change(&mut links);
         save_links(path, &links)?;
         Ok(links)
@@ -450,7 +441,7 @@ mod tests {
         let lp = d.join("links.json");
         let path7 = rows[2].match_path.clone();
         update_links(&lp, |l| set_link(l, "RJ01000007", &path7, true)).unwrap();
-        let l = read_links(&lp);
+        let l = read_links(&lp).unwrap();
         let r = &compare_owned(&wishes[2..3], &c, 0.6, Some(&l))[0];
         assert_eq!((r.status, r.how, r.confirmed), ("owned", "確かめた対応", true));
         let l = update_links(&lp, |l| set_link(l, "rj01000007", &path7.to_uppercase(), false)).unwrap();
@@ -466,10 +457,10 @@ mod tests {
         let d = temp_dir("links");
         let lp = d.join("links.json");
         std::fs::write(&lp, "{ 壊れた").unwrap();
-        assert_eq!(read_links(&lp), Links::default());
+        assert_eq!(read_links(&lp).unwrap(), Links::default());
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2);
         std::fs::write(&lp, r#"{"same":{"RJ1":"a"},"diff":{"RJ2":"b","RJ3":null,"RJ4":["c","d"]}}"#).unwrap();
-        let l = read_links(&lp);
+        let l = read_links(&lp).unwrap();
         assert_eq!(l.same_get("rj1"), Some("a"));
         assert_eq!(l.diff_get("RJ3").unwrap(), &vec![String::new()]);
         assert_eq!(l.diff_get("RJ4").unwrap().len(), 2);

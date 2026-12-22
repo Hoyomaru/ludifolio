@@ -6,7 +6,7 @@ pub use ludifolio_core::version_check::*;
 
 use crate::fsx;
 use crate::server::{ApiError, App};
-use crate::settings::read_json;
+use crate::settings::{read_saved, set_broken_aside};
 
 /// 今の Ludifolio の版（server/Cargo.toml の workspace の版。extension/package.json の版（拡張機能の manifest の版になる）とそろえる）
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
@@ -15,17 +15,17 @@ fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-/// 状態を読む。ないときは空。壊れていたら横に写しを残して空から続ける
-fn read_state(app: &App) -> State {
+/// 状態を読む。ないときは空。壊れていたら横に写しを残して空から続ける。読めなければ Err
+fn read_state(app: &App) -> Result<State, ApiError> {
     let path = &app.paths.version_check;
-    if !path.exists() {
-        return State::default();
-    }
-    match read_json(path).ok().and_then(|v| serde_json::from_value(v).ok()) {
-        Some(s) => s,
-        None => {
-            let _ = fsx::save_broken_copy(path);
-            State::default()
+    let Some(v) = read_saved(path)? else {
+        return Ok(State::default());
+    };
+    match serde_json::from_value(v) {
+        Ok(s) => Ok(s),
+        Err(_) => {
+            set_broken_aside(path)?;
+            Ok(State::default())
         }
     }
 }
@@ -75,7 +75,7 @@ impl Action {
 
 /// 今の状態。初めて動いたとき（前の版の記録がない）は、今の版を覚えるだけ（「更新しました」は出さない）
 pub fn status(app: &App) -> Result<View, ApiError> {
-    let mut s = read_state(app);
+    let mut s = read_state(app)?;
     if s.last_run.is_none() {
         s.last_run = Some(CURRENT.to_string());
         save_state(app, &s)?;
@@ -85,7 +85,7 @@ pub fn status(app: &App) -> Result<View, ApiError> {
 
 /// 操作して保存する。答えは操作したあとの状態
 pub fn act(app: &App, a: &Action) -> Result<View, ApiError> {
-    let mut s = read_state(app);
+    let mut s = read_state(app)?;
     match a {
         Action::Allow => s.allow = Some(true),
         Action::Deny => s.allow = Some(false),

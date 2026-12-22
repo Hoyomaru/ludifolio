@@ -21,24 +21,24 @@ pub fn write_text_safely(path: &Path, text: &str) -> io::Result<()> {
     let tmp = PathBuf::from(tmp);
     let result = (|| {
         fs::write(&tmp, text.as_bytes())?;
-        let waits = [100u64, 200, 400, 800, 1000];
-        let mut attempt = 0;
-        loop {
-            // rename は、先にあれば置き換える（MoveFileExW の MOVEFILE_REPLACE_EXISTING）
-            match fs::rename(&tmp, path) {
-                Ok(()) => return Ok(()),
-                Err(e) if attempt < waits.len() && retryable(&e) => {
-                    sleep(Duration::from_millis(waits[attempt]));
-                    attempt += 1;
-                }
-                Err(e) => return Err(e),
-            }
-        }
+        // rename は、先にあれば置き換える（MoveFileExW の MOVEFILE_REPLACE_EXISTING）
+        retry_io(|| fs::rename(&tmp, path))
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// 読み書きを、少しずつ長く待って何回かやり直す（最大 5 回・合計約 2.5 秒）。待っても直らないものはすぐ返す
+pub fn retry_io<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for ms in [100u64, 200, 400, 800, 1000] {
+        match f() {
+            Err(e) if retryable(&e) => sleep(Duration::from_millis(ms)),
+            r => return r,
+        }
+    }
+    f()
 }
 
 fn retryable(e: &io::Error) -> bool {

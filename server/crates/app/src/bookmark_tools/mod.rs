@@ -231,7 +231,7 @@ pub fn start_bulk_preview(app: &App, b: &BulkAdd) -> Result<JobId<BulkPreview>, 
                         Some(c) => c,
                         None => std::sync::Arc::new(owned::game_candidates(&s.game_dirs, s.depth)?.0),
                     };
-                    let links = owned::read_links(&links_path);
+                    let links = owned::read_links(&links_path)?;
                     let owned: HashSet<String> = owned::compare_owned(&items, &cands, s.threshold, Some(&links))
                         .into_iter()
                         .filter(|r| r.status == "owned")
@@ -353,7 +353,7 @@ pub fn as_move_preview(app: &App, name: &str, target: &str) -> Result<MovePrevie
         return Err(ApiError::User("まとめる先のフォルダ名を入れてください。".into()));
     }
     let file = resolve_target(app, target)?;
-    let info = crate::updates::as_info_for_check(app);
+    let info = crate::updates::as_info_for_check(app)?;
     // 持っている作品は消す対象なので除く。「見送り」の印を付けた作品も除く
     let rows: Vec<_> = results
         .iter()

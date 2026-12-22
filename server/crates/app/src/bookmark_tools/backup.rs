@@ -164,7 +164,12 @@ pub fn restore(app: &App, name: &str, target: &str) -> Result<JobId<Restored>, A
         }
         let before = bookmark_file::backup_file(&tp, &backup_dir, "before-restore")
             .map_err(|e| JobError::User(format!("ブックマークのバックアップを取れません: {e}")))?;
-        std::fs::copy(&src, &tp).map_err(|e| JobError::User(format!("バックアップを戻せません: {}", fsx::error_text(&e))))?;
+        fsx::replace_with_copy(&src, &tp).map_err(|e| {
+            JobError::User(format!(
+                "バックアップを戻せません（ブックマークは前のままです）: {}",
+                fsx::error_text(&e)
+            ))
+        })?;
         let before = before.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         Ok(Restored::Done { file: target, before })
     };

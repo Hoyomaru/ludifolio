@@ -131,6 +131,25 @@ fn restores_at_once_when_nothing_to_wait() {
     assert!(!bookmark_tools::restore_running(&e.srv.app));
 }
 
+/// 戻す途中で書けなくても、ブックマークは前のまま残る
+#[cfg(windows)]
+#[test]
+fn keeps_bookmarks_when_restore_fails() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = setup("er-held", false);
+    e.set_wait(wait_for("", 20, 20, false));
+    let before = e.edge_text();
+    // 読むのと書くのは許し、差し替えだけ断る（FILE_SHARE_READ | FILE_SHARE_WRITE）。前は、ここで直接上書きしていた
+    let f = std::fs::OpenOptions::new().read(true).share_mode(3).open(&e.edge).unwrap();
+    let id = e.start().unwrap();
+    let j = e.finish(&id);
+    drop(f);
+    assert_eq!(j.state, JobState::Failed, "{j:?}");
+    assert!(j.error.contains("前のままです"), "{j:?}");
+    assert_eq!(e.edge_text(), before);
+    assert_eq!(before_files(&e.backups).len(), 1);
+}
+
 #[test]
 fn fails_without_backup() {
     // It: バックアップがなければ失敗で、理由を返す（戻す操作は始める前にも確かめるので、待つ所を直接呼ぶ）

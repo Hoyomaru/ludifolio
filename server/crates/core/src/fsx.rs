@@ -11,16 +11,30 @@ use std::sync::LazyLock;
 use std::thread::sleep;
 use std::time::Duration;
 
-/// 文字列を UTF-8（BOM なし）でファイルに書く。いったん横の .tmp に書いてから差し替えるので、
-/// 書いている途中で止まっても元のファイルは壊れない。
+/// 文字列を UTF-8（BOM なし）でファイルに書く。書き方は write_bytes_safely
+pub fn write_text_safely(path: &Path, text: &str) -> io::Result<()> {
+    write_bytes_safely(path, text.as_bytes())
+}
+
+/// src の中身で dst を置き換える。src を全部読めてから書き始め、差し替えで書くので、途中で失敗しても dst は前のまま
+pub fn replace_with_copy(src: &Path, dst: &Path) -> io::Result<()> {
+    write_bytes_safely(dst, &fs::read(src)?)
+}
+
+/// 中身をファイルに書く。いったん横の .tmp に書き、ディスクに届いたのを待ってから差し替えるので、
+/// 書いている途中で止まっても（電源が落ちても）元のファイルは壊れない。
 /// ウイルス対策ソフトなどが一瞬ファイルを開いていると差し替えに失敗するので、少しずつ長く待って
 /// 何回かやり直す（最大 5 回・合計約 2.5 秒）。フォルダが無いなど、待っても直らないものはすぐ返す
-pub fn write_text_safely(path: &Path, text: &str) -> io::Result<()> {
+pub fn write_bytes_safely(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
     let result = (|| {
-        fs::write(&tmp, text.as_bytes())?;
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        // 待たずに差し替えると、直後に電源が落ちたとき、名前だけ新しくて中身が空のファイルが残ることがある
+        f.sync_all()?;
+        drop(f);
         // rename は、先にあれば置き換える（MoveFileExW の MOVEFILE_REPLACE_EXISTING）
         retry_io(|| fs::rename(&tmp, path))
     })();
@@ -195,6 +209,20 @@ mod tests {
         let d = temp_dir("nofolder");
         let p = d.join("ない").join("x.json");
         assert!(write_text_safely(&p, "x").is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn replace_keeps_target_when_source_is_unreadable() {
+        let d = temp_dir("replace");
+        let (src, dst) = (d.join("写し"), d.join("Bookmarks"));
+        fs::write(&dst, "前の中身").unwrap();
+        assert!(replace_with_copy(&src, &dst).is_err());
+        assert_eq!(fs::read_to_string(&dst).unwrap(), "前の中身");
+        fs::write(&src, [0xFF, 0x00, 0x41]).unwrap();
+        replace_with_copy(&src, &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), [0xFF, 0x00, 0x41]);
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 2);
         let _ = fs::remove_dir_all(&d);
     }
 

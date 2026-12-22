@@ -6,7 +6,7 @@ import { addCss, addStyle, badge, el, FETCH_TIMEOUT_MS, fmtDate, nextPageUrl } f
 import { bgFetch } from './fetch';
 import {
   compareLocal, cutCode, diffResults, droppedCodes, errorResult, FLOOD_MAX_TIMES, floodWaitMs, hasCodeIn, LIST_SEL, markActive,
-  mergeChanges, orphanCodes, parseLocalVersion, parseOwnedList, rankThreads, retryAfterSec, returnNote, returnPayload, ROW_SEL, searchPageKind,
+  mergeChanges, orphanCodes, parseLocalVersion, parseOwnedList, rankThreads, retryAfterSec, returnNote, returnPayload, ROW_SEL, saveNote, searchPageKind,
   splitReturn, tier, titleKeyword, titleMatches,
 } from './parse';
 import { LOCAL_KEY, MARKS_KEY } from './store';
@@ -109,8 +109,8 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-// 自動検索の仕組みを用意する。パネルは open で開く（URL の # が #apf-auto・#apf-owned のとき）
-export function createAutoPanel(ctx: ApfContext): { open: () => void } {
+// 自動検索の仕組みを用意する。パネルは open で開く（URL の # が #apf-auto・#apf-owned のとき。その # を渡す）
+export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void } {
   const { data, revs } = ctx;
   const auto = data.auto;
   const tabId = Math.random().toString(36).slice(2);
@@ -123,10 +123,17 @@ export function createAutoPanel(ctx: ApfContext): { open: () => void } {
   let returnBlocked = false;  // Ludifolio に合言葉を断られた（起動し直した）。この送り先には、もう送らない
   let ownedSentAt = 0, ownedUnsent = false;
   let msgText = '';
+  let saveFailed = '';        // 保存できなかったときの一言（保存できれば空）
   // 貼り付け欄の開閉と、入力中の文字（パネルを作り直しても消えないように覚えておく）
   let pasteOpen = false, pasteText = '';
 
-  data.onSaveError = e => autoMsg('保存に失敗しました（保存容量がいっぱいかもしれません）: ' + e.message);
+  // 保存できなかったら、次に保存できるまで知らせの後ろに出し続ける（検索の途中は、知らせが 1 秒ごとに変わるため）
+  data.onSave = e => {
+    const next = e ? saveNote(e.message) : '';
+    if (next === saveFailed) return;
+    saveFailed = next;
+    autoMsg(msgText);
+  };
   const mutateAuto = data.mutateAuto.bind(data);
 
   // 「一時停止」：止める印を立て、待っている通信を打ち切る
@@ -135,7 +142,7 @@ export function createAutoPanel(ctx: ApfContext): { open: () => void } {
   function autoMsg(t: string) {
     msgText = t;
     const m = panel?.querySelector('.apf-msg');
-    if (m) m.textContent = t + returnNote(returnFailed, returnBlocked);
+    if (m) m.textContent = t + returnNote(returnFailed, returnBlocked) + saveFailed;
   }
 
   // 止めるボタンにすぐ反応できるよう、1秒ずつ待つ。待っている間もロックを更新する。label は待っている間に出す文
@@ -684,7 +691,7 @@ export function createAutoPanel(ctx: ApfContext): { open: () => void } {
     return Object.keys(versions).length;
   }
 
-  function open() {
+  function open(hash: string) {
     if (!panel) {
       addCss(autoCss);
       addStyle();   // バッジの見た目は整理機能と共用
@@ -692,7 +699,7 @@ export function createAutoPanel(ctx: ApfContext): { open: () => void } {
       const host = document.querySelector('.p-body-pageContent') || document.querySelector('.p-body-main') || document.body;
       host.prepend(panel);
     }
-    const m = location.hash.match(/^#apf-(auto|owned)=(.*)$/);
+    const m = hash.match(/^#apf-(auto|owned)=(.*)$/);
     if (m) {
       history.replaceState(null, '', location.pathname + location.search + '#apf-auto');
       if (m[1] === 'owned') {

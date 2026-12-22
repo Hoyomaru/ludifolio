@@ -3,6 +3,7 @@
 // 作品コードのリストを順番に自動検索して、見つかったスレッドの URL を集める。
 // 持っている作品・気になる作品の印を AS のページに、検索結果を DLsite の作品ページに出す。
 // 動くページは entrypoints/apf.content.ts の matches（AS の search・forums・threads と、DLsite の作品ページ）。そこから startApf() を呼ぶ。
+import { takeHash } from '../page-hash';
 import { createAutoPanel } from './auto-panel';
 import { el } from './dom';
 import { showDlsiteBox } from './dlsite-box';
@@ -27,9 +28,10 @@ export async function startApf(): Promise<void> {
     if (onSearch) {
       part('検索結果の整理', () => startSearchPage(ctx));
       const panel = createAutoPanel(ctx);
-      const checkHash = () => { if (/^#apf-(auto|owned)/.test(location.hash)) part('自動検索のパネル', panel.open); };
-      window.addEventListener('hashchange', checkHash);
-      checkHash();
+      const checkHash = (hash: string) => { if (/^#apf-(auto|owned)/.test(hash)) part('自動検索のパネル', () => panel.open(hash)); };
+      window.addEventListener('hashchange', () => checkHash(location.hash));
+      // 開いたときの # は、ふつうは document_start で外してある（ext-version.content.ts）
+      checkHash(takeHash() ?? location.hash);
       // 整理バーからも開けるようにする
       part('整理バーのボタン', () => {
         document.querySelector('.apf-bar .apf-status')?.before(el('button', { type: 'button', onclick: () => { location.hash = 'apf-auto'; } }, '自動検索…'));

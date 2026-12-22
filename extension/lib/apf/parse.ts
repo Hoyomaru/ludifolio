@@ -384,6 +384,11 @@ export function returnNote(failed: boolean, blocked = false): string {
   return failed ? '（Ludifolio に届きませんでした。Ludifolio を起動し直したときは、Ludifolio の「AS で更新を調べる」から開き直してください。結果はこのパネルと TSV に残っています）' : '';
 }
 
+// 保存できなかったときの一言（知らせの後ろに付ける）
+export function saveNote(why: string): string {
+  return `（保存できませんでした。このページを閉じると、ここまでの結果や印が消えます。保存容量がいっぱいかもしれません。先に結果を TSV で保存してください：${why}）`;
+}
+
 // 今の検索対象（queue）に入っていない作品のコード。検索結果か作品名が保存されているもの。
 // リストを入れ替えても前の結果は残るので、ブラウザの保存領域に溜まりすぎたときに消せるようにする
 export function orphanCodes(results: Record<string, ApfResult>, queue: string[], titles: Record<string, string> = {}): string[] {

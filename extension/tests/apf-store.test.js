@@ -116,3 +116,26 @@ test('fetch: service worker に頼み、届いた・時間切れ・届かなか�
   reply = { status: 500, responseText: '' };
   await assert.rejects(bgGetJson('https://www.dlsite.com/api/product/maniax/fetchRevision?product_id=RJ00000001'), /HTTP 500/);
 });
+
+test('store: あとから分かる保存の失敗を onSave で知らせ、保存できたら取り消す', async () => {
+  const { kv } = await loadStore({});
+  const data = new ApfData(kv, null);
+  const got = [];
+  data.onSave = (e) => got.push(e ? e.message : null);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const real = fakeBrowser.storage.local.set;
+  fakeBrowser.storage.local.set = () => Promise.reject(new Error('容量'));
+  data.mutateAuto((a) => { a.interval = 12; });
+  data.updateMap('apf-marks', 'RJ00000001', { s: 'done', at: 1 });
+  await tick();
+  assert.deepEqual(got, ['容量', '容量']);
+  assert.equal(data.auto.interval, 12);   // 開いている間は使える
+  fakeBrowser.storage.local.set = real;
+  data.mutateAuto((a) => { a.interval = 13; });
+  await tick();
+  assert.equal(got.length, 2);            // 印がまだ保存できていない
+  data.updateMap('apf-marks', 'RJ00000002', { s: 'done', at: 1 });
+  data.updateMap('apf-marks', 'RJ00000003', { s: 'done', at: 1 });
+  await tick();
+  assert.deepEqual(got, ['容量', '容量', null]);
+});

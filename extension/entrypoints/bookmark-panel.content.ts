@@ -2,6 +2,7 @@
 // 右下に「何をするか」（対象の作品名つき）と「実行する」ボタンを出す。押されたときだけ書き換えを頼む。
 import { browser } from 'wxt/browser';
 import { type BookmarkPlan, type BookmarkResponse, namesText, parsePayload, resultText } from '../lib/bookmark-ops';
+import { takeHash } from '../lib/page-hash';
 
 const CSS = `
   :host { color-scheme: light dark; }
@@ -36,7 +37,8 @@ export default defineContentScript({
   // WXT が「始まった」をページへ postMessage で知らせるのをやめる（ページのスクリプトに拡張機能の ID を見せない）
   noScriptStartedPostMessage: true,
   main() {
-    const hash = location.hash;
+    // ふつうは document_start で # から外してある（ext-version.content.ts）
+    const hash = takeHash() ?? location.hash;
     const payload = parsePayload(hash);
     if (!payload) return;
     // ページを再読み込みしても、もう一度出ないように # を消す

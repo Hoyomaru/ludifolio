@@ -33,6 +33,11 @@ pub fn read_now(app: &App) -> Result<WebState, ReadError> {
         s.rows = p.rows.clone();
         s.received_at = Some(p.received_at.clone());
     }
+    if let Some(p) = &app.updates().wish_pending {
+        s.wish_head = p.head.clone();
+        s.wish_rows = p.rows.clone();
+        s.wish_received_at = Some(p.received_at.clone());
+    }
     Ok(s)
 }
 
@@ -41,6 +46,7 @@ pub fn save_now(app: &App, s: &WebState) -> std::io::Result<()> {
     save_web_state(&app.paths.state, s)?;
     let mut u = app.updates();
     u.pending = None;
+    u.wish_pending = None;
     u.saved_at = Some(Instant::now());
     Ok(())
 }
@@ -66,7 +72,7 @@ fn state_not_updated(e: &std::io::Error) -> String {
 pub fn save_pending(app: &App, force: bool) -> std::io::Result<bool> {
     {
         let mut u = app.updates();
-        if u.pending.is_none() {
+        if u.pending.is_none() && u.wish_pending.is_none() {
             return Ok(false);
         }
         if !force && u.saved_at.is_some_and(|t| t.elapsed() < SAVE_EVERY) {
@@ -87,21 +93,45 @@ pub fn save_pending_logged(app: &App, force: bool) {
     }
 }
 
+/// どちらのリストの AS の結果か。別々に残し、混ぜない
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AsList {
+    /// 持っている作品（「AS で更新を調べる」）
+    Owned,
+    /// 気になる作品（「持っていない作品を AS で検索」）
+    Wish,
+}
+
 /// AS の結果（見出しと行）を確かめてから保存する。戻り値は作品の数。
 /// done: AS Patch Finder が全部調べ終えたとき（TSV の読み込みも、調べ終えたものとして扱う）。このときはすぐ書く。
 /// 途中の結果はメモリに置き、まとめて書く。書けなくても結果はメモリに残り、次の機会に書くので、失敗にはしない
-fn save_as_rows(app: &App, head: Vec<String>, rows: Vec<Vec<String>>, done: bool) -> Result<usize, ApiError> {
+fn save_as_rows(app: &App, list: AsList, head: Vec<String>, rows: Vec<Vec<String>>, done: bool) -> Result<usize, ApiError> {
     let info = from_as_rows(&head, &rows).map_err(ApiError::User)?;
     let at = now_text();
-    app.updates().pending = Some(Pending {
+    let p = Some(Pending {
         head,
         rows,
         received_at: at.clone(),
     });
+    {
+        let mut u = app.updates();
+        match list {
+            AsList::Owned => u.pending = p,
+            AsList::Wish => {
+                u.wish_pending = p;
+                u.wish.seq += 1;
+                u.wish.done = done;
+                u.wish.found = info.found();
+            }
+        }
+    }
     if done {
         let mut st = read_now(app)?;
-        st.done = true;
-        st.done_at = Some(at);
+        // 「調べている途中」は更新の画面のもの。気になる作品を調べ終えても変えない
+        if list == AsList::Owned {
+            st.done = true;
+            st.done_at = Some(at);
+        }
         save_now(app, &st).map_err(|e| ApiError::Bug(format!("as-results.json を書けません: {e}")))?;
     } else {
         save_pending_logged(app, false);
@@ -111,7 +141,17 @@ fn save_as_rows(app: &App, head: Vec<String>, rows: Vec<Vec<String>>, done: bool
 
 // ---------- 照らし合わせの画面で使うもの ----------
 
-/// 照らし合わせで使う AS の結果：更新で受け取ったものに、読み込んだ「気になる」の結果を重ねる
+/// 気になる作品の結果が届いた様子（起動してから）。照らし合わせの画面が、届いたら読み直すために見る（ファイルは読まない）
+pub fn wish_arrival(app: &App) -> WishArrival {
+    app.updates().wish
+}
+
+/// 「持っていない作品を AS で検索」で開くページ。結果はこの Ludifolio へ直接届く
+pub fn wish_search_url(app: &App, codes: &[&str]) -> String {
+    search_url(app, "auto", &codes.join(","))
+}
+
+/// 照らし合わせで使う AS の結果：更新で受け取ったものに、「気になる」の結果を重ねる
 pub fn as_info_for_check(app: &App) -> Result<AsInfo, ReadError> {
     let st = read_now(app)?;
     let mut info = AsInfo::default();
@@ -213,6 +253,15 @@ pub fn start_check(app: &App) -> Result<JobId<AsHandoff>, ApiError> {
         .map_err(ApiError::User)
 }
 
+/// AS Patch Finder にリスト（list は auto か owned）を渡し、結果をこの Ludifolio へ送ってもらう URL。
+/// 後ろの &gpt-ext=<版> は、拡張機能が自分の版と比べて古ければ知らせるためのもの
+fn search_url(app: &App, list: &str, works: &str) -> String {
+    app.paths.with_extension_version(&format!(
+        "https://www.anime-sharing.com/search/#apf-{list}={works}&apf-return={}.{}",
+        app.port, app.token
+    ))
+}
+
 /// 持っている作品を AS Patch Finder に渡す URL
 fn handoff_url(app: &App, owned: &[OwnedWork]) -> String {
     let parts: Vec<String> = owned
@@ -225,12 +274,7 @@ fn handoff_url(app: &App, owned: &[OwnedWork]) -> String {
             }
         })
         .collect();
-    app.paths.with_extension_version(&format!(
-        "https://www.anime-sharing.com/search/#apf-owned={}&apf-return={}.{}",
-        parts.join(","),
-        app.port,
-        app.token
-    ))
+    search_url(app, "owned", &parts.join(","))
 }
 
 fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, ApiError> {
@@ -270,7 +314,8 @@ fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
     .into_value())
 }
 
-/// 拡張機能（AS Patch Finder）が HTTP で送った結果（POST /api/as-results の中身。head・rows・done）を受ける。答えは作品の数。
+/// 拡張機能（AS Patch Finder）が HTTP で送った結果（POST /api/as-results の中身。list・head・rows・done）を受ける。答えは作品の数。
+/// list は wish（気になる作品）か owned（持っている作品）。ないとき（4.1.1 までの拡張機能）は owned。
 /// 項目の名前は大文字小文字を区別しない。done は真偽か "true"・"false"（ないときは偽）
 pub fn receive_as_results(app: &App, body: Option<&Value>) -> Result<usize, ApiError> {
     let get = |name: &str| body.and_then(Value::as_object).and_then(|b| get_ci(b, name));
@@ -281,25 +326,25 @@ pub fn receive_as_results(app: &App, body: Option<&Value>) -> Result<usize, ApiE
     let head = str_list(head);
     let rows = row_list(get("rows").unwrap_or(&Value::Null));
     let done = strict_bool(get("done"), "done", Some(false))?;
-    save_as_rows(app, head, rows, done)
+    let list = match get("list").filter(|l| !l.is_null()) {
+        None => AsList::Owned,
+        Some(l) if l == "owned" => AsList::Owned,
+        Some(l) if l == "wish" => AsList::Wish,
+        Some(_) => return Err(ApiError::User("どちらのリストの結果かわかりません。".into())),
+    };
+    save_as_rows(app, list, head, rows, done)
 }
 
 /// AS Patch Finder で保存した結果（TSV の中身）を、調べ終わった結果として読み込む。答えは作品の数
 pub fn import_tsv(app: &App, text: &str) -> Result<usize, ApiError> {
     let (head, rows) = split_tsv(text)?;
-    save_as_rows(app, head, rows, true)
+    save_as_rows(app, AsList::Owned, head, rows, true)
 }
 
 /// 「持っていない作品を AS で検索」の結果（AS Patch Finder で保存した TSV の中身）を読み込む。更新の結果とは別に残す。答えは作品の数
 pub fn import_check_tsv(app: &App, text: &str) -> Result<usize, ApiError> {
     let (head, rows) = split_tsv(text)?;
-    let info = from_as_rows(&head, &rows).map_err(ApiError::User)?;
-    let mut st = read_now(app)?;
-    st.wish_head = head;
-    st.wish_rows = rows;
-    st.wish_received_at = Some(now_text());
-    save_now(app, &st).map_err(|e| ApiError::Bug(format!("as-results.json を書けません: {e}")))?;
-    Ok(info.len())
+    save_as_rows(app, AsList::Wish, head, rows, true)
 }
 
 fn version_plan(app: &App, code: &str, version: &str) -> Result<VersionPlan, ApiError> {
@@ -507,9 +552,24 @@ pub struct Pending {
     received_at: String,
 }
 
+/// 気になる作品の結果が届いた様子
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WishArrival {
+    /// 届くたびに 1 つ増える
+    pub seq: u64,
+    /// 最後に届いたものは、全部調べ終えた結果か
+    pub done: bool,
+    /// AS で見つかった作品の数
+    pub found: usize,
+}
+
 #[derive(Default)]
 pub struct UpdatesState {
+    /// 持っている作品の途中結果
     pending: Option<Pending>,
+    /// 気になる作品の途中結果
+    wish_pending: Option<Pending>,
+    wish: WishArrival,
     /// 前に書いた（書こうとした）とき。None はずっと前
     saved_at: Option<Instant>,
 }

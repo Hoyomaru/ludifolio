@@ -6,8 +6,8 @@ import { addCss, addStyle, badge, el, FETCH_TIMEOUT_MS, fmtDate, nextPageUrl } f
 import { bgFetch } from './fetch';
 import {
   compareLocal, cutCode, diffResults, droppedCodes, errorResult, FLOOD_MAX_TIMES, floodWaitMs, hasCodeIn, LIST_SEL, markActive,
-  mergeChanges, orphanCodes, parseLocalVersion, parseOwnedList, rankThreads, retryAfterSec, returnNote, returnPayload, ROW_SEL, saveNote, searchPageKind,
-  splitReturn, tier, titleKeyword, titleMatches,
+  mergeChanges, orphanCodes, parseLocalVersion, parseOwnedList, rankThreads, retryAfterSec, returnNote, returnPayload, returnTarget, ROW_SEL, saveNote, searchPageKind,
+  setReturnTarget, splitReturn, tier, titleKeyword, titleMatches,
 } from './parse';
 import { LOCAL_KEY, MARKS_KEY } from './store';
 import type { ApfListName, ApfLocal, ApfLocalCmp, ApfResult, ApfThread } from './types';
@@ -19,8 +19,6 @@ const CODE_RE_G = /\b(?:RJ|VJ|BJ|RE)\d{6,8}\b/gi;
 const MAX_RESULT_PAGES = 3;      // 1作品あたり見る検索結果のページ数
 const LOCK_KEY = 'apf-auto-lock';
 const LOCK_TTL_MS = 90000;  // ロックの期限（裏のタブではタイマーが遅れるので、待ちの中でも更新する）
-// Ludifolio へ送る先は 24 時間だけ使う
-const RETURN_TTL_MS = 24 * 60 * 60 * 1000;
 // 送るのはいつもリスト全部の結果なので、1 件ごとには送らず、30 秒に 1 回までにする（リストが大きいと、
 // 送るたびに Ludifolio が全部を読み直して画面が止まるため）。最初の 1 件と、止めたとき・終わったときは必ず送る
 const OWNED_SEND_EVERY_MS = 30 * 1000;
@@ -120,7 +118,9 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
   let lockTimer: ReturnType<typeof setInterval> | undefined;
   let stopCtl: AbortController | null = null;         // 「一時停止」で、待っている検索の通信も打ち切る
   let returnFailed = false;   // 今回の検索で、Ludifolio に結果が届かなかったか（あとで届けば下ろす）
-  let returnBlocked = false;  // Ludifolio に合言葉を断られた（起動し直した）。この送り先には、もう送らない
+  let blockedToken = '';      // Ludifolio に断られた合言葉（起動し直した）。この送り先には、もう送らない
+  const returnBlocked = () => !!blockedToken && returnTarget(auto, Date.now())?.token === blockedToken;
+  const sendNote = () => returnNote(returnFailed, returnBlocked(), auto.list);
   let ownedSentAt = 0, ownedUnsent = false;
   let msgText = '';
   let saveFailed = '';        // 保存できなかったときの一言（保存できれば空）
@@ -142,7 +142,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
   function autoMsg(t: string) {
     msgText = t;
     const m = panel?.querySelector('.apf-msg');
-    if (m) m.textContent = t + returnNote(returnFailed, returnBlocked) + saveFailed;
+    if (m) m.textContent = t + sendNote() + saveFailed;
   }
 
   // 止めるボタンにすぐ反応できるよう、1秒ずつ待つ。待っている間もロックを更新する。label は待っている間に出す文
@@ -353,7 +353,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
   }
 
   // ---- Ludifolio（Web の画面）へ直接送る ----
-  //   #apf-owned=…&apf-return=<port>.<合言葉> で開いたときだけ。届かなくても検索は続け、結果はパネルと TSV に残る
+  //   #apf-owned=… か #apf-auto=… に &apf-return=<port>.<合言葉> を付けて開いたときだけ。届かなくても検索は続け、結果はパネルと TSV に残る
   function sendToOwnedSoon(now = Date.now()) {
     ownedUnsent = true;
     if (now - ownedSentAt < OWNED_SEND_EVERY_MS) return;
@@ -363,13 +363,13 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
   // 届かなかったら returnFailed を立てる。知らせは autoMsg が毎回後ろに付ける（returnNote）
   async function sendToOwned(done: boolean): Promise<string> {
     ownedSentAt = Date.now(); ownedUnsent = false;
-    const r = auto.returnTo;
-    if (!r || returnBlocked || auto.list !== 'owned' || Date.now() - r.at > RETURN_TTL_MS) return '';
+    const r = returnTarget(auto, Date.now());
+    if (!r || returnBlocked()) return '';
     const x = await bgFetch({
       method: 'POST',
       url: `http://127.0.0.1:${r.port}/api/as-results`,
       headers: { 'Content-Type': 'application/json', 'X-Owned-Token': r.token },
-      data: JSON.stringify(returnPayload(TSV_HEAD, exportRows(), done)),
+      data: JSON.stringify(returnPayload(TSV_HEAD, exportRows(), done, auto.list)),
       timeout: 15000,
     });
     // 届いたら、前に届かなかった印を下ろす（届くようになったのに「届きませんでした」と出し続けない）
@@ -380,7 +380,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
       return done ? '（Ludifolio に送りました）' : '';
     }
     // 合言葉を断られた（Ludifolio を起動し直した）ら、この送り先にはもう送らない（毎回すべての結果を送り直さない）
-    if (x.kind === 'load' && x.status === 403) { returnBlocked = true; autoMsg(msgText); return ''; }
+    if (x.kind === 'load' && x.status === 403) { blockedToken = r.token; autoMsg(msgText); return ''; }
     const first = !returnFailed;
     returnFailed = true;
     if (first && !done) autoMsg(msgText);
@@ -576,7 +576,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
           autoMsg(`${gone.length}件の古い結果を消しました。`); renderPanel();
         } }, `リストにない作品の結果を消す（${orphans.length}件）`) : null,
         el('label', {}, '表示 ', view)),
-      el('div', { class: 'apf-msg' }, msgText + returnNote(returnFailed, returnBlocked)),
+      el('div', { class: 'apf-msg' }, msgText + sendNote()),
       el('div', { class: 'apf-res' }, resultTable()));
   }
 
@@ -692,18 +692,21 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
     const m = hash.match(/^#apf-(auto|owned)=(.*)$/);
     if (m) {
       history.replaceState(null, '', location.pathname + location.search + '#apf-auto');
+      // Ludifolio から開いたときは、検索の結果をそちらへ直接送る（24 時間だけ）。送り先はリストごとに覚える
+      const sp = splitReturn(m[2]);
+      const useReturn = (list: ApfListName) => {
+        const ret = sp.ret ? Object.assign({ at: Date.now() }, sp.ret) : null;
+        mutateAuto(a => setReturnTarget(a, list, ret));
+        blockedToken = '';
+      };
       if (m[1] === 'owned') {
-        // %xx は分けてから戻す（parseOwnedList が版ごとに戻す）
-        const sp = splitReturn(m[2]);
-        // Ludifolio（Web の画面）から開いたときは、検索の結果をそちらへ直接送る（24 時間だけ）。
+        // %xx は分けてから戻す（parseOwnedList が版ごとに戻す）。
         // 検索の途中はリストを入れ替えないので、送り先も変えない（今のリストの結果を、新しい送り先に送らない）
         if (running) { autoMsg('検索の途中なので、新しいリストには入れ替えません。「一時停止」してから開き直してください。'); renderPanel(); return; }
         const o = parseOwnedList(sp.list);
         // 断られたら、リストも送り先もそのまま
         if (o.codes.length && !confirmReplace('owned', o.codes)) { keptMsg(); renderPanel(); return; }
-        const ret = sp.ret ? Object.assign({ at: Date.now() }, sp.ret) : null;
-        mutateAuto(a => { a.returnTo = ret; });
-        returnBlocked = false;
+        useReturn('owned');
         if (o.codes.length) {
           const n = setFolderVersions(o.codes, o.versions);
           setQueue(o.codes, 'owned');
@@ -711,12 +714,16 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
           return;
         }
       } else {
-        let text = m[2];
+        let text = sp.list;
         try { text = decodeURIComponent(text); } catch { /* 壊れた %xx はそのまま読む */ }
         const codes = importCodes(text);
-        // 検索の途中は setQueue が断って知らせるので、聞かない
+        // 検索の途中は setQueue が断って知らせるので、聞かない（送り先も変えない）
         if (codes.length && !running && !confirmReplace('wish', codes)) { keptMsg(); renderPanel(); return; }
-        if (codes.length) { setQueue(codes, 'wish'); return; }
+        if (codes.length) {
+          if (!running) useReturn('wish');
+          setQueue(codes, 'wish');
+          return;
+        }
       }
     }
     renderPanel();

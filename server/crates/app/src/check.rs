@@ -239,8 +239,6 @@ pub struct CheckView {
     pub threshold: f64,
     pub can_delete: bool,
     pub delete_note: String,
-    /// AS を開く URL に付ける（拡張機能が古ければ知らせるため）
-    pub extension_version: Option<String>,
 }
 
 /// 気になるリストの 1 作品
@@ -313,7 +311,6 @@ pub fn view(app: &App) -> Result<CheckView, ApiError> {
         threshold: s.threshold,
         can_delete,
         delete_note: if can_delete { String::new() } else { DELETE_NOTE.into() },
-        extension_version: app.paths.extension_version(),
     })
 }
 

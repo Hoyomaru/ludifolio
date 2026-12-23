@@ -95,7 +95,9 @@ export interface ApfAuto {
   staleDays: number;
   list: ApfListName;
   lists: Record<ApfListName, string[]>;
+  // 結果の送り先。リストごとに覚える（returnTo は「持っている」、returnWish は「気になる」）
   returnTo?: ApfReturnTo | null;
+  returnWish?: ApfReturnTo | null;
 }
 // 作品の印（apf-marks）
 export interface ApfMark {

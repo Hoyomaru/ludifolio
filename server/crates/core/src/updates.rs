@@ -130,6 +130,10 @@ impl AsInfo {
     pub fn len(&self) -> usize {
         self.items.len()
     }
+    /// AS で見つかった作品の数
+    pub fn found(&self) -> usize {
+        self.items.iter().filter(|(_, i)| i.found).count()
+    }
     fn get_or_insert(&mut self, code: &str, make: impl FnOnce() -> AsItem) -> &mut AsItem {
         let i = match self.index.get(&ci_key(code)) {
             Some(&i) => i,
@@ -141,9 +145,12 @@ impl AsInfo {
         };
         &mut self.items[i].1
     }
-    /// other の結果で上書きする（$info[$k] = $w[$k]）
+    /// other の結果で上書きする（$info[$k] = $w[$k]）。other でまだ検索していない作品は、今ある結果を残す
     pub fn merge(&mut self, other: AsInfo) {
         for (k, v) in other.items {
+            if ci_eq(&v.kind, "未検索") && self.get(&k).is_some() {
+                continue;
+            }
             *self.get_or_insert(&k, AsItem::default) = v;
         }
     }
@@ -216,7 +223,7 @@ pub fn from_as_rows(head: &[String], rows: &[Vec<String>]) -> Result<AsInfo, Str
 // Owned: 持っている作品 / OwnedAt: それを集めた日時 / MissingDirs: そのとき見つからなかったゲームフォルダ / UnreadableDirs: 開けなかったフォルダ
 // CheckStartedAt: 「AS で更新を調べる」で AS に渡した日時 / Done・DoneAt: AS Patch Finder が全部調べ終えたか・その日時
 // Logs: 版を直した作品の RJ番号 → 戻すための記録（rename-logs の中のファイル）
-// WishHead・WishRows・WishReceivedAt: 「持っていない作品を AS で検索」の結果（照らし合わせの画面で読み込んだもの）
+// WishHead・WishRows・WishReceivedAt: 「持っていない作品を AS で検索」の結果（直接届いたものか、照らし合わせの画面で読み込んだもの）
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OwnedWork {

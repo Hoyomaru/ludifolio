@@ -88,7 +88,6 @@ pub struct Data {
     pub threshold: f64,
     pub can_delete: bool,
     pub delete_note: String,
-    pub extension_version: String,
 }
 
 impl Data {
@@ -104,7 +103,6 @@ impl Data {
             threshold: v.threshold,
             can_delete: v.can_delete,
             delete_note: v.delete_note.clone(),
-            extension_version: v.extension_version.clone().unwrap_or_default(),
         }
     }
 
@@ -216,20 +214,15 @@ pub fn not_owned_clip(rows: &[&Row]) -> String {
         .join("\r\n")
 }
 
-/// 拡張機能の版として読めるか（1〜4 個の数を . でつないだもの）
-fn is_version(v: &str) -> bool {
-    let parts: Vec<&str> = v.split('.').collect();
-    parts.len() <= 4 && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// 持っていない作品を AS で順番に検索するページ。後ろの &gpt-ext=<版> は、拡張機能が自分の版と比べて古ければ知らせるためのもの
-pub fn as_search_url(codes: &[&str], extension_version: &str) -> String {
-    let ext = if is_version(extension_version) {
-        format!("&gpt-ext={extension_version}")
+/// 持っていない作品の AS の結果が届いたときの知らせ
+pub fn arrived_text(found: usize, done: bool) -> String {
+    if done {
+        format!(
+            "AS で調べ終わりました。見つかった作品は {found} です。「AS で見つかった作品をまとめる…」で、ブックマークをフォルダにまとめられます。"
+        )
     } else {
-        String::new()
-    };
-    format!("https://www.anime-sharing.com/search/#apf-auto={}{ext}", codes.join(","))
+        format!("AS から結果が届きました（見つかった作品は今のところ {found}）。検索が続いている間は、届くたびに新しくなります。")
+    }
 }
 
 /// 消す前の確かめの文
@@ -313,22 +306,15 @@ mod tests {
             threshold: 0.6,
             can_delete: true,
             delete_note: String::new(),
-            extension_version: Some("3.1.0".into()),
         };
         let d = Data::from_view(&v);
         assert!(d.ran && d.ran_at.is_some());
         assert_eq!((d.wish_count, d.cand_count, d.game_dir_count), (3, 9, 2));
-        assert_eq!(d.extension_version, "3.1.0");
         assert_eq!(d.rows[0].path(), "X:\\g\\架空");
         assert!(d.rows[0].has_cand() && d.rows[0].as_cell.is_none());
         assert!(!d.rows[1].has_cand());
         assert!(d.has_as());
         assert_eq!(as_text(d.rows[1].as_cell.as_ref().unwrap()), "見つかった v1.1");
-        let none = CheckView {
-            extension_version: None,
-            ..v
-        };
-        assert_eq!(Data::from_view(&none).extension_version, "");
     }
 
     #[test]
@@ -379,14 +365,8 @@ mod tests {
         let mut b = row("RJ01000002", "notowned", 0.);
         b.title = "(タイトル不明)".into();
         assert_eq!(not_owned_clip(&[&a, &b]), "RJ01000001\t架空 の作品\r\nRJ01000002");
-        assert_eq!(
-            as_search_url(&["RJ01000001", "RJ01000002"], "1.4.2"),
-            "https://www.anime-sharing.com/search/#apf-auto=RJ01000001,RJ01000002&gpt-ext=1.4.2"
-        );
-        assert_eq!(
-            as_search_url(&["RJ01000001"], "x"),
-            "https://www.anime-sharing.com/search/#apf-auto=RJ01000001"
-        );
+        assert!(arrived_text(3, true).starts_with("AS で調べ終わりました。見つかった作品は 3 です。"));
+        assert!(arrived_text(1, false).contains("今のところ 1"));
     }
 
     #[test]

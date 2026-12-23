@@ -17,7 +17,7 @@ use std::time::Instant;
 /// データの置き場と拡張機能の場所（owned-web.ps1 の $LockPath など）
 pub struct Paths {
     pub data_dir: PathBuf,
-    /// 起動中の印（port・合言葉・pid。v3 までは owned-web.lock）
+    /// 起動中の印（port・合言葉・pid）
     pub lock: PathBuf,
     /// 表紙の画像（DLsite などのお店から取ったもの）と index.json
     pub covers: PathBuf,
@@ -156,8 +156,6 @@ fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl App {
     pub fn new(args: Args, paths: Paths, port: u16, token: String, started_at: NaiveDateTime) -> App {
-        // 前の版が Edge のブックマークを戻す別プロセスとのやりとりに使っていたファイル（もう使わない）
-        crate::edge_restore::remove_old_status(&paths.data_dir);
         let edge_wait = Mutex::new(crate::edge_restore::EdgeWait::for_args(&args));
         let mut app = App {
             args,

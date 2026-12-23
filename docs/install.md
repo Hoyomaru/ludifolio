@@ -8,7 +8,7 @@
 
 ## インストール
 
-- **ふつうは**：[Releases](https://github.com/Hoyomaru/ludifolio/releases/latest) から `Ludifolio-<版>-windows-x64.zip`（3.0.0 までは `ludifolio-v<版>.zip`）を取って、好きな場所に展開します。`Ludifolio-windows-x64.zip` も同じ中身です
+- **ふつうは**：[Releases](https://github.com/Hoyomaru/ludifolio/releases/latest) から `Ludifolio-<版>-windows-x64.zip` を取って、好きな場所に展開します。`Ludifolio-windows-x64.zip` も同じ中身です
   - 展開する前に、ZIP を右クリック →「プロパティ」→「許可する」にチェックを入れます。入れないと、起動するたびにセキュリティの警告が出ることがあります
   - GitHub の「Code」→「Download ZIP」や「Tags」の ZIP には、`Ludifolio.exe` が入っていません。Release の ZIP を使ってください
 - **git を使う場合**：`git clone https://github.com/Hoyomaru/ludifolio.git`
@@ -19,10 +19,6 @@
 
 - 初めて開いたときは、デスクトップに「Ludifolio」のショートカットを置きます。次からはそこから開けます。ショートカットを消しても、置き直しません（Ludifolio のフォルダの `Ludifolio.exe` から開けます）
 - `Ludifolio.exe` は窓を持たないので、ターミナルの窓は出ません
-- 以前の版（PowerShell で動く画面）から使っている人も、デスクトップのショートカットはそのまま使えます（同じ `Ludifolio.exe` を開きます）
-- 以前の版の `所持チェック.exe`（PowerShell の画面を起動するもの）は、PowerShell の画面がなくなったので使えません。新しい Release の ZIP で上書きし、残った `所持チェック.exe` は消してかまいません
-- 2.2.0 までの名前は、リポジトリが game-patch-tools、Windows のアプリが「所持チェック」、拡張機能が「Game Patch Tools」でした
-
 - 窓を閉じると終わります。消す・名前を変えるなどの処理の途中なら、窓が消えたあと、区切りまで進めてから止まります。その間にもう一度起動すると、終わるのを待ってから窓を開きます
 - 2 回起動しても 1 つだけ動きます（2 回目は、開いている窓を前に出します）
 - 起動できなかったときや途中で止まったときは、知らせの窓が出て、`data` フォルダの `error.log` に理由を書きます。操作が思わぬ理由で失敗したとき（プログラムの不具合）も、くわしい中身をここに書きます（大きくなったら `error.1.log` に回します）
@@ -53,6 +49,16 @@
 
 - **git を使う場合**：Ludifolio を終了して `git pull` し、`Ludifolio.exe` を新しい物に置き換えます（Release の ZIP の物か、[インストール](#インストール)と同じく組み立てた物）
 - git の場合も、更新したら Edge の `edge://extensions` で拡張機能「Ludifolio」の「再読み込み」を押します（[拡張機能](extension.md#入れ方更新)）
+
+### 3.x 以前から更新するとき
+
+3.x までは、設定などのファイルの名前や置き場が今とちがいました。4.2.0 からは引き継げないので、先に 4.1.1 に上げます。
+
+1. [4.1.1](https://github.com/Hoyomaru/ludifolio/releases/tag/v4.1.1) の ZIP を、今の Ludifolio のフォルダに上書きで展開し、`Ludifolio.exe` を一度開いて閉じます（データが今の名前と置き場に変わります）
+2. 拡張機能を [4.1.1 の説明](https://github.com/Hoyomaru/ludifolio/blob/v4.1.1/docs/extension.md) のとおりに更新し、AS の検索ページを一度開きます
+3. 上の手順で、新しい版に更新します
+
+1 をせずに新しい版を開くと、「前の版（3.x まで）のデータが残っています」と出て止まります。データは消えていないので、1 から行ってください。
 
 ## 最初に：設定
 

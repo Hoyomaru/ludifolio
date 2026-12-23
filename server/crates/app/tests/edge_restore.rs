@@ -172,18 +172,6 @@ fn fails_without_backup() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "今の中身");
 }
 
-#[test]
-fn removes_old_status_files_on_start() {
-    // It: 起動したとき、前の版が残した状態のファイルを消す
-    let t = temp_dir("er-old");
-    let data = t.join("data");
-    write(&data.join("restore-status.json"), r#"{"state":"waiting","pid":0}"#);
-    write(&data.join("restore-status.json.cancel"), "cancel");
-    let _srv = Srv::start(&data, |_| {});
-    assert!(!data.join("restore-status.json").exists());
-    assert!(!data.join("restore-status.json.cancel").exists());
-}
-
 #[cfg(windows)]
 #[test]
 fn times_out_when_edge_stays() {

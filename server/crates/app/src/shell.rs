@@ -75,37 +75,6 @@ pub fn place_desktop_shortcut(exe: &Path, desktop: &Path, log: impl FnOnce(&str)
     }
 }
 
-/// 前の名前（2.2.0 まで）。デスクトップのショートカットの置き換えに使う
-pub const OLD_LAUNCHER_NAME: &str = "所持チェック";
-
-/// デスクトップに前の名前のショートカット（「所持チェック」で、行き先が 所持チェック.exe のもの）があれば、
-/// 「Ludifolio」のショートカットに置き換えて、知らせの文言を返す。同じ名前でも行き先がちがう物には触らない
-pub fn replace_old_shortcut(exe: &Path, desktop: &Path, log: impl Fn(&str)) -> Option<String> {
-    let old = desktop.join(format!("{OLD_LAUNCHER_NAME}.lnk"));
-    let target = platform::ui::shortcut_target(&old).ok()?;
-    let old_exe = format!("{OLD_LAUNCHER_NAME}.exe");
-    if Path::new(&target).file_name().and_then(|n| n.to_str()) != Some(old_exe.as_str()) {
-        return None;
-    }
-    let lnk = desktop.join(format!("{LAUNCHER_NAME}.lnk"));
-    if !lnk.exists() {
-        let dir = exe.parent().unwrap_or(Path::new("."));
-        if let Err(e) = platform::ui::create_shortcut(&lnk, exe, dir, "Ludifolio を開く") {
-            log(&format!("デスクトップにショートカットを作れませんでした（{e}）"));
-            return None;
-        }
-    }
-    if let Err(e) = std::fs::remove_file(&old) {
-        log(&format!(
-            "前の名前のショートカットを消せませんでした（{}）",
-            crate::fsx::error_text(&e)
-        ));
-    }
-    Some(format!(
-        "名前が「{LAUNCHER_NAME}」に変わりました。デスクトップの「{OLD_LAUNCHER_NAME}」を「{LAUNCHER_NAME}」に置き換えました。"
-    ))
-}
-
 /// 初めて使ったことの印（置き場に置く。あれば、ショートカットを置かない・知らせない）
 pub const FIRST_RUN_MARK: &str = "first-run.done";
 
@@ -113,17 +82,15 @@ pub const FIRST_RUN_MARK: &str = "first-run.done";
 /// exe の名前が「Ludifolio.exe」のときだけ（テストや組み立てたままの ludifolio-bin.exe では置かない）。
 /// 一度通ったら印を書くので、あとでショートカットを消しても置き直さない。
 /// 前から使っている人は、PowerShell 版のときのショートカット（同じパスを指す）があるので、印を書くだけ。
-/// 前の名前のショートカット（「所持チェック」）があれば、印があっても置き換えて知らせる（replace_old_shortcut）
 pub fn first_run_notice(exe: &Path, data_dir: &Path, desktop: Option<&Path>, log: impl Fn(&str)) -> Option<String> {
     if exe.file_stem().and_then(|s| s.to_str()) != Some(LAUNCHER_NAME) {
         return None;
     }
-    let renamed = desktop.and_then(|d| replace_old_shortcut(exe, d, &log));
     let mark = data_dir.join(FIRST_RUN_MARK);
     if mark.exists() {
-        return renamed;
+        return None;
     }
-    let notice = renamed.or_else(|| desktop.and_then(|d| place_desktop_shortcut(exe, d, &log)));
+    let notice = desktop.and_then(|d| place_desktop_shortcut(exe, d, &log));
     let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     if let Err(e) = crate::fsx::write_text_safely(&mark, &stamp) {
         log(&format!("{FIRST_RUN_MARK} を書けませんでした（{}）", crate::fsx::error_text(&e)));
@@ -221,34 +188,6 @@ mod tests {
         std::fs::create_dir_all(&data3).unwrap();
         assert_eq!(first_run_notice(&exe, &data3, None, no_log), None);
         assert!(data3.join(FIRST_RUN_MARK).is_file());
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn old_shortcut_is_replaced_even_after_first_run() {
-        use platform::ui::{create_shortcut, shortcut_target};
-        let d = temp("rename");
-        let (desktop, data) = (d.join("Desktop"), d.join("data"));
-        std::fs::create_dir_all(&desktop).unwrap();
-        std::fs::create_dir_all(&data).unwrap();
-        std::fs::write(data.join(FIRST_RUN_MARK), "前から使っている").unwrap();
-        let no_log = |e: &str| panic!("{e}");
-        let exe = d.join(format!("{LAUNCHER_NAME}.exe"));
-        let old = desktop.join(format!("{OLD_LAUNCHER_NAME}.lnk"));
-        let lnk = desktop.join(format!("{LAUNCHER_NAME}.lnk"));
-        // 同じ名前でも、行き先が前の exe でなければ触らない
-        create_shortcut(&old, &d.join("ほかの.exe"), &d, "ほか").unwrap();
-        assert_eq!(first_run_notice(&exe, &data, Some(&desktop), no_log), None);
-        assert!(old.exists() && !lnk.exists());
-        // 前の exe（前の場所でもよい）を指す物は、印があっても置き換えて知らせる
-        create_shortcut(&old, &d.join("前の場所").join(format!("{OLD_LAUNCHER_NAME}.exe")), &d, "前の").unwrap();
-        let text = first_run_notice(&exe, &data, Some(&desktop), no_log).unwrap();
-        assert!(text.starts_with("名前が「Ludifolio」に変わりました。"), "{text}");
-        assert!(!old.exists());
-        assert_eq!(shortcut_target(&lnk).unwrap(), exe.to_string_lossy());
-        // 2 回目は何もしない
-        assert_eq!(first_run_notice(&exe, &data, Some(&desktop), no_log), None);
         let _ = std::fs::remove_dir_all(&d);
     }
 

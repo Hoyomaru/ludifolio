@@ -7,7 +7,7 @@ pub mod check;
 pub mod edge_restore;
 pub mod import;
 pub mod library;
-pub mod relocate;
+pub mod old_data;
 pub mod server;
 pub mod settings;
 pub mod shell;

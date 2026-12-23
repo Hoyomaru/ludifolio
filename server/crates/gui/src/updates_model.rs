@@ -17,6 +17,8 @@ pub struct Row {
     pub local_ver: String,
     pub latest: String,
     pub url: String,
+    /// 番号でなく作品名で見つけたもの（要確認）
+    pub by_title: bool,
     /// フォルダ名の版を AS の最新にした（直した）
     pub fixed: bool,
     /// 名前を戻すための記録（なければ空）
@@ -37,6 +39,7 @@ impl Row {
             local_ver: v.local_ver.clone(),
             latest: v.latest.clone(),
             url: v.url.clone(),
+            by_title: v.by_title,
             fixed: v.fixed,
             undo_log: v.undo_log.clone(),
             suggested: v.suggested.clone(),
@@ -283,6 +286,7 @@ mod tests {
             folder_ver: "1.02".into(),
             latest: "1.10".into(),
             url: "https://example.com/".into(),
+            by_title: true,
             fixed: false,
             undo_log: String::new(),
             suggested: "v1.10".into(),
@@ -315,6 +319,7 @@ mod tests {
         assert_eq!((d.rows.len(), d.todo()), (2, 1));
         assert_eq!(d.rows[0].label(), "架空の作品");
         assert_eq!(d.rows[0].suggested, "v1.10");
+        assert!(d.rows[0].by_title);
         assert_eq!(d.rows[1].label(), "フォルダ名");
         assert_eq!(view(&d), View::List);
         assert_eq!(view(&Data::default()), View::Start);

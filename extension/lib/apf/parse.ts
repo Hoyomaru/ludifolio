@@ -343,20 +343,38 @@ export function compareLocal(local: string, latest: ApfThreadInfo | null, revs: 
   return ld && rd && ld !== '0000-00-00' ? sign(cmpStr(rd, ld)) : 'unknown';
 }
 
-// Ludifolio から渡される「持っている作品」のリスト：「RJ01234567~1.02,RJ07654321,…」
-// 戻り値: { codes: [...], versions: { 作品コード: 手元の版 } }
-export function parseOwnedList(text: string): { codes: string[]; versions: Record<string, string> } {
+// DLsite 以外のお店の番号の形か（「Steam 1234560」など。頭は Ludifolio の stores.rs の STORE_PREFIXES と同じ）。
+// AS のスレッドにはお店の番号が書かれないので、作品名だけで検索する
+export const isStoreCode = (s: string): boolean =>
+  /^(?:Steam|FANZA|BOOTH|Getchu|DiGiket|Melonbooks|Toranoana|Gyutto|Fantia) [A-Za-z0-9_]+$/.test(s);
+
+const decodePart = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
+
+// Ludifolio から渡される「持っている作品」のリスト：「RJ01234567~1.02,RJ07654321,Steam%201234560~1.0~作品名,…」
+// お店の番号の作品は「番号~版~作品名」（版はなければ空）。作品名の中には ~ があってもよい
+// 戻り値: { codes: [...], versions: { 作品コード: 手元の版 }, titles: { お店の番号: 作品名 } }
+export function parseOwnedList(text: string): { codes: string[]; versions: Record<string, string>; titles: Record<string, string> } {
   const codes: string[] = [];
   const versions: Record<string, string> = {};
+  const titles: Record<string, string> = {};
   for (const part of String(text || '').split(',')) {
     const m = part.trim().match(/^((?:RJ|VJ|BJ|RE)\d{6,8})(?:~(.+))?$/i);
-    if (!m) continue;
+    if (!m) {
+      const [head, ver = '', ...title] = part.trim().split('~');
+      const store = decodePart(head);
+      if (!isStoreCode(store) || codes.includes(store)) continue;
+      codes.push(store);
+      if (ver) versions[store] = decodePart(ver).trim();
+      const name = decodePart(title.join('~')).trim();
+      if (name) titles[store] = name;
+      continue;
+    }
     const c = m[1].toUpperCase();
     if (!codes.includes(c)) codes.push(c);
     // 版は 1 つずつ %xx を戻す（先に全体を戻すと、版の中の , で分かれてしまう）。壊れた %xx はそのまま
     if (m[2]) { let v = m[2]; try { v = decodeURIComponent(v); } catch { /* そのまま */ } versions[c] = v.trim(); }
   }
-  return { codes, versions };
+  return { codes, versions, titles };
 }
 
 // Ludifolio（Web の画面）から開いたときの「結果の送り先」：「…&apf-return=<port>.<合言葉>」

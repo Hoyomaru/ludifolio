@@ -28,6 +28,11 @@ static SPLIT_ARCHIVE_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_reg
 static WORK_EDITION_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(crate::patterns::WORK_EDITION).unwrap());
 static TRIAL_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_regex(crate::patterns::TRIAL));
 
+/// 名前の頭のお店の番号（「Steam 1234560 」など）を外したもの
+pub fn without_store_code(name: &str) -> String {
+    crate::title::ci_replace(&STORE_HEAD_RE, name, "").trim().to_string()
+}
+
 /// 名前で比べるための形（Get-WorkNameKey）。頭の番号（RJ番号と、Steam・FANZA などのお店の番号）を外してから Normalize-Title。
 /// 短すぎるものは空
 pub fn work_name_key(name: &str) -> String {

@@ -5,7 +5,7 @@
 import { addCss, addStyle, badge, el, FETCH_TIMEOUT_MS, fmtDate, nextPageUrl } from './dom';
 import { bgFetch } from './fetch';
 import {
-  compareLocal, cutCode, diffResults, droppedCodes, errorResult, FLOOD_MAX_TIMES, floodWaitMs, hasCodeIn, LIST_SEL, markActive,
+  compareLocal, cutCode, diffResults, droppedCodes, errorResult, FLOOD_MAX_TIMES, floodWaitMs, hasCodeIn, isStoreCode, LIST_SEL, markActive,
   mergeChanges, orphanCodes, parseLocalVersion, parseOwnedList, parseRest, rankThreads, retryAfterSec, returnNote, returnPayload, returnTarget, ROW_SEL, saveNote, searchPageKind,
   setReturnTarget, splitRest, splitReturn, tier, titleKeyword, titleMatches,
 } from './parse';
@@ -287,10 +287,14 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
         autoMsg(`${code} を検索中…`);
         const prev = auto.results[code];
         try {
-          const threads = await searchCode(code);
+          // お店の番号はスレッドに書かれないので、番号では探さず、作品名だけで探す（作品名検索を切っていても）
+          const store = isStoreCode(code);
+          if (store && !titleKeyword(auto.titles[code])) throw new Error('作品名が短すぎるか、わからないので検索できません');
+          const threads = store ? [] : await searchCode(code);
           // RJ番号の入ったスレッドが無ければ、作品名でも探す
-          const kw = auto.useTitles && !threads.some(t => t.hasCode) ? titleKeyword(auto.titles[code]) : '';
-          if (kw) {
+          const kw = (store || auto.useTitles) && !threads.some(t => t.hasCode) ? titleKeyword(auto.titles[code]) : '';
+          if (kw && store) threads.push(...await searchTitle(kw, code, []));
+          else if (kw) {
             await wait(auto.interval * 1000, '作品名でも検索するまで待機中');
             if (stopReq) break;          // 途中で止めたら、この作品は次回やり直す
             autoMsg(`${code} を作品名でも検索中…`);
@@ -301,8 +305,9 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
           let rv = revs.cached(code);
           const rk0 = rankThreads(threads, rv);
           const local = localOf(code);
-          const needRev = rk0.mixed || (parseLocalVersion(local) && rk0.latest && tier(rk0.latest) &&
-            compareLocal(local, rk0.latest, rv) === 'unknown');
+          // DLsite の更新情報があるのは、DLsite の作品だけ
+          const needRev = !store && (rk0.mixed || (parseLocalVersion(local) && rk0.latest && tier(rk0.latest) &&
+            compareLocal(local, rk0.latest, rv) === 'unknown'));
           if (!revs.fresh(code) && needRev) {
             autoMsg(`${code} の DLsite 更新情報を取得中…`);
             try { rv = await revs.get(code); } catch {}
@@ -622,11 +627,12 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
           } })) : null;
       rows.push(el('tr', { class: mk ? 'apf-marked' : '' },
         el('td', { class: 'apf-code' },
-          el('a', { href: dlsiteUrl(c), target: '_blank', rel: 'noopener noreferrer' }, c), el('br'),
-          el('a', { href: `/search/search?keywords=${c}`, target: '_blank', class: 'apf-weak' }, 'ASで検索'),
+          isStoreCode(c) ? c : el('a', { href: dlsiteUrl(c), target: '_blank', rel: 'noopener noreferrer' }, c), el('br'),
+          isStoreCode(c) && auto.titles[c] ? el('div', { class: 'apf-weak' }, auto.titles[c]) : null,
+          el('a', { href: `/search/search?keywords=${encodeURIComponent(isStoreCode(c) ? titleKeyword(auto.titles[c]) : c)}`, target: '_blank', class: 'apf-weak' }, 'ASで検索'),
           r ? el('div', { class: 'apf-weak' }, fmtDate(r.at / 1000)) : null,
           r?.changes ? el('div', {}, badge(changeText(r.changes), 'apf-new')) : null,
-          r?.keyword ? el('div', { class: 'apf-weak' }, '作品名でも検索した') : null,
+          r?.keyword ? el('div', { class: 'apf-weak' }, isStoreCode(c) ? '作品名で検索した' : '作品名でも検索した') : null,
           has || mk ? el('div', { class: 'apf-mks' }, markButtons(ctx, c, mk, () => refreshPanel(true))) : null,
           localBox),
         el('td', {}, cell)));
@@ -745,6 +751,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
       if (o.codes.length && !confirmReplace('owned', o.codes)) { keptMsg(); renderPanel(); return true; }
       useReturn();
       if (!o.codes.length) return false;
+      mutateAuto(a => { Object.assign(a.titles, o.titles); });
       const n = setFolderVersions(o.codes, o.versions);
       setQueue(o.codes, 'owned');
       autoMsg(`${msgText}（フォルダ名から手元の版を ${n}件 読み取りました）`);

@@ -4379,7 +4379,7 @@ dependencies = [
 
 [[package]]
 name = "ludifolio-app"
-version = "4.1.1"
+version = "4.2.0"
 dependencies = [
  "chrono",
  "fancy-regex",
@@ -4393,7 +4393,7 @@ dependencies = [
 
 [[package]]
 name = "ludifolio-bin"
-version = "4.1.1"
+version = "4.2.0"
 dependencies = [
  "chrono",
  "ludifolio-app",
@@ -4409,7 +4409,7 @@ dependencies = [
 
 [[package]]
 name = "ludifolio-core"
-version = "4.1.1"
+version = "4.2.0"
 dependencies = [
  "chrono",
  "fancy-regex",
@@ -4425,7 +4425,7 @@ dependencies = [
 
 [[package]]
 name = "ludifolio-gui"
-version = "4.1.1"
+version = "4.2.0"
 dependencies = [
  "chrono",
  "gpui-kit",
@@ -4437,7 +4437,7 @@ dependencies = [
 
 [[package]]
 name = "ludifolio-http"
-version = "4.1.1"
+version = "4.2.0"
 dependencies = [
  "axum",
  "ludifolio-app",
@@ -4748,7 +4748,7 @@ dependencies = [
 
 [[package]]
 name = "net"
-version = "4.1.1"
+version = "4.2.0"
 dependencies = [
  "ureq",
 ]
@@ -5778,7 +5778,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "platform"
-version = "4.1.1"
+version = "4.2.0"
 dependencies = [
  "chrono",
  "encoding_rs",

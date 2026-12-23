@@ -1,7 +1,7 @@
 // AS の検索結果のページの整理：タイトルから版・作品コード・日付を読み、作品ごとにまとめて最新版に印を付ける（整理バー）。
 import { addStyle, badge, el, FETCH_TIMEOUT_MS, fmtDate, nextPageUrl } from './dom';
 import {
-  baseTitle, codeOf, isCode, isRequest, LIST_SEL, newer, orderGroup, PATCH_RE, parseDates, parseVersion, revDateOf, ROW_SEL, tier,
+  baseTitle, codeOf, isCode, isRequest, LIST_SEL, orderGroup, PATCH_RE, parseDates, parseVersion, revDateOf, ROW_SEL, tier,
 } from './parse';
 import type { ApfRow } from './types';
 import { type ApfContext, workBadges } from './works';
@@ -46,7 +46,12 @@ function analyze(li: HTMLElement): ApfRow | null {
   return info;
 }
 
-type SortKey = 'group' | 'version' | 'posted' | 'orig';
+const SORTS = [['group', '作品ごと（最新を上に）'], ['posted', '投稿が新しい順'], ['orig', '元の順番']] as const;
+type SortKey = (typeof SORTS)[number][0];
+// 保存してある並び順。今はないもの（4.1.1 までの「バージョンが新しい順」など）は「作品ごと」に戻す
+export function savedSort(v: unknown): SortKey {
+  return SORTS.find(([k]) => k === v)?.[0] ?? 'group';
+}
 interface BarState { sort: SortKey; dim: boolean; hideOld: boolean; hideReq: boolean; filter: string }
 
 // 検索結果の整理を始める（検索結果がなければ何もしない）
@@ -58,6 +63,7 @@ export function startSearchPage(ctx: ApfContext): void {
   // 整理バーの設定（このページの localStorage）
   let state: BarState = { sort: 'group', dim: true, hideOld: false, hideReq: true, filter: '' };
   try { state = Object.assign(state, JSON.parse(localStorage.getItem('apf-state') as string)); } catch { /* 読めなければ初めの設定 */ }
+  state.sort = savedSort(state.sort);
   const save = () => { try { localStorage.setItem('apf-state', JSON.stringify(state)); } catch {} };
 
   let statusEl: Element | null = null;
@@ -167,8 +173,6 @@ export function startSearchPage(ctx: ApfContext): void {
         ordered.push(...g.map(r => r.li));
       }
       ordered.push(...rows.filter(r => state.hideReq && r.isRequest).map(r => r.li));
-    } else if (state.sort === 'version') {
-      ordered = [...rows].sort((a, b) => newer(b, a)).map(r => r.li);
     } else if (state.sort === 'posted') {
       ordered = [...rows].sort((a, b) => b.posted - a.posted).map(r => r.li);
     } else {
@@ -229,8 +233,7 @@ export function startSearchPage(ctx: ApfContext): void {
     const check = (k: 'dim' | 'hideOld' | 'hideReq', text: string) =>
       el('label', {}, el('input', { type: 'checkbox', 'data-k': k, ...(state[k] ? { checked: '' } : {}) }), ' ' + text);
     const sort = el('select', { 'data-k': 'sort' },
-      ...([['group', '作品ごと（最新を上に）'], ['version', 'バージョンが新しい順'], ['posted', '投稿が新しい順'], ['orig', '元の順番']] as const)
-        .map(([v, t]) => el('option', { value: v }, t)));
+      ...SORTS.map(([v, t]) => el('option', { value: v }, t)));
     (sort as HTMLSelectElement).value = state.sort;
     const filter = el('input', { type: 'text', 'data-k': 'filter', placeholder: 'タイトル内を絞り込み' }) as HTMLInputElement;
     filter.value = state.filter;

@@ -19,9 +19,6 @@ pub const TIMEOUT: Duration = Duration::from_secs(600);
 /// 窓のない Edge がこれだけ残っていたら、終わらせてよいか聞く
 pub const END_BACKGROUND_AFTER: Duration = Duration::from_secs(20);
 
-/// 前の版が別プロセスとのやりとりに使っていたファイル（起動したときに消す）
-pub const OLD_STATUS_FILES: &[&str] = &["restore-status.json", "restore-status.json.cancel"];
-
 /// Edge が終わるのを待つやり方（テストでは、待つプロセスの名前・時間・答えを変える）
 #[derive(Clone)]
 pub struct EdgeWait {
@@ -50,13 +47,6 @@ impl EdgeWait {
 }
 
 const ASK_END_BACKGROUND: &str = "Edge の窓は全部閉じましたが、Edge が裏で動き続けています（スタートアップ ブーストや、閉じても拡張機能を動かし続ける設定のため）。\n\n裏の Edge を終わらせて、ブックマークを戻しますか？\n（「いいえ」なら、Edge が終わるのをそのまま待ちます）";
-
-/// 前の版が残した状態のファイルを消す（起動したときに呼ぶ。なければ何もしない）
-pub fn remove_old_status(data_dir: &Path) {
-    for name in OLD_STATUS_FILES {
-        let _ = std::fs::remove_file(data_dir.join(name));
-    }
-}
 
 fn leaf(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()

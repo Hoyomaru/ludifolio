@@ -74,7 +74,7 @@ test('store: 保存を読めなければ ready が失敗する（空のまま始
 
 test('store: 中身は前の版と同じ JSON の文字列で書き、mutateAuto は読み直してから変える', async () => {
   const { kv, sets } = await loadStore({ 'apf-auto': JSON.stringify({ queue: ['RJ00000001'], list: 'wish' }) });
-  const data = new ApfData(kv, null);
+  const data = new ApfData(kv);
   assert.deepEqual(data.auto.lists, { wish: ['RJ00000001'], owned: [] });   // 前の形（lists がない）は「気になる」にする
   // ほかのタブが結果を書いた
   kv.set('apf-auto', JSON.stringify({ queue: ['RJ00000001'], list: 'wish', lists: { wish: ['RJ00000001'], owned: [] }, results: { RJ00000001: { at: 1, threads: [] } } }));
@@ -87,14 +87,6 @@ test('store: 中身は前の版と同じ JSON の文字列で書き、mutateAuto
   // 印は 1 件だけ変える
   data.updateMap('apf-marks', 'RJ00000002', { s: 'skip', at: 5 });
   assert.equal(sets[sets.length - 1]['apf-marks'], '{"RJ00000002":{"s":"skip","at":5}}');
-});
-
-test('store: 1.6.0 までの AS のページの localStorage にある保存を移す', async () => {
-  const { kv } = await loadStore({});
-  const legacy = { getItem: (k) => (k === 'apf-marks' ? '{"RJ00000003":{"s":"done","at":1}}' : null) };
-  const data = new ApfData(kv, legacy);
-  assert.deepEqual(data.readMarks(), { RJ00000003: { s: 'done', at: 1 } });
-  assert.equal(kv.get('apf-marks'), '{"RJ00000003":{"s":"done","at":1}}');
 });
 
 test('fetch: service worker に頼み、届いた・時間切れ・届かなかったを返す', async () => {
@@ -119,7 +111,7 @@ test('fetch: service worker に頼み、届いた・時間切れ・届かなか�
 
 test('store: あとから分かる保存の失敗を onSave で知らせ、保存できたら取り消す', async () => {
   const { kv } = await loadStore({});
-  const data = new ApfData(kv, null);
+  const data = new ApfData(kv);
   const got = [];
   data.onSave = (e) => got.push(e ? e.message : null);
   vi.spyOn(console, 'error').mockImplementation(() => {});

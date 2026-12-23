@@ -6,15 +6,14 @@
 // 起動の引数は前の版（owned-web.ps1）と同じ（args.rs）。
 // 窓を持たない exe（ターミナルの窓を出さない）。この exe を「Ludifolio.exe」の名前で置いて使う。
 // 初めてのときは、デスクトップに「Ludifolio」のショートカットを置いて知らせる（shell::first_run_notice）。
-// 個人のデータは exe の横の data\ に置く（-DataDir で変えられる）。前は exe の横に直接置いていたので、
-// -DataDir がないときは、起動のたびに前の置き場に残っている物を data\ へ移す（ludifolio_app::relocate）。
-// v4.0.0 でデータのファイル名を変えた（owned-gui-settings.json → settings.json など）ので、前の名前の物があれば新しい名前に変える
+// 個人のデータは exe の横の data\ に置く（-DataDir で変えられる）。
+// 前の版（v3 まで）の名前・場所のデータが残っていれば、空の状態で始めずに、知らせて止まる（ludifolio_app::old_data）
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 // 分け方（docs/dev/history.md）：App の状態と操作・後始末・終わり方は crates/app、HTTP の受け口は crates/http、
 // 中身は crates/core。ここは起動（引数・置き場・二重起動の防止・待ち受ける port）だけ
-use ludifolio_app::{args, relocate, shell, web};
+use ludifolio_app::{args, old_data, shell, web};
 use ludifolio_core::pathsep::SEP;
 use ludifolio_core::{fsx, jobs};
 use platform::sys;
@@ -40,7 +39,7 @@ fn main() {
     // 引数を読めないときも、記録はいつもの置き場に書く
     let (data_dir, no_browser) = match &parsed {
         Ok(a) => (data_dir_of(a, &app_root), a.no_browser),
-        Err(_) => (app_root.join(relocate::DATA_DIR_NAME), false),
+        Err(_) => (app_root.join(old_data::DATA_DIR_NAME), false),
     };
     let outcome = parsed.and_then(|a| {
         std::panic::catch_unwind(|| run(a, app_root, data_dir.clone(), started_at))
@@ -87,7 +86,7 @@ fn find_app_root() -> PathBuf {
 }
 
 fn data_dir_of(a: &args::Args, app_root: &Path) -> PathBuf {
-    let d = a.data_dir.clone().unwrap_or_else(|| app_root.join(relocate::DATA_DIR_NAME));
+    let d = a.data_dir.clone().unwrap_or_else(|| app_root.join(old_data::DATA_DIR_NAME));
     std::path::absolute(&d).unwrap_or(d)
 }
 
@@ -189,25 +188,13 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     // 置き場ごとの名前付き Mutex を、終わるまでずっと持つ（窓を閉じたあと、動いている処理を区切りまで待つ間も）。
     // 取れなければ、ほかが動いている（か起動している途中）なので、その lock ができるのを待って、そちらの窓を前に出してもらい、終わる。
     // そちらが終わる途中なら、終わるのを待ってから起動する（take_turn）
-    // -DataDir がないときは、前の置き場（exe の横）から data\ へ引っ越す。前の版が前の置き場で動いていれば、
-    // そちらの窓を前に出して終わる（データを使っている最中なので、移すのは閉じたあとの起動で）
-    let old_place = a.data_dir.is_none().then(|| app_root.clone());
-    if let Some(old) = &old_place
-        && let Some((port, token, pid)) = read_live_lock(&old.join(relocate::OLD_LOCK))
-    {
-        if !a.no_browser {
-            sys::allow_foreground(pid);
-            ask_show(port, &token);
-        }
-        return Ok(0);
-    }
+    // -DataDir がないときは、もっと前の置き場（exe の横）も見る
+    let beside = a.data_dir.is_none().then(|| app_root.clone());
     let paths = Paths::new(app_root, data_dir);
     let mutex_name = instance_mutex_name(&paths.data_dir);
-    // 前の版（v3 まで）は同じ名前の Mutex を持ち、起動中の印を前の名前で書く
-    let old_lock = paths.data_dir.join(relocate::OLD_LOCK);
     let turn = take_turn(
         || InstanceMutex::try_acquire(&mutex_name).map_err(|e| format!("二重起動を防ぐ印を作れません: {e}")),
-        || match read_live_lock(&paths.lock).or_else(|| read_live_lock(&old_lock)) {
+        || match read_live_lock(&paths.lock) {
             None => Shown::NoAnswer,
             // 窓を使わない起動（テスト用）は、動いていると分かれば終わる
             Some(_) if a.no_browser => Shown::Yes,
@@ -225,33 +212,7 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
         ENDING_NOTICE_AFTER,
     )?;
     let Some(mut mutex) = turn else { return Ok(0) };
-    // 印を持ってから名前を変える・移す（2 つ同時に起動しても、するのは 1 つだけ）
-    // 前の版（v3 まで）が置き場に残した起動中の印（動いていないのは、Mutex を取れたことで確かめた）
-    let _ = std::fs::remove_file(paths.data_dir.join(relocate::OLD_LOCK));
-    let renamed = relocate::rename_old_names(&paths.data_dir)?;
-    if !renamed.kept.is_empty() {
-        fsx::write_log(
-            &paths.data_dir,
-            &format!(
-                "新しい名前のファイルがもうあったので、前の名前のまま残しました（上書きしない）: {}",
-                renamed.kept.join("、")
-            ),
-        );
-    }
-    if let Some(old) = &old_place {
-        // 前の版が残した起動中の印（動いていないのは上で確かめた）
-        let _ = std::fs::remove_file(old.join(relocate::OLD_LOCK));
-        let r = relocate::move_old_data(old, &paths.data_dir)?;
-        if !r.kept.is_empty() {
-            fsx::write_log(
-                &paths.data_dir,
-                &format!(
-                    "前の置き場と data の両方にあったので、前の置き場に残しました（上書きしない）: {}",
-                    r.kept.join("、")
-                ),
-            );
-        }
-    }
+    old_data::check(&paths.data_dir, beside.as_deref())?;
 
     // ---------- 待ち受け ----------
     let candidates: Vec<u16> = if a.port != 0 { vec![a.port] } else { (8731..=8740).collect() };

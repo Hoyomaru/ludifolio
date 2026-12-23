@@ -20,7 +20,7 @@ export async function startApf(): Promise<void> {
     await kv.ready;
     const onAS = /(^|\.)anime-sharing\.com$/.test(location.hostname);
     const onSearch = onAS && location.pathname.startsWith('/search');
-    const data = new ApfData(kv, onAS ? localStorage : null);
+    const data = new ApfData(kv);
     const ctx: ApfContext = { data, revs: new Revisions(data) };
 
     // 部分ごとに分けて動かす（AS のページの形が変わって検索結果の整理が失敗しても、自動検索のパネルは開けるように）

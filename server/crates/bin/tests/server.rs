@@ -196,27 +196,22 @@ fn review_findings_over_http() {
 }
 
 #[test]
-fn renames_old_data_files_on_start() {
+fn stops_when_old_data_is_left() {
     // Describe: サーバー：v3 までの名前のデータ
-    // It: 起動すると、置き場の前の名前のファイルを新しい名前に変え、前の版の起動中の印（動いていない）を消す
+    // It: 残っていれば、空の状態で始めずに、理由を記録に書いて 1 で終わる。データには触らない
     let data = temp_dir("oldnames");
-    std::fs::write(data.join("owned-gui-settings.json"), "{}").unwrap();
-    std::fs::write(data.join("owned-links.json"), "古い").unwrap();
-    std::fs::write(data.join("links.json"), "新しい").unwrap();
-    std::fs::write(
-        data.join("owned-web.lock"),
-        json!({ "port": 8731, "token": "t", "pid": 0 }).to_string(),
-    )
-    .unwrap();
-    let mut srv = Server::start(&data, 18824, 30, &[]);
-    assert!(data.join("settings.json").is_file());
-    assert!(!data.join("owned-gui-settings.json").exists());
-    assert!(!data.join("owned-web.lock").exists());
-    // It: 新しい名前の物がもうあれば上書きせず、前の名前のまま残して記録に書く
-    assert_eq!(std::fs::read_to_string(data.join("links.json")).unwrap(), "新しい");
-    assert_eq!(std::fs::read_to_string(data.join("owned-links.json")).unwrap(), "古い");
+    std::fs::write(data.join("owned-gui-settings.json"), "{\"a\":1}").unwrap();
+    let mut p = spawn(&args(&["-DataDir", &s(&data), "-Port", "18824", "-NoBrowser"]));
+    assert!(wait_exit(&mut p, 30));
+    assert_eq!(p.wait().unwrap().code(), Some(1));
     let log = std::fs::read_to_string(data.join("error.log")).unwrap();
-    assert!(log.contains("owned-links.json"), "{log}");
+    assert!(log.contains("owned-gui-settings.json") && log.contains("4.1.1"), "{log}");
+    assert_eq!(std::fs::read_to_string(data.join("owned-gui-settings.json")).unwrap(), "{\"a\":1}");
+    assert!(!data.join("settings.json").exists());
+
+    // It: 今の名前の物がもうあれば、ふつうに始める
+    std::fs::write(data.join("settings.json"), "{}").unwrap();
+    let mut srv = Server::start(&data, 18824, 30, &[]);
     kill(&mut srv.process);
 }
 

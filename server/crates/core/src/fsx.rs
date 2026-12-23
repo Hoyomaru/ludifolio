@@ -122,11 +122,6 @@ pub struct BrokenCopy {
 
 static BROKEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?<n>.+)\.broken-(?<t>\d{8}-\d{6}-\d{3})(?<e>\.[^.]+)?$").unwrap());
 
-/// 読めなかったときに横へ残した写しの名前か（〜.broken-<日時>.json など）
-pub fn is_broken_copy_name(name: &str) -> bool {
-    BROKEN_RE.is_match(name)
-}
-
 /// dir にある、since より後に作った写し（名前の日時で見る）。写しの名前の順
 pub fn broken_copies(dir: &Path, since: NaiveDateTime) -> Vec<BrokenCopy> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
@@ -151,9 +146,9 @@ pub fn broken_copies(dir: &Path, since: NaiveDateTime) -> Vec<BrokenCopy> {
     out
 }
 
-/// 起動できなかったときや操作の不具合を書く記録の名前（v3 までは error.log）
+/// 起動できなかったときや操作の不具合を書く記録の名前
 pub const LOG_NAME: &str = "error.log";
-/// 大きくなった記録を回す先（1 つ前の分。v3 までは error.1.log）
+/// 大きくなった記録を回す先（1 つ前の分）
 pub const OLD_LOG_NAME: &str = "error.1.log";
 
 /// error.log に日時を付けて足す。max_bytes を超えたら error.1.log に回す（1 つ前の分だけ残す）。

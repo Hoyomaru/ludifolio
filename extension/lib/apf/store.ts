@@ -68,8 +68,7 @@ export const REV_KEY = 'apf-rev';
 
 // 保存の中身を読み書きする。
 // 自動検索の結果・印・手元の版・DLsite の更新情報は拡張機能の保存領域（browser.storage.local）に置く
-// （AS と DLsite の両方のページから読めるように）。1.6.0 までは AS のページのブラウザ保存領域（localStorage）にあったので、
-// AS のページで初めて読むときに移す（legacy に AS のページの localStorage を渡す。ほかのページでは null）
+// （AS と DLsite の両方のページから読めるように）
 export class ApfData {
   // 自動検索の保存。変えるときは必ず mutateAuto を通す
   readonly auto: ApfAuto;
@@ -77,7 +76,7 @@ export class ApfData {
   onSave: (e: Error | null) => void = () => {};
   private readonly unsaved = new Set<string>();
 
-  constructor(private readonly kv: KvStore, private readonly legacy: Storage | null) {
+  constructor(private readonly kv: KvStore) {
     this.auto = this.loadAuto();
     kv.onSave = (key, e) => this.saved(key, e);
   }
@@ -89,12 +88,8 @@ export class ApfData {
   // 保存したときの形（JSON から読んだまま）
   load(key: string): unknown {
     const v = this.kv.get(key);
-    if (v != null) return typeof v === 'string' ? JSON.parse(v) : v;
-    if (!this.legacy) return null;
-    let old: unknown = null;
-    try { old = JSON.parse(this.legacy.getItem(key) as string); } catch { old = null; }
-    if (old != null) this.kv.set(key, JSON.stringify(old));
-    return old;
+    if (v == null) return null;
+    return typeof v === 'string' ? JSON.parse(v) : v;
   }
   save(key: string, v: unknown): void {
     this.kv.set(key, JSON.stringify(v));
@@ -125,7 +120,7 @@ export class ApfData {
     const out: ApfAuto = Object.assign(
       { queue: [], results: {}, titles: {}, useTitles: true, interval: 8, staleDays: 30, list: 'wish' as const, lists: null as unknown as ApfAuto['lists'] },
       a || {});
-    if (!out.lists) out.lists = { wish: out.queue, owned: [] };     // 1.6.0 までのリストは「気になる」にする
+    if (!out.lists) out.lists = { wish: out.queue, owned: [] };     // リストが 1 つだけの保存は「気になる」にする
     return out;
   }
   private saveAuto(): void {

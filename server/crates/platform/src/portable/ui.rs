@@ -15,7 +15,7 @@ pub fn profile_dir() -> Option<PathBuf> {
 }
 
 /// 選ぶ窓は出せない
-pub fn pick(_kind: Pick, _title: String, _folder: Option<PathBuf>, _caption: &str, _tick: impl Fn()) -> Result<Option<String>, String> {
+pub fn pick(_kind: Pick, _title: String, _folder: Option<PathBuf>, _caption: &str) -> Result<Option<String>, String> {
     Err("この OS では選ぶ窓を出せません".into())
 }
 

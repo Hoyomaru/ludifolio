@@ -11,7 +11,7 @@ pub struct Args {
     pub port: u16,
     /// 窓（GPUI の画面）を開かない（テスト用）
     pub no_browser: bool,
-    /// 画面からの合図がこの秒数途絶えたら終わる
+    /// 窓を開かないとき（-NoBrowser）、合図（/api/ping）がこの秒数途絶えたら終わる
     pub idle_seconds: u64,
     /// ブックマークを直接書き換える前のブラウザの起動確認を飛ばす（テスト用）
     pub skip_browser_check: bool,

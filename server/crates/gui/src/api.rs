@@ -357,14 +357,6 @@ impl Api {
         self.open_save_backups(&self.app.paths.save_backups.join(id).to_string_lossy())
     }
 
-    // ---------- 合図 ----------
-
-    /// サーバーが生きているか（終わる途中なら偽）
-    pub fn ping(&self) -> bool {
-        self.run("合図", false, |app| Ok(ludifolio_app::server::ping(app)))
-            .is_ok_and(|p| p.is_some())
-    }
-
     // ---------- 裏の処理 ----------
 
     /// 裏の処理の様子
@@ -384,14 +376,12 @@ impl Api {
 
     /// フォルダを選ぶ窓。答えは選んだフォルダ（やめたら None）
     pub fn pick_folder(&self, title: &str) -> Result<Option<String>, String> {
-        self.run("フォルダを選ぶ", true, |app| ludifolio_app::shell::pick_folder(app, title))
+        self.run("フォルダを選ぶ", true, |_| ludifolio_app::shell::pick_folder(title))
     }
 
     /// ファイルを選ぶ窓。答えは選んだファイル（やめたら None）
     pub fn pick_file(&self, title: &str, kind: FileKind) -> Result<Option<String>, String> {
-        self.run("ファイルを選ぶ", true, |app| {
-            ludifolio_app::shell::pick_file(app, title, kind)
-        })
+        self.run("ファイルを選ぶ", true, |_| ludifolio_app::shell::pick_file(title, kind))
     }
 }
 

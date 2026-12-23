@@ -7,8 +7,6 @@ pub use crate::types::{BoxIcon, Pick};
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::time::Duration;
 use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
@@ -55,20 +53,11 @@ impl Drop for Apartment {
     }
 }
 
-/// 新しい STA のスレッドで f を動かす。待つ間、tick を 0.5 秒ごとに呼ぶ
-fn on_sta<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static, tick: impl Fn()) -> Result<T, String> {
-    let (tx, rx) = channel();
-    std::thread::spawn(move || {
-        let r = Apartment::enter().and_then(|_a| f());
-        let _ = tx.send(r);
-    });
-    loop {
-        match rx.recv_timeout(Duration::from_millis(500)) {
-            Ok(r) => return r,
-            Err(RecvTimeoutError::Timeout) => tick(),
-            Err(RecvTimeoutError::Disconnected) => return Err("窓のスレッドが止まりました".into()),
-        }
-    }
+/// 新しい STA のスレッドで f を動かし、終わるのを待つ
+fn on_sta<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    std::thread::spawn(move || Apartment::enter().and_then(|_a| f()))
+        .join()
+        .unwrap_or_else(|_| Err("窓のスレッドが止まりました".into()))
 }
 
 /// CoTaskMemAlloc で返された文字を受け取って手放す
@@ -197,11 +186,10 @@ fn show_open(kind: &Pick, title: &str, folder: Option<&Path>, caption: &str) -> 
     }
 }
 
-/// 選ぶ窓を出して待ち、選んだパスを返す（キャンセルなら None）。caption は見えない持ち主の窓の題。
-/// 待つ間、tick を 0.5 秒ごとに呼ぶ（呼んだ側が、窓を開いている間も動いていると示せるように）
-pub fn pick(kind: Pick, title: String, folder: Option<PathBuf>, caption: &str, tick: impl Fn()) -> Result<Option<String>, String> {
+/// 選ぶ窓を出して待ち、選んだパスを返す（キャンセルなら None）。caption は見えない持ち主の窓の題
+pub fn pick(kind: Pick, title: String, folder: Option<PathBuf>, caption: &str) -> Result<Option<String>, String> {
     let caption = caption.to_string();
-    on_sta(move || show_open(&kind, &title, folder.as_deref(), &caption), tick)
+    on_sta(move || show_open(&kind, &title, folder.as_deref(), &caption))
 }
 
 // ---------- ショートカット ----------
@@ -216,25 +204,22 @@ pub fn create_shortcut(lnk: &Path, target: &Path, work_dir: &Path, description: 
         work_dir.to_path_buf(),
         description.to_string(),
     );
-    on_sta(
-        move || {
-            // SAFETY: COM の呼び出し。渡す文字は呼び出しの間ずっと生きている
-            unsafe {
-                let link: IShellLinkW =
-                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(|e| com_err("ショートカットを作れません", &e))?;
-                link.SetPath(&HSTRING::from(target.as_path()))
-                    .map_err(|e| com_err("行き先を設定できません", &e))?;
-                link.SetWorkingDirectory(&HSTRING::from(work_dir.as_path()))
-                    .map_err(|e| com_err("作業フォルダを設定できません", &e))?;
-                link.SetDescription(&HSTRING::from(description.as_str()))
-                    .map_err(|e| com_err("説明を設定できません", &e))?;
-                let file: IPersistFile = link.cast().map_err(|e| com_err("ショートカットを保存できません", &e))?;
-                file.Save(&HSTRING::from(lnk.as_path()), true)
-                    .map_err(|e| com_err("ショートカットを保存できません", &e))
-            }
-        },
-        || {},
-    )
+    on_sta(move || {
+        // SAFETY: COM の呼び出し。渡す文字は呼び出しの間ずっと生きている
+        unsafe {
+            let link: IShellLinkW =
+                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(|e| com_err("ショートカットを作れません", &e))?;
+            link.SetPath(&HSTRING::from(target.as_path()))
+                .map_err(|e| com_err("行き先を設定できません", &e))?;
+            link.SetWorkingDirectory(&HSTRING::from(work_dir.as_path()))
+                .map_err(|e| com_err("作業フォルダを設定できません", &e))?;
+            link.SetDescription(&HSTRING::from(description.as_str()))
+                .map_err(|e| com_err("説明を設定できません", &e))?;
+            let file: IPersistFile = link.cast().map_err(|e| com_err("ショートカットを保存できません", &e))?;
+            file.Save(&HSTRING::from(lnk.as_path()), true)
+                .map_err(|e| com_err("ショートカットを保存できません", &e))
+        }
+    })
 }
 
 /// ショートカットの行き先（そのままの形。環境変数を広げない。テストで確かめる用）
@@ -242,24 +227,21 @@ pub fn shortcut_target(lnk: &Path) -> Result<String, String> {
     use windows::Win32::System::Com::STGM_READ;
     use windows::Win32::UI::Shell::SLGP_RAWPATH;
     let lnk = lnk.to_path_buf();
-    on_sta(
-        move || {
-            // SAFETY: COM の呼び出し。buf は GetPath の間ずっと生きている
-            unsafe {
-                let link: IShellLinkW =
-                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(|e| com_err("ショートカットを読めません", &e))?;
-                let file: IPersistFile = link.cast().map_err(|e| com_err("ショートカットを読めません", &e))?;
-                file.Load(&HSTRING::from(lnk.as_path()), STGM_READ)
-                    .map_err(|e| com_err("ショートカットを読めません", &e))?;
-                let mut buf = vec![0u16; 32768];
-                link.GetPath(&mut buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
-                    .map_err(|e| com_err("行き先を読めません", &e))?;
-                let n = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
-                Ok(OsString::from_wide(&buf[..n]).to_string_lossy().into_owned())
-            }
-        },
-        || {},
-    )
+    on_sta(move || {
+        // SAFETY: COM の呼び出し。buf は GetPath の間ずっと生きている
+        unsafe {
+            let link: IShellLinkW =
+                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(|e| com_err("ショートカットを読めません", &e))?;
+            let file: IPersistFile = link.cast().map_err(|e| com_err("ショートカットを読めません", &e))?;
+            file.Load(&HSTRING::from(lnk.as_path()), STGM_READ)
+                .map_err(|e| com_err("ショートカットを読めません", &e))?;
+            let mut buf = vec![0u16; 32768];
+            link.GetPath(&mut buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
+                .map_err(|e| com_err("行き先を読めません", &e))?;
+            let n = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+            Ok(OsString::from_wide(&buf[..n]).to_string_lossy().into_owned())
+        }
+    })
 }
 
 // ---------- 知らせの窓 ----------
@@ -289,7 +271,7 @@ pub fn ask_box(text: &str, caption: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, IDCANCEL, IDOK, PostMessageW, WM_COMMAND};
 
@@ -318,7 +300,7 @@ mod tests {
     fn press(kind: Pick, folder: &Path, button: i32) -> Result<Option<String>, String> {
         let title = format!("owned-web-test-{}-{button}", std::process::id());
         let (t2, f2) = (title.clone(), folder.to_path_buf());
-        let h = std::thread::spawn(move || pick(kind, t2, Some(f2), "Ludifolio", || {}));
+        let h = std::thread::spawn(move || pick(kind, t2, Some(f2), "Ludifolio"));
         let until = Instant::now() + Duration::from_secs(20);
         let hwnd = loop {
             // SAFETY: 題の文字は呼び出しの間ずっと生きている

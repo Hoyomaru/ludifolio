@@ -108,6 +108,21 @@ fn idle_does_not_stop_while_playing() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "窓を開くのは Windows だけ")]
+fn window_is_not_stopped_by_missing_pings() {
+    // It: 窓を開いているときは、合図がなくても終わらない（終わるのは窓を閉じたとき）
+    let srv = Srv::start_watching(&temp_dir("window-idle").join("data"), |a| {
+        a.no_browser = false;
+        a.idle_seconds = 1;
+    });
+    assert!(srv.read(|app| Ok(server::ping(app))).is_some());
+    assert!(!srv.wait_exit(3));
+    // 窓を閉じたのと同じ
+    srv.app.life().running = false;
+    assert!(srv.wait_exit(5));
+}
+
+#[test]
 #[cfg_attr(not(windows), ignore = "遊んでいる作り物を cmd と ping で起動し、Windows のプロセスの一覧で見張る")]
 fn playing_work_refuses_delete_and_rename() {
     let t = temp_dir("play-guard");

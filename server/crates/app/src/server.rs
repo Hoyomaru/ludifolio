@@ -108,6 +108,7 @@ pub struct PlayState {
 pub struct Life {
     /// false になったら終わる途中（動いている処理を待っている間も要求には答える）
     pub running: bool,
+    /// 最後に合図（か要求）を受けたとき・合図を受けたことがあるか（窓を開かないときの見張り watch.rs が使う）
     pub last_ping: Instant,
     pub ping_seen: bool,
     /// 2 つ目の起動から「窓を前に出して」と頼まれた回数（POST /api/show。GPUI の窓が見張って、増えたら前に出す）
@@ -191,6 +192,11 @@ impl App {
         crate::tools::register_finishers(&mut app);
         crate::bookmark_tools::register_finishers(&mut app);
         app
+    }
+
+    /// 窓を開いて動いているか（窓は Windows だけ。-NoBrowser なら開かない）
+    pub fn has_window(&self) -> bool {
+        !self.args.no_browser && cfg!(windows)
     }
 
     pub fn play(&self) -> MutexGuard<'_, PlayState> {

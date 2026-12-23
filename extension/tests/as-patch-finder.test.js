@@ -305,8 +305,30 @@ test('Ludifolio から渡される持っている作品のリスト', () => {
   assert.deepEqual(apf.parseOwnedList('RJ01234567~1.02, rj07654321 ,RJ01234567,BAD,VJ012345~23.11.13'), {
     codes: ['RJ01234567', 'RJ07654321', 'VJ012345'],
     versions: { RJ01234567: '1.02', VJ012345: '23.11.13' },
+    titles: {},
   });
-  assert.deepEqual(apf.parseOwnedList(''), { codes: [], versions: {} });
+  assert.deepEqual(apf.parseOwnedList(''), { codes: [], versions: {}, titles: {} });
+});
+
+test('お店の番号の作品は、番号・版・作品名を読む', () => {
+  const name = encodeURIComponent('架空の空, 上') + '~' + encodeURIComponent('はじまり');
+  assert.deepEqual(apf.parseOwnedList(`Steam%201234560~1.02~${name},FANZA%20d_123456~~%E6%9E%B6%E7%A9%BA,BOOTH%2042,Steam%201234560~9`), {
+    codes: ['Steam 1234560', 'FANZA d_123456', 'BOOTH 42'],
+    versions: { 'Steam 1234560': '1.02' },
+    titles: { 'Steam 1234560': '架空の空, 上~はじまり', 'FANZA d_123456': '架空' },
+  });
+  // お店でないもの・壊れたものは読まない
+  assert.deepEqual(apf.parseOwnedList('Other%201~1~x,Steam%20,Steam,%E0%A4%A').codes, []);
+  assert.ok(apf.isStoreCode('DiGiket ITM0123456') && !apf.isStoreCode('RJ01234567') && !apf.isStoreCode('steam 1'));
+});
+
+test('お店の番号の作品は、作品名で見つけたスレッドから最新を決める', () => {
+  const t = (title, posted) => ({ url: 'https://x/' + posted, title, kind: 'thread', forum: '', posted, hasCode: false, byTitle: true });
+  const rk = apf.rankThreads([t('架空の空 v1.02', 1), t('架空の空 v1.10', 2)]);
+  assert.equal(rk.latest.version, '1.10');
+  assert.ok(rk.byTitle);
+  assert.equal(apf.compareLocal('1.02', rk.latest), 'newer');
+  assert.equal(apf.hasCodeIn('Steam 1234560 架空の空', 'Steam 1234560'), false);
 });
 
 test('apf-return を分ける', () => {
@@ -324,7 +346,7 @@ test('URL に入りきらないリストは、残りの数を読み、数の合�
   assert.deepEqual(apf.splitRest('RJ01234567~1.02'), { list: 'RJ01234567~1.02', rest: 0 });
   assert.deepEqual(apf.splitRest(''), { list: '', rest: 0 });
   // 残りを知らない前の版でも、作品とは読まない
-  assert.deepEqual(apf.parseOwnedList('RJ01234567~1.02,rest-2'), { codes: ['RJ01234567'], versions: { RJ01234567: '1.02' } });
+  assert.deepEqual(apf.parseOwnedList('RJ01234567~1.02,rest-2'), { codes: ['RJ01234567'], versions: { RJ01234567: '1.02' }, titles: {} });
   const ok = JSON.stringify({ ok: true, rest: ['RJ01000001~1%2C2', 'RJ01000002'] });
   assert.deepEqual(apf.parseRest(ok, 2), ['RJ01000001~1%2C2', 'RJ01000002']);
   assert.equal(apf.parseRest(ok, 3), null);
@@ -412,6 +434,7 @@ test('Ludifolio からのリストは、分けてから版を 1 つずつ戻す�
   assert.deepEqual(apf.parseOwnedList(sp.list), {
     codes: ['RJ01234567', 'RJ07654321', 'RJ01111111'],
     versions: { RJ01234567: '1,2', RJ07654321: 'v 1.0', RJ01111111: '%E0%A4%A' },
+    titles: {},
   });
 });
 

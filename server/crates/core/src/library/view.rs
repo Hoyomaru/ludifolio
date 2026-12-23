@@ -84,6 +84,8 @@ pub struct AsView {
     pub latest: String,
     pub patch: bool,
     pub url: String,
+    /// 番号でなく作品名で見つけたもの（要確認）
+    pub by_title: bool,
 }
 
 /// 目録の行に、AS の結果・印とメモ・表紙を付ける。あるかないかもここで確かめる。
@@ -130,6 +132,7 @@ pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers
                     latest: a.version.clone(),
                     patch: a.patch,
                     url: a.url.clone(),
+                    by_title: a.by_title,
                 }),
                 cover,
                 mark: note(|n| &n.mark),

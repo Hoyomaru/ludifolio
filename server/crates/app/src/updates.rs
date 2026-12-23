@@ -20,6 +20,7 @@ use crate::settings::{self};
 use crate::title::ci_eq;
 use crate::values::{get_ci, ps_string, strict_bool, truthy};
 use ludifolio_core::error::ReadError;
+use ludifolio_core::stores::is_store_code;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -294,16 +295,21 @@ fn handoff_url(app: &App, list: AsList, mut works: Vec<String>) -> String {
     url
 }
 
-/// 持っている作品を AS Patch Finder に渡す形（作品コード~手元の版）
+/// 持っている作品を AS Patch Finder に渡す形（作品コード~手元の版）。お店の番号の作品は、作品名だけで検索するので
+/// 「番号~手元の版~作品名」にする（フォルダ名から作品名がわからないものは渡さない）
 fn handoff_works(owned: &[OwnedWork]) -> Vec<String> {
     owned
         .iter()
-        .map(|o| {
-            if o.version.is_empty() {
+        .filter_map(|o| {
+            if is_store_code(&o.code) {
+                let title = title_of_name(&o.name);
+                return (!title.is_empty()).then(|| [&o.code, &o.version, &title].map(|x| escape_data_string(x)).join("~"));
+            }
+            Some(if o.version.is_empty() {
                 o.code.clone()
             } else {
                 format!("{}~{}", o.code, escape_data_string(&o.version))
-            }
+            })
         })
         .collect()
 }
@@ -326,7 +332,7 @@ fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
     save_now(app, &st).map_err(|e| ApiError::Bug(format!("as-results.json を書けません: {e}")))?;
     if out.owned.is_empty() {
         return Err(ApiError::User(
-            "RJ番号がわかる持っている作品が見つかりませんでした。設定の気になるリストとゲームフォルダを確かめてください。".into(),
+            "番号（RJ番号・お店の番号）がわかる持っている作品が見つかりませんでした。設定の気になるリストとゲームフォルダを確かめてください。".into(),
         ));
     }
     Ok(AsHandoff {
@@ -644,6 +650,30 @@ mod tests {
     use crate::args::Args;
     use crate::server::Paths;
     use crate::testutil::temp_dir;
+
+    #[test]
+    fn store_works_are_handed_over_with_titles() {
+        let w = |code: &str, name: &str, version: &str| OwnedWork {
+            code: code.into(),
+            name: name.into(),
+            version: version.into(),
+            ..OwnedWork::default()
+        };
+        let got = handoff_works(&[
+            w("RJ01000001", "架空の冒険 v1.02 [RJ01000001]", "1.02"),
+            w("Steam 1234560", "Steam 1234560 空, 海 v1.0", "1.0"),
+            w("BOOTH 42", "BOOTH 42 空", ""),
+            w("BOOTH 43", "BOOTH 43", ""),
+        ]);
+        assert_eq!(
+            got,
+            [
+                "RJ01000001~1.02",
+                "Steam%201234560~1.0~%E7%A9%BA%2C%20%E6%B5%B7",
+                "BOOTH%2042~~%E7%A9%BA"
+            ]
+        );
+    }
 
     /// 作品が多くて URL に入りきらないときは、入る分だけ URL に入れ、残りは拡張機能が受け取りに来る
     #[test]

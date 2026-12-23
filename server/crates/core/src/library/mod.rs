@@ -102,7 +102,12 @@ pub fn library_items(cands: &Candidates, game_dirs: &[String], owned: &[updates:
     let mut by_path: Vec<(String, String)> = Vec::new();
     for o in owned.iter().filter(|o| !o.code.is_empty() && !o.path.is_empty()) {
         let k = ci_key(o.path.trim_end_matches(SEP));
-        let code = upper_invariant(&o.code);
+        // お店の番号（「Steam 1234560」など）は、頭の書き方が決まっているのでそのまま
+        let code = if crate::stores::is_store_code(&o.code) {
+            o.code.clone()
+        } else {
+            upper_invariant(&o.code)
+        };
         match by_path.iter_mut().find(|x| x.0 == k) {
             Some(x) => x.1 = code,
             None => by_path.push((k, code)),

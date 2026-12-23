@@ -4,7 +4,7 @@
 use crate::api::open_in_edge;
 use crate::job;
 use crate::library::Navigate;
-use crate::library_model::{dlsite_url, safe_url, ver_text, when_text};
+use crate::library_model::{safe_url, ver_text, when_text};
 use crate::ui;
 use crate::updates_model::{self as m, Data, Old, Row, View};
 use chrono::Local;
@@ -265,7 +265,10 @@ impl UpdatesPage {
                             .text_size(px(12.))
                             .text_color(ui::faint_color())
                             .child(r.code.clone()),
-                    ),
+                    )
+                    .when(r.by_title && !r.fixed, |d| {
+                        d.child(ui::tag("要確認", Some(ui::warn_soft()), ui::warn(), None, true).flex_none())
+                    }),
             )
             .child(div().w(px(200.)).flex_none().child(m::version_arrow(
                 if r.folder_ver.is_empty() { &r.local_ver } else { &r.folder_ver },
@@ -288,7 +291,7 @@ impl UpdatesPage {
     fn detail(&self, r: &Row, cx: &mut Context<Self>) -> Div {
         let path = r.path.clone();
         let code = r.code.clone();
-        let dlsite = dlsite_url(&r.code);
+        let page = ludifolio_app::library::page_link(&r.code);
         let route = format!("dedupe?code={}", crate::api::encode(&r.code));
         let left = div()
             .flex_1()
@@ -311,13 +314,15 @@ impl UpdatesPage {
                             .small()
                             .on_click(cx.listener(move |this, _, window, cx| this.open_folder(path.clone(), window, cx))),
                     )
-                    .child(
-                        Button::new("d-dlsite")
-                            .label("DLsite")
-                            .small()
-                            .ghost()
-                            .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&dlsite))),
-                    )
+                    .when_some(page, |b, (label, url)| {
+                        b.child(
+                            Button::new("d-page")
+                                .label(label)
+                                .small()
+                                .ghost()
+                                .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
+                        )
+                    })
                     .when_some(safe_url(&r.url), |b, url| {
                         b.child(
                             Button::new("d-thread")
@@ -342,6 +347,11 @@ impl UpdatesPage {
                     if folder_ver.is_empty() { "なし".into() } else { folder_ver },
                     if r.latest.is_empty() { "不明" } else { r.latest.as_str() }
                 ))
+                .when(r.by_title && !r.fixed, |d| {
+                    d.child(div().text_color(ui::warn()).child(
+                        "作品名で見つけたスレッドです。続編や別の作品のこともあるので、「スレッド」を開いて、同じ作品か確かめてください。",
+                    ))
+                })
                 .map(|d| {
                     if r.fixed {
                         d.child(ui::faint("フォルダ名の版は AS の最新と同じです。"))

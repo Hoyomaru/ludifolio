@@ -35,6 +35,8 @@ pub struct AsInfo {
     pub latest: String,
     pub patch: bool,
     pub url: String,
+    /// 番号でなく作品名で見つけたもの（要確認）
+    pub by_title: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -95,6 +97,7 @@ impl Item {
                 latest: a.latest.clone(),
                 patch: a.patch,
                 url: a.url.clone(),
+                by_title: a.by_title,
             }),
             cover: v.cover.clone().filter(|s| s.starts_with("/covers/")),
             cover_file: None,
@@ -269,7 +272,12 @@ pub fn as_state(it: &Item) -> AsState {
         };
     }
     if a.cmp == "新しい版あり" {
-        return st("new", format!("新しい版 {}", ver_text(&a.latest)).trim(), a.patch);
+        let check = if a.by_title { "（要確認）" } else { "" };
+        return st(
+            "new",
+            &format!("{}{check}", format!("新しい版 {}", ver_text(&a.latest)).trim()),
+            a.patch,
+        );
     }
     if a.latest.is_empty() {
         st("latest", "AS にあり", a.patch)
@@ -515,6 +523,7 @@ mod tests {
                 latest: "1.10".into(),
                 patch: true,
                 url: "https://example.com/".into(),
+                by_title: false,
             }),
             cover: Some("/covers/RJ01000001.jpg?v=x".into()),
             mark: "later".into(),
@@ -614,6 +623,14 @@ mod tests {
                 },
             )
         };
+        let by_title = AsInfo {
+            found: true,
+            cmp: "新しい版あり".into(),
+            latest: "1.10".into(),
+            by_title: true,
+            ..AsInfo::default()
+        };
+        assert_eq!(as_state(&with_as("Steam 1", by_title)).label, "新しい版 v1.10（要確認）");
         assert_eq!(as_state(&found("")).label, "AS にあり");
         assert_eq!(as_state(&found("2026-11-20")).label, "最新 2026-11-20");
     }

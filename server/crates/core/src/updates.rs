@@ -9,17 +9,20 @@
 use crate::bookmark_file::ps_compact_json;
 use crate::error::ApiError;
 use crate::fsx;
+use crate::identify::work_code;
 use crate::owned::{self, Candidates, Links, leaf};
+use crate::pathsep::SEP;
 use crate::patterns;
 use crate::rename::{self, safe_file_name};
 use crate::settings::read_saved;
+use crate::stores::is_store_code;
 use crate::title::{NET_W, ci_eq, ci_group, ci_key, ci_replace, lower_invariant, upper_invariant};
 use crate::values::{fold_ordinal, get_ci, items, ps_string, truthy};
 use crate::wishlist::{Wish, read_wishlist};
 use chrono::{Local, NaiveDateTime};
 use fancy_regex::Regex;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -111,6 +114,8 @@ pub struct AsItem {
     pub local_ver: String,
     pub patch: bool,
     pub count: i64,
+    /// 番号でなく作品名で見つけたもの（同じ作品か、確かめてもらう）
+    pub by_title: bool,
 }
 
 /// RJ 番号 → AS の結果（鍵は PowerShell の @{} と同じく大文字小文字を区別しない。入れた順を覚える）
@@ -209,6 +214,7 @@ pub fn from_as_rows(head: &[String], rows: &[Vec<String>]) -> Result<AsInfo, Str
             cur.url = get(cells, "URL");
             cur.title = get(cells, patterns::AS_TITLE_COLUMN);
             cur.patch = ci_eq(&get(cells, "パッチ/翻訳"), "○");
+            cur.by_title = ci_eq(&get(cells, "見つけ方"), "作品名");
             cur.cmp = get(cells, "手元と比べて");
             cur.local_ver = get(cells, "手元の版");
         } else if cur.url.is_empty() {
@@ -399,9 +405,10 @@ pub fn owned_wishlist(sources: &[String], folder: &str, backup_dir: &Path) -> Re
     Ok(out)
 }
 
-/// 持っている作品（RJ番号がわかるもの）を集める。
+/// 持っている作品（番号がわかるもの）を集める。
 ///   ・今の気になるリストと、ブックマークのバックアップを照らし合わせて「持っている」になったもの
 ///   ・フォルダ名に RJ番号が入っているもの
+///   ・フォルダ名の頭にお店の番号（「Steam 1234560」など）があるもの（上の 2 つで、もう入っている場所は除く）
 pub fn owned_works(
     sources: &[String],
     folder: &str,
@@ -443,10 +450,33 @@ pub fn owned_works(
             put(&mut out, w, false);
         }
     }
+    let known: HashSet<String> = out.iter().map(|o| ci_key(o.path.trim_end_matches(SEP))).collect();
+    for c in cands.list.iter().filter(|c| c.code.is_none()) {
+        let code = work_code(&c.name);
+        if is_store_code(&code) && !known.contains(&ci_key(c.path.trim_end_matches(SEP))) {
+            let w = OwnedWork {
+                code,
+                path: c.path.clone(),
+                name: c.name.clone(),
+                version: String::new(),
+            };
+            put(&mut out, w, false);
+        }
+    }
     for o in &mut out {
         o.version = folder_version(&o.name);
     }
     Ok(out)
+}
+
+/// フォルダ名から、AS で検索する作品名を作る：頭のお店の番号と、版の部分を除く
+pub fn title_of_name(name: &str) -> String {
+    let s = crate::dedupe::without_store_code(name);
+    let s = match (ci_group(&VERSION_PART_RE, &s, 1), ci_group(&VERSION_PART_RE, &s, 2)) {
+        (Some((a, _)), Some((_, b))) => format!("{} {}", &s[..a], &s[b..]),
+        _ => s,
+    };
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 // ---------- 更新の行 ----------
@@ -462,6 +492,7 @@ struct UpdateRow {
     latest: String,
     url: String,
     title: String,
+    by_title: bool,
     fixed: bool,
 }
 
@@ -487,6 +518,7 @@ fn update_rows(owned: &[OwnedWork], info: &AsInfo) -> Vec<UpdateRow> {
                 latest: i.version.clone(),
                 url: i.url.clone(),
                 title: i.title.clone(),
+                by_title: i.by_title,
             })
         })
         .collect();
@@ -514,6 +546,8 @@ pub struct UpdateRowView {
     pub latest: String,
     /// AS のページ（https でなければ空）
     pub url: String,
+    /// 番号でなく作品名で見つけたもの（要確認）
+    pub by_title: bool,
     /// フォルダ名の版を AS の最新にした（直した）
     pub fixed: bool,
     /// 名前を戻すための記録（なければ空）
@@ -533,6 +567,7 @@ fn update_dto(r: &UpdateRow, undo_log: &str) -> UpdateRowView {
         folder_ver: r.folder_ver.clone(),
         latest: r.latest.clone(),
         url: if is_https(&r.url) { r.url.clone() } else { String::new() },
+        by_title: r.by_title,
         fixed: r.fixed,
         undo_log: undo_log.to_string(),
         suggested: if r.latest.is_empty() {
@@ -628,6 +663,46 @@ mod tests {
         assert_eq!(versioned_name("架空の冒険", "v2", ".ZIP"), "架空の冒険 v2.ZIP");
         assert!(version_reads_back("架空の冒険 v2.ZIP", "v2", ".zip"));
         assert!(!version_reads_back("架空の冒険 v最新", "v最新", ""));
+    }
+
+    #[test]
+    fn store_works_are_owned_by_folder_name() {
+        let d = temp_dir("owned-stores");
+        for n in [
+            "Steam 1234560 架空の空 v1.02",
+            "FANZA d_123456 架空の海",
+            "架空の冒険 [RJ01000001]",
+            "番号のない作品",
+        ] {
+            std::fs::create_dir_all(d.join(n)).unwrap();
+        }
+        let (cands, _) = owned::game_candidates(&[d.to_string_lossy().into_owned()], 1).unwrap();
+        let mut w = owned_works(&[], "", &d.join("ない"), &cands, 0.6, &Links::default()).unwrap();
+        w.sort_by(|a, b| a.code.cmp(&b.code));
+        let got: Vec<(&str, &str)> = w.iter().map(|o| (o.code.as_str(), o.version.as_str())).collect();
+        assert_eq!(got, [("FANZA d_123456", ""), ("RJ01000001", ""), ("Steam 1234560", "1.02")]);
+        let _ = std::fs::remove_dir_all(&d);
+
+        assert_eq!(title_of_name("Steam 1234560 架空の空 v1.02"), "架空の空");
+        assert_eq!(title_of_name("FANZA d_123456 架空の海 Ver.1.0 体験版"), "架空の海 体験版");
+        assert_eq!(title_of_name("BOOTH 42"), "");
+        assert_eq!(title_of_name("架空の旅"), "架空の旅");
+    }
+
+    #[test]
+    fn as_rows_found_by_title() {
+        let head = s(&["作品コード", "種類", "見つけ方", "最新", "バージョン", "URL", "手元と比べて"]);
+        let row = |code: &str, how: &str| s(&[code, "スレッド", how, "★", "v1.10", "https://x/", "新しい版あり"]);
+        let info = from_as_rows(&head, &[row("Steam 1234560", "作品名"), row("RJ01000001", "コード")]).unwrap();
+        let owned = |code: &str| OwnedWork {
+            code: code.into(),
+            name: "架空 v1.02".into(),
+            ..OwnedWork::default()
+        };
+        // 番号の大文字小文字がちがっても合う
+        let rows = update_rows(&[owned("Steam 1234560"), owned("RJ01000001")], &info);
+        let got: Vec<(&str, bool)> = rows.iter().map(|r| (r.code.as_str(), r.by_title)).collect();
+        assert_eq!(got, [("RJ01000001", false), ("Steam 1234560", true)]);
     }
 
     #[test]

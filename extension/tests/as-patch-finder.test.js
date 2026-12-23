@@ -319,6 +319,18 @@ test('apf-return を分ける', () => {
   assert.equal(apf.splitReturn(`RJ01&apf-return=8731.${'a'.repeat(31)}`).ret, null);
 });
 
+test('URL に入りきらないリストは、残りの数を読み、数の合う答えだけ使う', () => {
+  assert.deepEqual(apf.splitRest('RJ01234567~1.02,RJ07654321,rest-2'), { list: 'RJ01234567~1.02,RJ07654321', rest: 2 });
+  assert.deepEqual(apf.splitRest('RJ01234567~1.02'), { list: 'RJ01234567~1.02', rest: 0 });
+  assert.deepEqual(apf.splitRest(''), { list: '', rest: 0 });
+  // 残りを知らない前の版でも、作品とは読まない
+  assert.deepEqual(apf.parseOwnedList('RJ01234567~1.02,rest-2'), { codes: ['RJ01234567'], versions: { RJ01234567: '1.02' } });
+  const ok = JSON.stringify({ ok: true, rest: ['RJ01000001~1%2C2', 'RJ01000002'] });
+  assert.deepEqual(apf.parseRest(ok, 2), ['RJ01000001~1%2C2', 'RJ01000002']);
+  assert.equal(apf.parseRest(ok, 3), null);
+  for (const bad of ['', '{', 'null', '{"ok":true}', '{"rest":[1,2]}']) assert.equal(apf.parseRest(bad, 2), null);
+});
+
 test('リンクのリストに置き換えると外れる作品（あるときだけ確認を出す）', () => {
   assert.deepEqual(apf.droppedCodes(['RJ01000001', 'RJ01000002', 'RJ01000003'], ['RJ01000002', 'RJ09000009']), ['RJ01000001', 'RJ01000003']);
   assert.deepEqual(apf.droppedCodes(['RJ01000001'], ['RJ01000001', 'RJ01000002']), []);   // 足すだけなら聞かない

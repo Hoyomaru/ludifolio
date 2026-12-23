@@ -21,7 +21,7 @@ use crate::title::ci_eq;
 use crate::values::{get_ci, ps_string, strict_bool, truthy};
 use ludifolio_core::error::ReadError;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -148,7 +148,7 @@ pub fn wish_arrival(app: &App) -> WishArrival {
 
 /// 「持っていない作品を AS で検索」で開くページ。結果はこの Ludifolio へ直接届く
 pub fn wish_search_url(app: &App, codes: &[&str]) -> String {
-    search_url(app, "auto", &codes.join(","))
+    handoff_url(app, AsList::Wish, codes.iter().map(|c| c.to_string()).collect())
 }
 
 /// 照らし合わせで使う AS の結果：更新で受け取ったものに、「気になる」の結果を重ねる
@@ -253,18 +253,50 @@ pub fn start_check(app: &App) -> Result<JobId<AsHandoff>, ApiError> {
         .map_err(ApiError::User)
 }
 
-/// AS Patch Finder にリスト（list は auto か owned）を渡し、結果をこの Ludifolio へ送ってもらう URL。
-/// 後ろの &gpt-ext=<版> は、拡張機能が自分の版と比べて古ければ知らせるためのもの
-fn search_url(app: &App, list: &str, works: &str) -> String {
-    app.paths.with_extension_version(&format!(
-        "https://www.anime-sharing.com/search/#apf-{list}={works}&apf-return={}.{}",
-        app.port, app.token
-    ))
+/// ブラウザに渡す URL の長さの上限（Windows のコマンドラインの上限が約 32000 字）
+const MAX_URL: usize = 30000;
+
+/// AS Patch Finder にリストを渡し、結果をこの Ludifolio へ送ってもらう URL。
+/// 後ろの &gpt-ext=<版> は、拡張機能が自分の版と比べて古ければ知らせるためのもの。
+/// 長すぎて入らない作品は残しておき、URL には残りの数（,rest-<数>）を付ける。拡張機能があとで受け取りに来る（answer_extension）
+fn handoff_url(app: &App, list: AsList, mut works: Vec<String>) -> String {
+    let name = match list {
+        AsList::Owned => "owned",
+        AsList::Wish => "auto",
+    };
+    let make = |works: &str| {
+        app.paths.with_extension_version(&format!(
+            "https://www.anime-sharing.com/search/#apf-{name}={works}&apf-return={}.{}",
+            app.port, app.token
+        ))
+    };
+    let mut url = make(&works.join(","));
+    let mut rest = Vec::new();
+    if url.len() > MAX_URL {
+        let room = MAX_URL - make(&format!(",rest-{}", works.len())).len();
+        let mut used = 0;
+        let fit = works
+            .iter()
+            .take_while(|w| {
+                used += w.len() + 1;
+                used <= room
+            })
+            .count();
+        rest = works.split_off(fit);
+        works.push(format!("rest-{}", rest.len()));
+        url = make(&works.join(","));
+    }
+    let mut u = app.updates();
+    match list {
+        AsList::Owned => u.owned_rest = rest,
+        AsList::Wish => u.wish_rest = rest,
+    }
+    url
 }
 
-/// 持っている作品を AS Patch Finder に渡す URL
-fn handoff_url(app: &App, owned: &[OwnedWork]) -> String {
-    let parts: Vec<String> = owned
+/// 持っている作品を AS Patch Finder に渡す形（作品コード~手元の版）
+fn handoff_works(owned: &[OwnedWork]) -> Vec<String> {
+    owned
         .iter()
         .map(|o| {
             if o.version.is_empty() {
@@ -273,8 +305,7 @@ fn handoff_url(app: &App, owned: &[OwnedWork]) -> String {
                 format!("{}~{}", o.code, escape_data_string(&o.version))
             }
         })
-        .collect();
-    search_url(app, "owned", &parts.join(","))
+        .collect()
 }
 
 fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, ApiError> {
@@ -283,14 +314,11 @@ fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
         .ok_or_else(|| ApiError::Bug("持っている作品の結果がありません".into()))?;
     let mut st = read_now(app)?;
     let now = now_text();
-    let url = handoff_url(app, &out.owned);
-    // 長すぎて渡せないときは、AS で調べ始めない（「調べている途中」のまま、届かない結果を待ち続けないように）
-    let too_long = url.encode_utf16().count() > 30000;
     st.owned = out.owned.clone();
     st.owned_at = Some(now.clone());
     st.missing_dirs = out.missing.clone();
     st.unreadable_dirs = out.unreadable.clone();
-    if !out.owned.is_empty() && !too_long {
+    if !out.owned.is_empty() {
         st.check_started_at = Some(now);
         st.done = false;
         st.done_at = None;
@@ -301,11 +329,8 @@ fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
             "RJ番号がわかる持っている作品が見つかりませんでした。設定の気になるリストとゲームフォルダを確かめてください。".into(),
         ));
     }
-    if too_long {
-        return Err(ApiError::User(format!("作品が多すぎて渡せません（{} 作品）。", out.owned.len())));
-    }
     Ok(AsHandoff {
-        url,
+        url: handoff_url(app, AsList::Owned, handoff_works(&out.owned)),
         owned_count: out.owned.len(),
         with_version: out.owned.iter().filter(|o| !o.version.is_empty()).count(),
         missing_dirs: out.missing,
@@ -314,10 +339,36 @@ fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
     .into_value())
 }
 
+/// 拡張機能（AS Patch Finder）からの POST /api/as-results に答える。
+/// ふつうは結果を受ける（receive_as_results）。rest が真なら、URL に入りきらなかったリストの残りを渡す（何も変えない）
+pub fn answer_extension(app: &App, body: Option<&Value>) -> Result<Value, ApiError> {
+    let get = |name: &str| body.and_then(Value::as_object).and_then(|b| get_ci(b, name));
+    if strict_bool(get("rest"), "rest", Some(false))? {
+        let u = app.updates();
+        let rest = match as_list(get("list"))? {
+            AsList::Owned => &u.owned_rest,
+            AsList::Wish => &u.wish_rest,
+        };
+        return Ok(json!({ "ok": true, "count": rest.len(), "rest": rest }));
+    }
+    let count = receive_as_results(app, body)?;
+    Ok(json!({ "ok": true, "count": count }))
+}
+
+/// 送られた list を読む
+fn as_list(v: Option<&Value>) -> Result<AsList, ApiError> {
+    match v.filter(|l| !l.is_null()) {
+        None => Ok(AsList::Owned),
+        Some(l) if l == "owned" => Ok(AsList::Owned),
+        Some(l) if l == "wish" => Ok(AsList::Wish),
+        Some(_) => Err(ApiError::User("どちらのリストの結果かわかりません。".into())),
+    }
+}
+
 /// 拡張機能（AS Patch Finder）が HTTP で送った結果（POST /api/as-results の中身。list・head・rows・done）を受ける。答えは作品の数。
 /// list は wish（気になる作品）か owned（持っている作品）。ないとき（4.1.1 までの拡張機能）は owned。
 /// 項目の名前は大文字小文字を区別しない。done は真偽か "true"・"false"（ないときは偽）
-pub fn receive_as_results(app: &App, body: Option<&Value>) -> Result<usize, ApiError> {
+fn receive_as_results(app: &App, body: Option<&Value>) -> Result<usize, ApiError> {
     let get = |name: &str| body.and_then(Value::as_object).and_then(|b| get_ci(b, name));
     let head = get("head").filter(|h| truthy(h));
     let Some(head) = head.filter(|_| body.is_some_and(truthy)) else {
@@ -326,13 +377,7 @@ pub fn receive_as_results(app: &App, body: Option<&Value>) -> Result<usize, ApiE
     let head = str_list(head);
     let rows = row_list(get("rows").unwrap_or(&Value::Null));
     let done = strict_bool(get("done"), "done", Some(false))?;
-    let list = match get("list").filter(|l| !l.is_null()) {
-        None => AsList::Owned,
-        Some(l) if l == "owned" => AsList::Owned,
-        Some(l) if l == "wish" => AsList::Wish,
-        Some(_) => return Err(ApiError::User("どちらのリストの結果かわかりません。".into())),
-    };
-    save_as_rows(app, list, head, rows, done)
+    save_as_rows(app, as_list(get("list"))?, head, rows, done)
 }
 
 /// AS Patch Finder で保存した結果（TSV の中身）を、調べ終わった結果として読み込む。答えは作品の数
@@ -570,6 +615,9 @@ pub struct UpdatesState {
     /// 気になる作品の途中結果
     wish_pending: Option<Pending>,
     wish: WishArrival,
+    /// 最後に渡したリストのうち、URL に入りきらなかった作品（拡張機能が受け取りに来る）
+    owned_rest: Vec<String>,
+    wish_rest: Vec<String>,
     /// 前に書いた（書こうとした）とき。None はずっと前
     saved_at: Option<Instant>,
 }
@@ -597,9 +645,9 @@ mod tests {
     use crate::server::Paths;
     use crate::testutil::temp_dir;
 
-    /// 作品が多すぎて URL にできないときは、集めた一覧だけ残し、「調べている途中」にしない
+    /// 作品が多くて URL に入りきらないときは、入る分だけ URL に入れ、残りは拡張機能が受け取りに来る
     #[test]
-    fn too_many_works_do_not_start_checking() {
+    fn long_lists_are_handed_over_in_parts() {
         let root = temp_dir("too-many");
         let paths = Paths::new(root.clone(), root.join("data"));
         std::fs::create_dir_all(&paths.data_dir).unwrap();
@@ -608,6 +656,7 @@ mod tests {
             let owned = (0..n)
                 .map(|i| OwnedWork {
                     code: format!("RJ{i:08}"),
+                    version: if i % 2 == 0 { "1.02".into() } else { String::new() },
                     ..OwnedWork::default()
                 })
                 .collect();
@@ -618,12 +667,46 @@ mod tests {
             };
             finish_owned(&app, Value::Null, Some(Payload(Box::new(out))))
         };
-        let Err(ApiError::User(m)) = run(3000) else { panic!() };
-        assert!(m.contains("3000 作品"), "{m}");
-        let st = read_now(&app).unwrap();
-        assert_eq!(st.owned.len(), 3000);
-        assert!(st.check_started_at.is_none() && !checking(&st));
-        run(3).unwrap();
+        let rest = |list: &str| -> Vec<String> {
+            let v = answer_extension(&app, Some(&json!({ "list": list, "rest": true }))).unwrap();
+            assert_eq!(v["count"], v["rest"].as_array().unwrap().len());
+            str_list(&v["rest"])
+        };
+        // URL の中のリストと、残りの数
+        let listed = |url: &str| -> (Vec<String>, usize) {
+            assert!(url.len() <= MAX_URL, "{}", url.len());
+            let list = url.split_once('=').unwrap().1.split('&').next().unwrap();
+            let mut works: Vec<String> = list.split(',').map(String::from).collect();
+            let n = works.last().and_then(|w| w.strip_prefix("rest-")).map(|n| n.parse().unwrap());
+            if n.is_some() {
+                works.pop();
+            }
+            (works, n.unwrap_or(0))
+        };
+
+        let url = |v: Value| v["url"].as_str().unwrap().to_string();
+        let (mut works, n) = listed(&url(run(9000).unwrap()));
+        assert!(works.len() > 1500 && n > 0);
+        let more = rest("owned");
+        assert_eq!(more.len(), n);
+        works.extend(more);
+        // 順番どおり、もれも重なりもない
+        assert_eq!(works, handoff_works(&read_now(&app).unwrap().owned));
+        assert_eq!(works.len(), 9000);
+        assert!(checking(&read_now(&app).unwrap()));
+
+        // 気になる作品も同じ。持っている作品の残りは変わらない
+        let codes: Vec<String> = (0..5000).map(|i| format!("RJ{i:08}")).collect();
+        let refs: Vec<&str> = codes.iter().map(String::as_str).collect();
+        let (mut wish, n) = listed(&wish_search_url(&app, &refs));
+        wish.extend(rest("wish"));
+        assert!(n > 0);
+        assert_eq!(wish, codes);
+        assert_eq!(rest("owned").len(), 9000 - listed(&url(run(9000).unwrap())).0.len());
+
+        // 入りきるリストには何も付けず、前の残りも消す
+        assert_eq!(listed(&url(run(3).unwrap())).1, 0);
+        assert!(rest("owned").is_empty());
         assert!(checking(&read_now(&app).unwrap()));
         let _ = std::fs::remove_dir_all(&root);
     }

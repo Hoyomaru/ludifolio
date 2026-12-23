@@ -432,10 +432,8 @@ pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
                     Err(_) => return Outgoing::error(400, "送られた中身を読めません"),
                 }
             };
-            match call_logged(app, "POST /api/as-results", || {
-                crate::updates::receive_as_results(app, body.as_ref())
-            }) {
-                Ok(count) => Outgoing::json(200, &json!({ "ok": true, "count": count })),
+            match call_logged(app, "POST /api/as-results", || crate::updates::answer_extension(app, body.as_ref())) {
+                Ok(v) => Outgoing::json(200, &v),
                 Err((status, m)) => Outgoing::error(status, &m),
             }
         }

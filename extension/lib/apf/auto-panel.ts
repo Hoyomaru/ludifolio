@@ -6,8 +6,8 @@ import { addCss, addStyle, badge, el, FETCH_TIMEOUT_MS, fmtDate, nextPageUrl } f
 import { bgFetch } from './fetch';
 import {
   compareLocal, cutCode, diffResults, droppedCodes, errorResult, FLOOD_MAX_TIMES, floodWaitMs, hasCodeIn, LIST_SEL, markActive,
-  mergeChanges, orphanCodes, parseLocalVersion, parseOwnedList, rankThreads, retryAfterSec, returnNote, returnPayload, returnTarget, ROW_SEL, saveNote, searchPageKind,
-  setReturnTarget, splitReturn, tier, titleKeyword, titleMatches,
+  mergeChanges, orphanCodes, parseLocalVersion, parseOwnedList, parseRest, rankThreads, retryAfterSec, returnNote, returnPayload, returnTarget, ROW_SEL, saveNote, searchPageKind,
+  setReturnTarget, splitRest, splitReturn, tier, titleKeyword, titleMatches,
 } from './parse';
 import { LOCAL_KEY, MARKS_KEY } from './store';
 import type { ApfListName, ApfLocal, ApfLocalCmp, ApfResult, ApfThread } from './types';
@@ -681,6 +681,19 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
     return Object.keys(versions).length;
   }
 
+  // URL に入りきらなかったリストの残りを、Ludifolio から受け取る。受け取れなければ null
+  async function fetchRest(ret: { port: number; token: string } | null, list: ApfListName, count: number): Promise<string[] | null> {
+    if (!ret) return null;
+    const x = await bgFetch({
+      method: 'POST',
+      url: `http://127.0.0.1:${ret.port}/api/as-results`,
+      headers: { 'Content-Type': 'application/json', 'X-Owned-Token': ret.token },
+      data: JSON.stringify({ list, rest: true }),
+      timeout: 15000,
+    });
+    return x.kind === 'load' && x.status === 200 ? parseRest(x.responseText, count) : null;
+  }
+
   function open(hash: string) {
     if (!panel) {
       addCss(autoCss);
@@ -694,37 +707,19 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
       history.replaceState(null, '', location.pathname + location.search + '#apf-auto');
       // Ludifolio から開いたときは、検索の結果をそちらへ直接送る（24 時間だけ）。送り先はリストごとに覚える
       const sp = splitReturn(m[2]);
-      const useReturn = (list: ApfListName) => {
-        const ret = sp.ret ? Object.assign({ at: Date.now() }, sp.ret) : null;
-        mutateAuto(a => setReturnTarget(a, list, ret));
-        blockedToken = '';
-      };
-      if (m[1] === 'owned') {
-        // %xx は分けてから戻す（parseOwnedList が版ごとに戻す）。
-        // 検索の途中はリストを入れ替えないので、送り先も変えない（今のリストの結果を、新しい送り先に送らない）
-        if (running) { autoMsg('検索の途中なので、新しいリストには入れ替えません。「一時停止」してから開き直してください。'); renderPanel(); return; }
-        const o = parseOwnedList(sp.list);
-        // 断られたら、リストも送り先もそのまま
-        if (o.codes.length && !confirmReplace('owned', o.codes)) { keptMsg(); renderPanel(); return; }
-        useReturn('owned');
-        if (o.codes.length) {
-          const n = setFolderVersions(o.codes, o.versions);
-          setQueue(o.codes, 'owned');
-          autoMsg(`${msgText}（フォルダ名から手元の版を ${n}件 読み取りました）`);
-          return;
-        }
-      } else {
-        let text = sp.list;
-        try { text = decodeURIComponent(text); } catch { /* 壊れた %xx はそのまま読む */ }
-        const codes = importCodes(text);
-        // 検索の途中は setQueue が断って知らせるので、聞かない（送り先も変えない）
-        if (codes.length && !running && !confirmReplace('wish', codes)) { keptMsg(); renderPanel(); return; }
-        if (codes.length) {
-          if (!running) useReturn('wish');
-          setQueue(codes, 'wish');
-          return;
-        }
+      const which: ApfListName = m[1] === 'owned' ? 'owned' : 'wish';
+      const { list, rest } = splitRest(sp.list);
+      if (rest) {
+        renderPanel();
+        autoMsg(`リストの残り ${rest}件を Ludifolio から受け取っています…`);
+        // 一部だけのリストには入れ替えない（足りないことに気づかないまま検索しないように）
+        fetchRest(sp.ret, which, rest).then(more => {
+          if (more) { if (!openList(which, [list, ...more].join(','), sp.ret)) renderPanel(); return; }
+          autoMsg(`リストの残り ${rest}件を Ludifolio から受け取れなかったので、入れ替えませんでした（今のリストのままです）。Ludifolio から開き直してください。`);
+        });
+        return;
       }
+      if (openList(which, list, sp.ret)) return;
     }
     renderPanel();
     // 前に検索してから日数がたった作品があれば知らせる
@@ -732,6 +727,40 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
     if (!running && s.stale && !msgText) {
       autoMsg(`前の検索から${auto.staleDays}日以上たった作品が ${s.stale}件あります。「開始」で検索し直すと、新着・更新がわかります。`);
     }
+  }
+
+  // Ludifolio から渡されたリストに入れ替える。知らせを出して描いたら true（リストが空なら false）
+  function openList(which: ApfListName, list: string, ret: { port: number; token: string } | null): boolean {
+    const useReturn = () => {
+      const to = ret ? Object.assign({ at: Date.now() }, ret) : null;
+      mutateAuto(a => setReturnTarget(a, which, to));
+      blockedToken = '';
+    };
+    if (which === 'owned') {
+      // %xx は分けてから戻す（parseOwnedList が版ごとに戻す）。
+      // 検索の途中はリストを入れ替えないので、送り先も変えない（今のリストの結果を、新しい送り先に送らない）
+      if (running) { autoMsg('検索の途中なので、新しいリストには入れ替えません。「一時停止」してから開き直してください。'); renderPanel(); return true; }
+      const o = parseOwnedList(list);
+      // 断られたら、リストも送り先もそのまま
+      if (o.codes.length && !confirmReplace('owned', o.codes)) { keptMsg(); renderPanel(); return true; }
+      useReturn();
+      if (!o.codes.length) return false;
+      const n = setFolderVersions(o.codes, o.versions);
+      setQueue(o.codes, 'owned');
+      autoMsg(`${msgText}（フォルダ名から手元の版を ${n}件 読み取りました）`);
+      return true;
+    }
+    let text = list;
+    try { text = decodeURIComponent(text); } catch { /* 壊れた %xx はそのまま読む */ }
+    const codes = importCodes(text);
+    if (!codes.length) return false;
+    // 検索の途中は setQueue が断って知らせるので、聞かない（送り先も変えない）
+    if (!running) {
+      if (!confirmReplace('wish', codes)) { keptMsg(); renderPanel(); return true; }
+      useReturn();
+    }
+    setQueue(codes, 'wish');
+    return true;
   }
 
   return { open };

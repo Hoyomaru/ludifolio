@@ -370,6 +370,19 @@ export function splitReturn(hashBody: string): { list: string; ret: { port: numb
   return { list: s.slice(0, i), ret: m && port >= 1024 && port <= 65535 ? { port, token: m[2] } : null };
 }
 
+// URL に入りきらないリストは、最後に「,rest-<残りの作品の数>」が付く。残りは Ludifolio に聞いて受け取る（parseRest）
+export function splitRest(list: string): { list: string; rest: number } {
+  const m = list.match(/^(.*),rest-(\d{1,7})$/);
+  return m ? { list: m[1], rest: Number(m[2]) } : { list, rest: 0 };
+}
+// 残りを聞いた答え { rest: ["RJ01234567~1.02", …] } を読む。数が合わない（ほかのリストを渡したあとなど）・読めないなら null
+export function parseRest(text: string, count: number): string[] | null {
+  try {
+    const rest = (JSON.parse(text) as { rest?: unknown } | null)?.rest;
+    return Array.isArray(rest) && rest.length === count && rest.every(x => typeof x === 'string') ? rest : null;
+  } catch { return null; }
+}
+
 // リンク（URL の #）で渡されたリストに置き換えると外れる作品：今のリストにあって、新しいリストにないもの
 export function droppedCodes(current: string[], next: string[]): string[] {
   const keep = new Set(next);

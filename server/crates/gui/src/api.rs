@@ -12,7 +12,8 @@ use ludifolio_app::server::{self, ApiError, App};
 use ludifolio_app::settings::{BrowserBookmarks, Settings, SettingsPatch};
 use ludifolio_app::shell::FileKind;
 use ludifolio_app::tools::{
-    Applied, CodeSet, DedupeCollected, DedupeDelete, DedupeDeleted, DedupeView, RenameCollected, RenameSearched, RenameView, TitlesFetched,
+    Applied, CodeSet, DedupeCollected, DedupeDelete, DedupeDeleted, DedupeView, RenameCollected, RenameSearched, RenameView,
+    RestorePreview, SaveBackupView, SavesRestored, TitlesFetched,
 };
 use ludifolio_app::updates::{AsHandoff, NamePreview, Renamed, Undone, UpdatesView, WishArrival};
 use ludifolio_app::version_check::{Action, View};
@@ -328,6 +329,32 @@ impl Api {
         self.run("重なった作品を消す", true, |app| {
             ludifolio_app::tools::start_dedupe_delete(app, d)
         })
+    }
+
+    // ---------- 退避したセーブ ----------
+
+    pub fn save_backups(&self) -> Result<Vec<SaveBackupView>, String> {
+        self.run("退避したセーブを読む", false, |app| {
+            Ok(ludifolio_app::tools::save_backups_view(app))
+        })
+    }
+
+    /// 戻す前の下見（変えない）
+    pub fn preview_restore_saves(&self, id: &str, target: &str) -> Result<RestorePreview, String> {
+        self.run("セーブを戻す下見をする", true, |app| {
+            ludifolio_app::tools::preview_restore_saves(app, id, target)
+        })
+    }
+
+    pub fn start_restore_saves(&self, id: &str, target: &str) -> Result<JobId<SavesRestored>, String> {
+        self.run("退避したセーブを戻す", true, |app| {
+            ludifolio_app::tools::start_restore_saves(app, id, target)
+        })
+    }
+
+    /// 退避したセーブ（id）のフォルダを開く
+    pub fn open_save_backup(&self, id: &str) -> Result<(), String> {
+        self.open_save_backups(&self.app.paths.save_backups.join(id).to_string_lossy())
     }
 
     // ---------- 合図 ----------

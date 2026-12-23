@@ -17,6 +17,7 @@ mod library;
 mod library_model;
 mod rename;
 mod rename_model;
+mod saves;
 mod settings;
 mod settings_model;
 #[cfg(test)]

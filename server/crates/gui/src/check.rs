@@ -2,7 +2,7 @@
 // 候補が合っている・別の作品だと覚える・持っていない作品を AS で検索する・AS で見つかった作品をフォルダにまとめる。
 // web 版との違い：
 // - AS のページは Edge で開く（AS Patch Finder は Edge の拡張機能）。作品名はいつもクリップボードに入る
-// - AS の結果（TSV）は選ぶ窓で選ぶ
+// - AS の結果は直接届く（届いたら読み直す）。届かなかったときの TSV は選ぶ窓で選ぶ
 // - 知らせ（web のトーストと帯）は、画面の上に並べて出す
 // - 確かめる欄と、ブックマークを書き換える途中の欄は、画面の下（「消す」の帯の所）に出す（一覧を下まで見てから押すため）
 
@@ -23,6 +23,10 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ludifolio_app::shell::FileKind;
 use std::collections::HashSet;
+use std::time::Duration;
+
+/// AS の結果が届いたかを見る間
+const POLL: Duration = Duration::from_secs(5);
 
 /// 一覧に最初に出す行の数（web の ROW_LIMIT と同じ）
 const ROW_LIMIT: usize = 300;
@@ -67,6 +71,8 @@ pub struct CheckPage {
     /// 今の書き換えの結果を出す帯の key（消す・移す）
     write_key: &'static str,
     asking: Option<Asking>,
+    /// AS の結果が届くのを待っている
+    watching: bool,
     /// AS で見つかった作品をまとめる欄を開いている
     mover: bool,
     move_name: Entity<InputState>,
@@ -136,6 +142,7 @@ impl CheckPage {
             write: None,
             write_key: "",
             asking: None,
+            watching: false,
             mover: false,
             move_name,
             status: None,
@@ -268,7 +275,7 @@ impl CheckPage {
     // ---------- 持っていない作品を AS で検索 ----------
 
     /// 「RJ番号<TAB>作品名」をクリップボードへ（AS Patch Finder の「RJ番号を貼り付け…」で作品名でも探せる）。AS は Edge で開く
-    fn search_not_owned(&mut self, cx: &mut Context<Self>) {
+    fn search_not_owned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = &self.data else { return };
         let rows: Vec<&Row> = d.rows.iter().filter(|r| r.status == "notowned").collect();
         if rows.is_empty() {
@@ -278,7 +285,7 @@ impl CheckPage {
         }
         cx.write_to_clipboard(ClipboardItem::new_string(m::not_owned_clip(&rows)));
         let codes: Vec<&str> = rows.iter().map(|r| r.code.as_str()).collect();
-        let url = m::as_search_url(&codes, &d.extension_version);
+        let url = self.api.wish_search_url(&codes);
         let n = rows.len();
         if !self.api.app().args.no_browser {
             open_in_edge(url);
@@ -286,11 +293,41 @@ impl CheckPage {
         self.set_notice(
             "as-search",
             format!(
-                "「持っていない」{n} 作品を AS で順番に検索します。Edge で開いた AS のページの上に出る「自動検索」の「開始」を押してください。\nRJ番号で見つからない作品を作品名でも探すときは、開始の前に「RJ番号を貼り付け…」を押して Ctrl+V で貼り付け、「このリストにする」を押してください（作品名をクリップボードにコピーしてあります）。"
+                "「持っていない」{n} 作品を AS で順番に検索します。Edge で開いた AS のページの上に出る「自動検索」の「開始」を押してください。検索が進むと、結果がこの画面に届きます。\nRJ番号で見つからない作品を作品名でも探すときは、開始の前に「RJ番号を貼り付け…」を押して Ctrl+V で貼り付け、「このリストにする」を押してください（作品名をクリップボードにコピーしてあります）。"
             ),
             false,
         );
+        self.watch(window, cx);
         cx.notify();
+    }
+
+    /// AS の結果が届くたびに読み直す。検索は止めてまた始められるので、この画面がある間は続ける。
+    /// 確かめる欄を出している・裏の処理の途中は、描き直さずに次に回す
+    fn watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.watching {
+            return;
+        }
+        self.watching = true;
+        let mut last = self.api.wish_arrival().seq;
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(POLL).await;
+                let alive = this.update_in(cx, |this, window, cx| {
+                    let a = this.api.wish_arrival();
+                    if a.seq == last || this.asking.is_some() || this.job.is_some() || this.write.is_some() {
+                        return;
+                    }
+                    last = a.seq;
+                    this.set_notice("as-search", m::arrived_text(a.found, a.done), false);
+                    this.load(true, window, cx);
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     // ---------- 消す ----------
@@ -340,7 +377,7 @@ impl CheckPage {
     }
 
     // ---------- AS で見つかった作品をフォルダにまとめる ----------
-    // 「持っていない作品を AS で検索」の結果（AS Patch Finder で保存した TSV）を読み込み、見つかった作品をサブフォルダへ移す
+    // 「持っていない作品を AS で検索」の結果（直接届いたものか、AS Patch Finder で保存した TSV）で、見つかった作品をサブフォルダへ移す
 
     fn move_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.write.is_some() {
@@ -490,7 +527,7 @@ impl CheckPage {
                     .label("持っていない作品を AS で検索")
                     .small()
                     .disabled(n[2] == 0)
-                    .on_click(cx.listener(|this, _, _, cx| this.search_not_owned(cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.search_not_owned(window, cx))),
             )
             .child(
                 Button::new("as-move")
@@ -507,7 +544,7 @@ impl CheckPage {
     fn mover_box(&self, cx: &mut Context<Self>) -> Div {
         ui::confirm_box(
             "AS で見つかった作品をフォルダにまとめる",
-            &["AS で見つかった「持っていない」「たぶん」の作品のブックマークを、ブックマークのフォルダの中のサブフォルダに移します（気になるリストからは外れません）。AS の欄が空なら、先に AS Patch Finder で保存した結果を読み込んでください。".into()],
+            &["AS で見つかった「持っていない」「たぶん」の作品のブックマークを、ブックマークのフォルダの中のサブフォルダに移します（気になるリストからは外れません）。AS の結果は「持っていない作品を AS で検索」から直接届きます。届かなかったときは、AS Patch Finder で保存した結果（TSV）を読み込んでください。".into()],
         )
         .child(ui::label("まとめる先のフォルダ名"))
         .child(
@@ -1121,7 +1158,7 @@ mod tests {
         run(cx, w, &page);
 
         // 持っていない作品を AS で検索：作品名をクリップボードに入れ、手順を知らせる（テストではブラウザを開かない）
-        act(cx, w, &page, |p, _, cx| p.search_not_owned(cx));
+        act(cx, w, &page, |p, window, cx| p.search_not_owned(window, cx));
         let (text, warn) = notice(cx, &page, "as-search").expect("AS で検索する知らせ");
         assert!(text.starts_with("「持っていない」1 作品を AS で順番に検索します。"), "{text}");
         assert!(!warn);
@@ -1133,10 +1170,18 @@ mod tests {
             "作品コード\t種類\t見つけ方\t最新\tバージョン\tパッチ/翻訳\t新着/更新\tURL\tタイトル\t印\tリスト\t手元の版\t手元と比べて";
         let row = format!("{NONE}\tスレッド\tコード\t★\tv1.0\t\t\thttps://example.invalid/{NONE}\tタイトル {NONE}\t\t持っている\t\t");
         assert_eq!(api.import_check_tsv(&format!("{head}\r\n{row}")), Ok(1));
-        act(cx, w, &page, |p, window, cx| {
-            p.load(true, window, cx);
-            p.mover = true;
+        // 届いたら、押さなくても読み直して知らせる
+        wait_until(cx, &page, |p| {
+            p.data
+                .as_ref()
+                .is_some_and(|d| d.rows.iter().any(|r| r.code == NONE && r.as_cell.is_some()))
         });
+        let (text, warn) = notice(cx, &page, "as-search").expect("届いた知らせ");
+        assert!(
+            text.starts_with("AS で調べ終わりました。見つかった作品は 1 です。") && !warn,
+            "{text}"
+        );
+        act(cx, w, &page, |p, _, _| p.mover = true);
         act(cx, w, &page, |p, window, cx| p.move_preview(window, cx));
         wait_until(cx, &page, |p| p.asking.is_some());
         read(cx, &page, |p| {

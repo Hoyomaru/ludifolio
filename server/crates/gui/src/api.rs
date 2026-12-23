@@ -14,7 +14,7 @@ use ludifolio_app::shell::FileKind;
 use ludifolio_app::tools::{
     Applied, CodeSet, DedupeCollected, DedupeDelete, DedupeDeleted, DedupeView, RenameCollected, RenameSearched, RenameView, TitlesFetched,
 };
-use ludifolio_app::updates::{AsHandoff, NamePreview, Renamed, Undone, UpdatesView};
+use ludifolio_app::updates::{AsHandoff, NamePreview, Renamed, Undone, UpdatesView, WishArrival};
 use ludifolio_app::version_check::{Action, View};
 use std::sync::Arc;
 
@@ -191,6 +191,16 @@ impl Api {
         self.run("AS の結果を読み込む", true, |app| {
             ludifolio_app::updates::import_check_tsv(app, text)
         })
+    }
+
+    /// 「持っていない作品を AS で検索」で開くページ
+    pub fn wish_search_url(&self, codes: &[&str]) -> String {
+        ludifolio_app::updates::wish_search_url(&self.app, codes)
+    }
+
+    /// 気になる作品の AS の結果が届いた様子
+    pub fn wish_arrival(&self) -> WishArrival {
+        ludifolio_app::updates::wish_arrival(&self.app)
     }
 
     /// AS で見つかった作品をサブフォルダ（name）へまとめる下見（変えない）

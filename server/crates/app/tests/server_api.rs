@@ -586,6 +586,74 @@ fn check_api() {
 }
 
 #[test]
+fn wish_results_are_kept_apart() {
+    // Describe: 気になる作品の AS の結果は、直接届き、更新の結果と混ざらない
+    let t = temp_dir("wish-direct");
+    let data = t.join("wish-direct");
+    let games = t.join("ゲーム-wish");
+    std::fs::create_dir_all(games.join("架空の冒険2 v1.02 [RJ01000001]")).unwrap();
+    new_updates_data(&data, &[&games]);
+    let srv = Srv::start(&data, |_| {});
+    let send = |list: Value, rows: Vec<Value>, done: bool| {
+        srv.send(
+            "POST",
+            "/api/as-results",
+            Some(&json!({ "list": list, "head": head(), "rows": rows, "done": done })),
+        )
+    };
+    let hit = |code: &str, ver: &str| json!(row(code, ver, "v1.02", "新しい版あり"));
+    let none = |code: &str| json!([code, "未検索"]);
+    let version = |code: &str| {
+        srv.read(|app| Ok(updates::as_info_for_check(app)?))
+            .get(code)
+            .map(|i| i.version.clone())
+    };
+    let arrival = || updates::wish_arrival(&srv.app);
+
+    // It: 開く URL に、この Ludifolio の送り先が付く
+    let url = updates::wish_search_url(&srv.app, &["RJ01000008", "RJ01000009"]);
+    let want = format!(
+        "https://www.anime-sharing.com/search/#apf-auto=RJ01000008,RJ01000009&apf-return={}.{}",
+        srv.app.port, srv.app.token
+    );
+    assert!(url.starts_with(&want), "{url}");
+
+    // It: 持っている作品を調べている途中に気になる作品の結果が届いても、更新の画面は変わらない
+    srv.job(updates::start_check);
+    assert_eq!(send(json!("owned"), vec![hit("RJ01000001", "v1.10")], false).status, 200);
+    let before = srv.read(updates::view);
+    assert!(before.checking);
+    assert_eq!(arrival().seq, 0);
+    assert_eq!(
+        send(json!("wish"), vec![hit("RJ01000009", "v2.0"), none("RJ01000001")], false).status,
+        200
+    );
+    assert_eq!(srv.read(updates::view), before);
+    assert_eq!((arrival().seq, arrival().done, arrival().found), (1, false, 1));
+    // 両方とも読める。気になるほうでまだ検索していない作品は、更新の結果を残す
+    assert_eq!(version("RJ01000009").as_deref(), Some("v2.0"));
+    assert_eq!(version("RJ01000001").as_deref(), Some("v1.10"));
+
+    // It: 気になる作品を調べ終えても、更新は調べている途中のまま。すぐ書かれる
+    assert_eq!(send(json!("wish"), vec![hit("RJ01000009", "v2.1")], true).status, 200);
+    let u = srv.read(updates::view);
+    assert!(u.checking && !u.done);
+    assert_eq!(u.rows[0].latest, "v1.10");
+    assert!(arrival().done);
+    assert!(std::fs::read_to_string(data.join("as-results.json")).unwrap().contains("v2.1"));
+
+    // It: 更新の結果が届いても、気になる作品の結果は残る。list がないもの（前の拡張機能）は更新の結果にする
+    srv.api("POST", "/api/as-results", Some(&as_body("v1.20", true)));
+    assert!(srv.read(updates::view).done);
+    assert_eq!(version("RJ01000009").as_deref(), Some("v2.1"));
+    assert_eq!(arrival().seq, 2);
+
+    // It: 知らないリストの結果は受けない
+    assert_eq!(send(json!("ほか"), vec![hit("RJ01000009", "v9")], true).status, 400);
+    assert_eq!(version("RJ01000009").as_deref(), Some("v2.1"));
+}
+
+#[test]
 fn check_follows_updates_screen() {
     // Describe: 照らし合わせ：更新の画面と合わせる
     let t = temp_dir("check-upd");

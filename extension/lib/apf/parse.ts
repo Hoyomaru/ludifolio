@@ -1,12 +1,15 @@
 // AS Patch Finder の「解析」：タイトルから版・日付・作品コードを読み、新しさを比べ、検索の結果を比べる。
 // 画面もブラウザも触らない（tests/as-patch-finder.test.js が直接 import して試す）。
 import type {
+  ApfAuto,
   ApfChanges,
   ApfComparable,
+  ApfListName,
   ApfLocalCmp,
   ApfMark,
   ApfRanked,
   ApfResult,
+  ApfReturnTo,
   ApfRevision,
   ApfThread,
   ApfThreadInfo,
@@ -373,15 +376,28 @@ export function droppedCodes(current: string[], next: string[]): string[] {
   return (current || []).filter(c => !keep.has(c));
 }
 
-// Ludifolio へ送る中身（TSV と同じ見出しと行）
-export function returnPayload(head: string[], rows: string[][], done: boolean) {
-  return { head, rows, done: !!done };
+// 送り先を使う時間（Ludifolio から開いてから 24 時間）
+export const RETURN_TTL_MS = 24 * 60 * 60 * 1000;
+// 今のリストの結果の送り先。そのリストを Ludifolio から開いていない・時間がたった なら null
+export function returnTarget(auto: Pick<ApfAuto, 'list' | 'returnTo' | 'returnWish'>, now: number): ApfReturnTo | null {
+  const r = auto.list === 'wish' ? auto.returnWish : auto.returnTo;
+  return r && now - r.at <= RETURN_TTL_MS ? r : null;
+}
+// リストの送り先を覚える（もう片方のリストの送り先は変えない）
+export function setReturnTarget(auto: Pick<ApfAuto, 'returnTo' | 'returnWish'>, list: ApfListName, ret: ApfReturnTo | null): void {
+  if (list === 'wish') auto.returnWish = ret; else auto.returnTo = ret;
+}
+
+// Ludifolio へ送る中身（TSV と同じ見出しと行）。list は、どちらのリストの結果か（Ludifolio は別々に残す）
+export function returnPayload(head: string[], rows: string[][], done: boolean, list: ApfListName) {
+  return { list, head, rows, done: !!done };
 }
 
 // Ludifolio に届かなかったときに、ほかの知らせのあとへ付け続ける一言
-export function returnNote(failed: boolean, blocked = false): string {
-  if (blocked) return '（Ludifolio に断られました。起動し直して合言葉が変わっています。Ludifolio の「AS で更新を調べる」から開き直すか、結果を TSV で保存して読み込んでください）';
-  return failed ? '（Ludifolio に届きませんでした。Ludifolio を起動し直したときは、Ludifolio の「AS で更新を調べる」から開き直してください。結果はこのパネルと TSV に残っています）' : '';
+export function returnNote(failed: boolean, blocked = false, list: ApfListName = 'owned'): string {
+  const from = list === 'wish' ? '「持っていない作品を AS で検索」' : '「AS で更新を調べる」';
+  if (blocked) return `（Ludifolio に断られました。起動し直して合言葉が変わっています。Ludifolio の${from}から開き直すか、結果を TSV で保存して読み込んでください）`;
+  return failed ? `（Ludifolio に届きませんでした。Ludifolio を起動し直したときは、Ludifolio の${from}から開き直してください。結果はこのパネルと TSV に残っています）` : '';
 }
 
 // 保存できなかったときの一言（知らせの後ろに付ける）

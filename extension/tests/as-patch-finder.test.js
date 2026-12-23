@@ -331,8 +331,26 @@ test('parseOwnedList は apf-return を作品と読まない', () => {
 });
 
 test('Ludifolio へ送る中身', () => {
-  assert.deepEqual(apf.returnPayload(['作品コード'], [['RJ01234567']], true), { head: ['作品コード'], rows: [['RJ01234567']], done: true });
-  assert.equal(apf.returnPayload([], [], 0).done, false);
+  assert.deepEqual(apf.returnPayload(['作品コード'], [['RJ01234567']], true, 'wish'), { list: 'wish', head: ['作品コード'], rows: [['RJ01234567']], done: true });
+  assert.equal(apf.returnPayload([], [], 0, 'owned').done, false);
+});
+
+test('結果の送り先は、リストごとに覚えて 24 時間だけ使う', () => {
+  const to = (token, at = 1000) => ({ port: 8731, token, at });
+  const a = { list: 'wish' };
+  // 前の版の保存（returnTo だけ）は「持っている」の送り先。「気になる」の結果は送らない
+  a.returnTo = to('owned');
+  assert.equal(apf.returnTarget(a, 1000), null);
+  // 「気になる」を開いても、「持っている」の送り先は残る
+  apf.setReturnTarget(a, 'wish', to('wish'));
+  assert.equal(apf.returnTarget(a, 1000).token, 'wish');
+  a.list = 'owned';
+  assert.equal(apf.returnTarget(a, 1000).token, 'owned');
+  assert.equal(apf.returnTarget(a, 1000 + apf.RETURN_TTL_MS).token, 'owned');
+  assert.equal(apf.returnTarget(a, 1001 + apf.RETURN_TTL_MS), null);
+  apf.setReturnTarget(a, 'owned', null);
+  assert.equal(apf.returnTarget(a, 1000), null);
+  assert.equal(a.returnWish.token, 'wish');
 });
 
 test('Ludifolio に届かなかったことは、ほかの知らせのあとにも残す', () => {
@@ -340,6 +358,9 @@ test('Ludifolio に届かなかったことは、ほかの知らせのあとに�
   assert.match(apf.returnNote(true), /Ludifolio に届きませんでした/);
   assert.match(apf.returnNote(false, true), /Ludifolio に断られました/);
   assert.match(apf.returnNote(true, true), /断られました/);
+  assert.match(apf.returnNote(true), /AS で更新を調べる/);
+  assert.match(apf.returnNote(true, false, 'wish'), /持っていない作品を AS で検索/);
+  assert.match(apf.returnNote(false, true, 'wish'), /持っていない作品を AS で検索/);
 });
 
 test('検索がエラーになっても、前に見つけたスレッドと新着の印を残し、前回成功した時刻を覚える', () => {

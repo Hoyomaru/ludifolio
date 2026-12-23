@@ -3,25 +3,18 @@
 // 窓・ショートカットそのもの（Windows の COM）は platform クレートの ui にある。
 // 選ぶ窓はエクスプローラーと同じ形（IFileOpenDialog）。PowerShell 版の FolderBrowserDialog（古い木の形）には合わせない
 
-use crate::server::{ApiError, App};
+use crate::server::ApiError;
 pub use platform::ui::{BoxIcon, Pick, desktop_dir};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 /// 起動役の名前（exe・ショートカット・知らせの窓の題）
 pub const LAUNCHER_NAME: &str = "Ludifolio";
 
 // ---------- 選ぶ窓 ----------
 
-/// 選ぶ窓を出して待つ。窓を開いている間は、画面が開いているとみなす
-/// （ほかの要求は窓を閉じるまで待たされ、合図も届かないので、そのままだと合図が途絶えたとして終わってしまう）
-pub fn pick(app: &App, kind: Pick, title: String, folder: Option<PathBuf>) -> Result<Option<String>, String> {
-    platform::ui::pick(kind, title, folder, LAUNCHER_NAME, || app.life().last_ping = Instant::now())
-}
-
 /// フォルダを選ぶ窓を出す。答えは選んだフォルダ（やめたら None）
-pub fn pick_folder(app: &App, title: &str) -> Result<Option<String>, ApiError> {
-    pick(app, Pick::Folder, title.to_string(), None).map_err(ApiError::Bug)
+pub fn pick_folder(title: &str) -> Result<Option<String>, ApiError> {
+    platform::ui::pick(Pick::Folder, title.to_string(), None, LAUNCHER_NAME).map_err(ApiError::Bug)
 }
 
 /// 選ぶファイルの種類
@@ -47,9 +40,9 @@ fn file_pick_of(kind: FileKind) -> (Pick, Option<PathBuf>) {
 }
 
 /// ファイルを選ぶ窓を出す。答えは選んだファイル（やめたら None）
-pub fn pick_file(app: &App, title: &str, kind: FileKind) -> Result<Option<String>, ApiError> {
+pub fn pick_file(title: &str, kind: FileKind) -> Result<Option<String>, ApiError> {
     let (pick_kind, folder) = file_pick_of(kind);
-    pick(app, pick_kind, title.to_string(), folder).map_err(ApiError::Bug)
+    platform::ui::pick(pick_kind, title.to_string(), folder, LAUNCHER_NAME).map_err(ApiError::Bug)
 }
 
 // ---------- ショートカット ----------

@@ -1,5 +1,7 @@
 // 終わり方の見張り（待ち受けている間、200 ミリ秒ごとに呼ぶ）。
-// 終わる合図（「終了」か、画面からの合図が途絶えた）のあとも、動いている処理があれば区切りまで待つ。
+// 窓を開いているときは、窓を閉じるまで終わらない（main.rs が終わる合図を出す）。
+// 窓を開かないとき（-NoBrowser。テスト用）だけ、合図（/api/ping）が途絶えたら自分で終わる。
+// 終わる合図のあとも、動いている処理があれば区切りまで待つ。
 // 待つ間も要求には答える（処理の様子を聞ける・2 つ目の起動が「動いている」と分かる）。
 // 待たずに打ち切ると、消している途中で止まり、記録や links.json が書かれないことがある
 
@@ -25,17 +27,8 @@ impl Default for Watch {
 }
 
 impl Watch {
-    /// 毎回の見張り：裏の処理の後始末・AS の途中の結果・遊んでいるゲーム・合図が途絶えたか
+    /// 毎回の見張り：裏の処理の後始末・AS の途中の結果・遊んでいるゲーム・（窓を開かないとき）合図が途絶えたか
     pub fn tick(&mut self, app: &App) {
-        let now = Instant::now();
-        {
-            // スリープ・休止から戻った直後に「合図が途絶えた」とみなして終わらない
-            let mut life = app.life();
-            if now.duration_since(self.last_loop) > Duration::from_secs(30) {
-                life.last_ping = now;
-            }
-        }
-        self.last_loop = now;
         // 操作が動いている間は待たずに次の回にする（後始末は操作の入口でも行う）
         if let Ok(_g) = app.serial.try_lock() {
             app.complete_finished_jobs();
@@ -50,12 +43,24 @@ impl Watch {
                 app.play_tick();
             }
         }
+        if !app.has_window() {
+            self.stop_when_idle(app);
+        }
+    }
+
+    /// 合図が途絶えていたら、終わる合図を出す
+    fn stop_when_idle(&mut self, app: &App) {
+        let now = Instant::now();
         let playing = !app.play().sessions.is_empty();
         let idle = app.args.idle_seconds;
         let mut life = app.life();
+        // スリープ・休止から戻った直後に「合図が途絶えた」とみなして終わらない
+        if now.duration_since(self.last_loop) > Duration::from_secs(30) {
+            life.last_ping = now;
+        }
+        self.last_loop = now;
         if life.running {
-            // 最初の合図までは長めに待つ（Edge が開くまで時間がかかることがある）。
-            // 遊んでいるゲームがあれば、画面を閉じても終わらない（遊び終わってから終わる）
+            // 最初の合図までは長めに待つ。遊んでいるゲームがあれば、遊び終わってから終わる
             let limit = if life.ping_seen { idle } else { idle.max(120) };
             if now.duration_since(life.last_ping) > Duration::from_secs(limit) && !playing {
                 life.running = false;

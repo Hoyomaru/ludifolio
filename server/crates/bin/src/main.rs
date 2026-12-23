@@ -242,10 +242,9 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
         }
     }
     let lock_path = paths.lock.clone();
-    // 窓は Windows だけ（GPUI の画面は Windows でだけ組み立てる。ほかの OS は待ち受けだけ）
-    let window = !a.no_browser && cfg!(windows);
     let app = Arc::new(App::new(a, paths, port, token, started_at));
-    let result = if window {
+    // 窓は Windows だけ（GPUI の画面は Windows でだけ組み立てる。ほかの OS は待ち受けだけ）
+    let result = if app.has_window() {
         serve_with_gui(app, listener)
     } else {
         ludifolio_http::run(app, listener)

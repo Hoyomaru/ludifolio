@@ -116,7 +116,7 @@ async fn answer(app: &Arc<App>, req: Request) -> Outgoing {
 
 async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let out = answer(&app, req).await;
-    // 要求を受けたら、画面が開いているとみなす（フォルダを選ぶ窓の間は合図を処理できず、待たせていた合図がまとめて届くため）。
+    // 要求を受けたら、合図が来たのと同じに扱う（窓を開かないときの見張り。AS の結果を受けている間に終わらないように）。
     // 受けない道順（404）は数えない
     if out.status != 404 {
         let mut life = app.life();

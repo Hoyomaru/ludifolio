@@ -1,7 +1,6 @@
 // Ludifolio の GPUI の画面（docs/dev/history.md の 1）。exe を起動すると開く（-NoBrowser のときは開かない）。
 // 画面は 1 つずつ移した：設定 → ライブラリ → 更新 → 照らし合わせ → フォルダ名 → 重なった作品 → ブックマーク。
-// 開いている間は 5 秒ごとに合図（/api/ping）を送る（合図が途絶えたら終わる見張りを、窓が開いている間は止めておく）。
-// サーバーが終わったら窓も閉じる。窓を閉じたらサーバーもすぐ終わる（exe の main.rs が終わる合図を出す）。
+// 窓を閉じるまで動き、閉じたらサーバーもすぐ終わる（exe の main.rs が終わる合図を出す）。
 // 2 つ目の起動が「窓を前に出して」と頼んだら（POST /api/show）、窓を前に出す
 
 mod api;
@@ -55,12 +54,10 @@ const PAGES: &[(&str, &str)] = &[
     ("設定", "settings"),
 ];
 
-/// 合図を送る間
-const PING_EVERY: Duration = Duration::from_secs(5);
 /// 「窓を前に出して」の頼みを見に行く間
 const SHOW_EVERY: Duration = Duration::from_millis(250);
 
-/// 窓を開き、閉じられるか、サーバーが終わるまで戻らない
+/// 窓を開き、閉じられるまで戻らない
 pub fn run(app: Arc<App>) {
     let api = Api::new(app);
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
@@ -146,20 +143,6 @@ impl Shell {
                         break;
                     }
                 }
-            }
-        })
-        .detach();
-        // 合図を送り、サーバーが終わったら窓も閉じる
-        let ping = api.clone();
-        cx.spawn(async move |_, cx| {
-            loop {
-                let a = ping.clone();
-                let alive = cx.background_executor().spawn(async move { a.ping() || a.app().running() }).await;
-                if !alive {
-                    cx.update(|cx| cx.quit());
-                    break;
-                }
-                cx.background_executor().timer(PING_EVERY).await;
             }
         })
         .detach();

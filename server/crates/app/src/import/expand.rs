@@ -1,7 +1,7 @@
 // アーカイブを展開する（新しい版の取り込みの 1 段目。owned-import.ps1 から）。
 // 展開のしかた：
 //   ・zip はこの exe で読む（名前は UTF-8 の印があれば UTF-8、なければ日本語の Windows の CP932。.NET の ZipFile と同じく、
-//     圧縮は「なし」と deflate だけ）
+//     圧縮は「なし」と deflate だけ。パスワード付きは AES と前からの ZipCrypto）
 //   ・7z・rar は 7-Zip か NanaZip があればそれで、なければ Windows に入っている tar.exe（libarchive）で
 // 展開したものの中身の場所（content_root）と、ゲームがあるか（has_game）もここに置く。
 
@@ -30,6 +30,9 @@ pub use ludifolio_core::owned::IMPORT_TEMP_PREFIX as TEMP_PREFIX;
 const JUNK_DIRS: [&str; 1] = ["__MACOSX"];
 const JUNK_FILES: [&str; 3] = ["desktop.ini", "Thumbs.db", ".DS_Store"];
 
+const NEED_PASSWORD: &str =
+    "パスワード付きのアーカイブです。「アーカイブのパスワード」の欄に入れて、もう一度「取り込む」を押してください。";
+const WRONG_PASSWORD: &str = "パスワードが違うか、アーカイブが壊れています。パスワードを確かめて、もう一度「取り込む」を押してください。";
 const OTHER_TOOL: &str = "ほかのツール（7-Zip など）で展開して、「展開したフォルダを選ぶ」で選んでください。";
 
 // ---------- 展開のしかた ----------
@@ -123,7 +126,7 @@ pub fn archive_problem(path: &str) -> Option<&'static str> {
     None
 }
 
-static PASSWORD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"passphrase|encrypt|wrong password").unwrap());
+static PASSWORD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"passphrase|encrypt|wrong password|crypto codec").unwrap());
 static SPACE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"no space|disk full|not enough space").unwrap());
 static FILENAME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"unreadable filename|failed to open").unwrap());
 static BROKEN_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -134,10 +137,10 @@ static BROKEN_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static DELAYED_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"error exit delayed").unwrap());
 
-/// 展開のエラーの文（tar.exe・7-Zip）を、することがわかる文にする
-pub fn expand_error(err: &str) -> String {
+/// 展開のエラーの文（tar.exe・7-Zip）を、することがわかる文にする。locked はパスワードのせいで失敗したときの文
+fn expand_error(err: &str, locked: &str) -> String {
     if ci_is_match(&PASSWORD_RE, err) {
-        return format!("パスワード付きのアーカイブは展開できません。{OTHER_TOOL}");
+        return locked.into();
     }
     if ci_is_match(&SPACE_RE, err) {
         return "ドライブの空きが足りないので、展開できませんでした。古い版と同じドライブの空きを増やしてください。".into();
@@ -315,10 +318,11 @@ pub(super) fn remove_temp(dir: &str) {
     }
 }
 
-const ZIP_BROKEN: &str = "パスワード付きか、壊れているか、読めない形式のアーカイブです。落とし直すか、ほかのツール（7-Zip など）で展開して、「展開したフォルダを選ぶ」で選んでください。";
+const ZIP_BROKEN: &str = "壊れているか、読めない形式のアーカイブです。落とし直すか、ほかのツール（7-Zip など）で展開して、「展開したフォルダを選ぶ」で選んでください。";
 
 fn zip_error(e: zip::result::ZipError) -> JobError {
     match e {
+        zip::result::ZipError::InvalidPassword => JobError::User(WRONG_PASSWORD.into()),
         zip::result::ZipError::Io(io) if io.kind() != std::io::ErrorKind::UnexpectedEof => JobError::User(fsx::error_text(&io)),
         _ => JobError::User(ZIP_BROKEN.into()),
     }
@@ -330,22 +334,24 @@ fn usable_entry_path(combined: &str) -> bool {
 }
 
 /// zip を展開する。先に全部の名前を確かめ、外へ書き出す名前（..\・ドライブ名など）があれば何も書かない
-fn expand_zip(archive: &str, dest: &str, prog: &mut Prog) -> Result<(), JobError> {
+fn expand_zip(archive: &str, dest: &str, prog: &mut Prog, password: &str) -> Result<(), JobError> {
     let root = format!(
-        "{}\\",
+        "{}{SEP}",
         fsx::full_path(dest)
             .ok_or_else(|| JobError::Bug(format!("展開先が使えません: {dest}")))?
             .trim_end_matches(SEP)
     );
     let f = fs::File::open(archive).map_err(|e| JobError::User(fsx::error_text(&e)))?;
     let mut zip = zip::ZipArchive::new(BufReader::new(f)).map_err(zip_error)?;
-    // パスワード付きは、中身を確かめずに書き出さないよう、先に暗号の印（汎用フラグの 1 ビット目）を見る
+    // パスワードが要るのに入っていなければ、何も書かずに止まるよう、先に暗号の印（汎用フラグの 1 ビット目）を見る
     let mut names: Vec<String> = Vec::with_capacity(zip.len());
+    let mut locked: Vec<bool> = Vec::with_capacity(zip.len());
     for i in 0..zip.len() {
         let e = zip.by_index_raw(i).map_err(zip_error)?;
         let flags = e.flags().as_u16();
-        if flags & 1 != 0 {
-            return Err(JobError::User(format!("パスワード付きのアーカイブは展開できません。{OTHER_TOOL}")));
+        locked.push(flags & 1 != 0);
+        if flags & 1 != 0 && password.is_empty() {
+            return Err(JobError::User(NEED_PASSWORD.into()));
         }
         let raw = e.name_raw();
         names.push(if flags & 0x0800 != 0 {
@@ -393,12 +399,17 @@ fn expand_zip(archive: &str, dest: &str, prog: &mut Prog) -> Result<(), JobError
             if let Some(p) = Path::new(&full).parent() {
                 fs::create_dir_all(p).map_err(io)?;
             }
-            let mut entry = zip.by_index(i).map_err(zip_error)?;
+            // パスワードが違っても、始めの確かめを偶然通ることがある。そのときは中身を読む途中で合わないとわかる
+            let (mut entry, broken) = if locked[i] {
+                (zip.by_index_decrypt(i, password.as_bytes()).map_err(zip_error)?, WRONG_PASSWORD)
+            } else {
+                (zip.by_index(i).map_err(zip_error)?, ZIP_BROKEN)
+            };
             let modified = entry.last_modified();
             let mut out = fs::File::create(&full).map_err(io)?;
             let mut buf = vec![0u8; 64 * 1024];
             loop {
-                let n = entry.read(&mut buf).map_err(|_| JobError::User(ZIP_BROKEN.into()))?;
+                let n = entry.read(&mut buf).map_err(|_| JobError::User(broken.into()))?;
                 if n == 0 {
                     break;
                 }
@@ -425,45 +436,53 @@ fn expand_zip(archive: &str, dest: &str, prog: &mut Prog) -> Result<(), JobError
     Ok(())
 }
 
-/// 7-Zip（NanaZip）で展開する。-p に違う文字を渡しておき、パスワード付きは聞かずに失敗させる
-fn expand_seven_zip(exe: &str, archive: &str, dest: &str, prog: &mut Prog) -> Result<(), JobError> {
-    let list = run_extract(exe, &["l", "-ba", "-pX", archive], prog, None)?;
+/// 7-Zip（NanaZip）で展開する。パスワードがないときは -p に違う文字を渡しておき、パスワード付きは聞かずに失敗させる
+fn expand_seven_zip(exe: &str, archive: &str, dest: &str, prog: &mut Prog, password: &str) -> Result<(), JobError> {
+    let (pass, locked) = if password.is_empty() {
+        ("-pX".to_string(), NEED_PASSWORD)
+    } else {
+        (format!("-p{password}"), WRONG_PASSWORD)
+    };
+    let list = run_extract(exe, &["l", "-ba", &pass, archive], prog, None)?;
     if list.code != 0 {
-        return Err(JobError::User(expand_error(&list.err)));
+        return Err(JobError::User(expand_error(&list.err, locked)));
     }
     prog.set_total(list.out_count);
     fs::create_dir_all(dest).map_err(|e| JobError::User(fsx::error_text(&e)))?;
     let out = format!("-o{dest}");
-    let r = run_extract(exe, &["x", "-y", "-bb1", "-bsp0", "-pX", &out, archive], prog, Some("- "))?;
+    let r = run_extract(exe, &["x", "-y", "-bb1", "-bsp0", &pass, &out, archive], prog, Some("- "))?;
     if r.code != 0 {
-        return Err(JobError::User(expand_error(&r.err)));
+        return Err(JobError::User(expand_error(&r.err, locked)));
     }
     Ok(())
 }
 
-/// Windows の tar.exe で展開する（7-Zip がないとき）。-v の「x 名前」の行で進み具合を数える
+/// Windows の tar.exe で展開する（7-Zip がないとき）。パスワード付きの 7z・rar は扱えない。-v の「x 名前」の行で進み具合を数える
 fn expand_tar(exe: &str, archive: &str, dest: &str, prog: &mut Prog) -> Result<(), JobError> {
+    let locked = format!(
+        "パスワード付きの 7z・rar を展開するには、7-Zip か NanaZip が要ります。入れてからもう一度「取り込む」を押すか、{OTHER_TOOL}"
+    );
     let list = run_extract(exe, &["-tf", archive], prog, None)?;
     if list.code != 0 {
-        return Err(JobError::User(expand_error(&list.err)));
+        return Err(JobError::User(expand_error(&list.err, &locked)));
     }
     prog.set_total(list.out_count);
     fs::create_dir_all(dest).map_err(|e| JobError::User(fsx::error_text(&e)))?;
     let r = run_extract(exe, &["-xvf", archive, "-C", dest], prog, Some("x "))?;
     if r.code != 0 {
-        return Err(JobError::User(expand_error(&r.err)));
+        return Err(JobError::User(expand_error(&r.err, &locked)));
     }
     Ok(())
 }
 
-/// archive を dest（まだないこと）へ展開する。失敗した・やめたときは dest を消してから Err
-pub(super) fn expand_archive(archive: &str, dest: &str, prog: &mut Prog, seven_zip: &SevenZip) -> Result<(), JobError> {
+/// archive を dest（まだないこと）へ展開する。password は空ならなし。失敗した・やめたときは dest を消してから Err
+pub(super) fn expand_archive(archive: &str, dest: &str, prog: &mut Prog, seven_zip: &SevenZip, password: &str) -> Result<(), JobError> {
     if Path::new(dest).exists() {
         return Err(JobError::User(format!("展開先がもうあります: {dest}")));
     }
     let r = match extractor(archive, seven_zip.resolve()) {
-        Extractor::Zip => expand_zip(archive, dest, prog),
-        Extractor::SevenZip(exe) => expand_seven_zip(&exe, archive, dest, prog),
+        Extractor::Zip => expand_zip(archive, dest, prog, password),
+        Extractor::SevenZip(exe) => expand_seven_zip(&exe, archive, dest, prog, password),
         Extractor::Tar(exe) => expand_tar(&exe, archive, dest, prog),
         Extractor::Nothing => Err(JobError::User(
             "7z・rar を展開できるものがありません。7-Zip か NanaZip を入れるか、ほかのツールで展開して、「展開したフォルダを選ぶ」で選んでください。".into(),
@@ -545,7 +564,16 @@ mod tests {
 
     #[test]
     fn expand_errors() {
-        assert!(expand_error("ERROR: Wrong password : x").starts_with("パスワード付き"));
+        let expand_error = |e: &str| expand_error(e, "パスワード");
+        assert_eq!(expand_error("ERROR: Wrong password : x"), "パスワード");
+        assert_eq!(
+            expand_error("Data Error in encrypted file. Wrong password? : a/Game.exe"),
+            "パスワード"
+        );
+        assert_eq!(
+            expand_error("a/Game.exe: Crypto codec not supported yet (ID: 0x6F10701)"),
+            "パスワード"
+        );
         assert!(expand_error("tar.exe: Unrecognized archive format").starts_with("アーカイブが壊れて"));
         assert!(expand_error("tar.exe: x: Unreadable filename").contains("7-Zip か NanaZip"));
         assert!(expand_error("No space left on device").starts_with("ドライブの空き"));
@@ -578,7 +606,7 @@ mod tests {
         );
         let dest = s(&d.join("out"));
         let mut prog = none();
-        expand_archive(&s(&zip), &dest, &mut prog, &SevenZip::Use(None)).unwrap();
+        expand_archive(&s(&zip), &dest, &mut prog, &SevenZip::Use(None), "").unwrap();
         assert_eq!((prog.done, prog.total), (4, 4));
         assert_eq!(
             listing(Path::new(&dest)),
@@ -591,7 +619,7 @@ mod tests {
             ]
         );
         // 展開先がもうあれば触らない
-        let e = user_err(expand_archive(&s(&zip), &dest, &mut none(), &SevenZip::Use(None)));
+        let e = user_err(expand_archive(&s(&zip), &dest, &mut none(), &SevenZip::Use(None), ""));
         assert!(e.starts_with("展開先がもうあります"));
         assert!(Path::new(&dest).join("作品\\Game.exe").exists());
 
@@ -604,7 +632,7 @@ mod tests {
             let z = d.join("bad.zip");
             make_zip(&z, &[("ok/Game.exe", "x"), (name, "evil")]);
             let out = d.join("bad-out");
-            let e = user_err(expand_archive(&s(&z), &s(&out), &mut none(), &SevenZip::Use(None)));
+            let e = user_err(expand_archive(&s(&z), &s(&out), &mut none(), &SevenZip::Use(None), ""));
             assert!(e.contains(want), "{name}: {e}");
             assert!(!out.exists());
             assert!(!d.join("evil.txt").exists());
@@ -615,26 +643,78 @@ mod tests {
         fs::write(&broken, b"PK\x03\x04 this is not a zip").unwrap();
         let out = d.join("broken-out");
         assert_eq!(
-            user_err(expand_archive(&s(&broken), &s(&out), &mut none(), &SevenZip::Use(None))),
+            user_err(expand_archive(&s(&broken), &s(&out), &mut none(), &SevenZip::Use(None), "")),
             ZIP_BROKEN
         );
         assert!(!out.exists());
 
-        // パスワード付き（暗号の印を立てる）は中身を書き出さずに断る
-        let enc = d.join("enc.zip");
-        make_zip(&enc, &[("a/Game.exe", "secret")]);
-        let mut bytes = fs::read(&enc).unwrap();
-        for i in 0..bytes.len().saturating_sub(4) {
-            match &bytes[i..i + 4] {
-                b"PK\x03\x04" => bytes[i + 6] |= 1,
-                b"PK\x01\x02" => bytes[i + 8] |= 1,
-                _ => {}
-            }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// パスワード付きの zip（AES と、前からの ZipCrypto）。パスワードのないファイルが混ざっていても読む
+    #[test]
+    fn zip_with_password() {
+        use zip::unstable::write::FileOptionsExt;
+        let d = temp_dir("import-zip-pass");
+        let plain = zip::write::SimpleFileOptions::default();
+        for (name, opt) in [
+            ("aes", plain.with_aes_encryption(zip::AesMode::Aes256, "ひみつ pass")),
+            ("old", plain.with_deprecated_encryption("ひみつ pass".as_bytes()).unwrap()),
+        ] {
+            let a = d.join(format!("{name}.zip"));
+            let mut z = zip::ZipWriter::new(fs::File::create(&a).unwrap());
+            z.start_file("readme.txt", plain).unwrap();
+            z.write_all(b"plain").unwrap();
+            z.start_file("a/Game.exe", opt).unwrap();
+            z.write_all("secret".repeat(100).as_bytes()).unwrap();
+            z.finish().unwrap();
+            let out = d.join(format!("{name}-out"));
+            let run = |pass: &str| expand_archive(&s(&a), &s(&out), &mut none(), &SevenZip::Use(None), pass);
+
+            // ない・違うときは、することを知らせ、途中のものを残さない
+            assert_eq!(user_err(run("")), NEED_PASSWORD, "{name}");
+            assert!(!out.exists());
+            assert_eq!(user_err(run("ちがう")), WRONG_PASSWORD, "{name}");
+            assert!(!out.exists());
+            run("ひみつ pass").unwrap();
+            assert_eq!(
+                listing(&out),
+                ["a\\", &format!("a\\Game.exe={}", "secret".repeat(100)), "readme.txt=plain"],
+                "{name}"
+            );
         }
-        fs::write(&enc, bytes).unwrap();
-        let out = d.join("enc-out");
-        assert!(user_err(expand_archive(&s(&enc), &s(&out), &mut none(), &SevenZip::Use(None))).starts_with("パスワード付き"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// パスワード付きの 7z（中の名前も隠したもの）。7-Zip があるときだけ確かめる
+    #[test]
+    fn seven_zip_with_password() {
+        let Some(sz) = seven_zip_path() else { return };
+        let d = temp_dir("import-7z-pass");
+        fs::create_dir_all(d.join("game")).unwrap();
+        fs::write(d.join("game").join("Game.exe"), "new").unwrap();
+        let a = d.join("game v2.7z");
+        let made = Command::new(&sz)
+            .args(["a", "-pabc 123", "-mhe=on", &s(&a), &s(&d.join("game"))])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .hide_window()
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let out = d.join("out");
+        let run = |tool: Option<String>, pass: &str| expand_archive(&s(&a), &s(&out), &mut none(), &SevenZip::Use(tool), pass);
+        assert_eq!(user_err(run(Some(sz.clone()), "")), NEED_PASSWORD);
+        assert_eq!(user_err(run(Some(sz.clone()), "ちがう")), WRONG_PASSWORD);
         assert!(!out.exists());
+        run(Some(sz), "abc 123").unwrap();
+        assert_eq!(listing(&out), ["game\\", "game\\Game.exe=new"]);
+        fs::remove_dir_all(&out).unwrap();
+        // tar.exe では開けないので、7-Zip を入れるよう案内する
+        if tar_path().is_some() {
+            let e = user_err(run(None, "abc 123"));
+            assert!(e.contains("7-Zip か NanaZip"), "{e}");
+        }
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -648,19 +728,19 @@ mod tests {
         if tar_path().is_some() {
             let out = d.join("tar-out");
             let mut prog = none();
-            expand_archive(&s(&a), &s(&out), &mut prog, &SevenZip::Use(None)).unwrap();
+            expand_archive(&s(&a), &s(&out), &mut prog, &SevenZip::Use(None), "").unwrap();
             assert_eq!(listing(&out), want);
             assert_eq!(prog.done, prog.total);
             let bad = d.join("bad.7z");
             fs::write(&bad, "not an archive").unwrap();
             let out = d.join("tar-bad");
-            assert!(user_err(expand_archive(&s(&bad), &s(&out), &mut none(), &SevenZip::Use(None))).starts_with("アーカイブが壊れて"));
+            assert!(user_err(expand_archive(&s(&bad), &s(&out), &mut none(), &SevenZip::Use(None), "")).starts_with("アーカイブが壊れて"));
             assert!(!out.exists());
         }
         if let Some(sz) = seven_zip_path() {
             let out = d.join("7z-out");
             let mut prog = none();
-            expand_archive(&s(&a), &s(&out), &mut prog, &SevenZip::Use(Some(sz))).unwrap();
+            expand_archive(&s(&a), &s(&out), &mut prog, &SevenZip::Use(Some(sz)), "").unwrap();
             assert_eq!(listing(&out), want);
             // 7-Zip の一覧はファイルだけ（フォルダの行は zip に入っていなければ出ない）
             assert_eq!((prog.done, prog.total), (2, 2));

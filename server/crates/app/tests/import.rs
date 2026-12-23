@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use ludifolio_app::import::{self, ImportChoice, Imported, NewVersion, NewVersionPreview};
+use ludifolio_app::import::{self, ImportChoice, Imported, NewVersion, NewVersionPreview, Password};
 use ludifolio_app::jobs::{JobId, JobState};
 use ludifolio_app::library::{self, Launch};
 use ludifolio_app::server::{ApiError, App};
@@ -270,4 +270,38 @@ fn import_stops_before_placing_when_log_is_unwritable() {
     std::fs::remove_file(&logs).unwrap();
     assert!(c.srv.job(start(&s(&zip), "v1.10", true)).old_removed);
     assert!(c.new.exists());
+}
+
+#[test]
+fn import_archive_with_password() {
+    let c = start_import("import-pass", false, |_| {});
+    let srv = &c.srv;
+    let zip = c.base.join("dl").join("RJ01000080 v1.10.zip");
+    std::fs::create_dir_all(zip.parent().unwrap()).unwrap();
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    let opt = zip::write::SimpleFileOptions::default().with_aes_encryption(zip::AesMode::Aes256, "abc");
+    z.start_file("Game.exe", opt).unwrap();
+    std::io::Write::write_all(&mut z, b"new").unwrap();
+    z.finish().unwrap();
+    let begin = |pass: &str| {
+        let n = nv("RJ01000080", &s(&zip), "v1.10");
+        let choice = ImportChoice {
+            password: Password::new(pass),
+            ..Default::default()
+        };
+        move |app: &App| import::start_new_version(app, &n, choice)
+    };
+
+    // It: パスワードがない・違うときは、理由を知らせて古い版に触らない
+    for (pass, want) in [("", "パスワード付き"), ("xyz", "パスワードが違う")] {
+        let (_, j) = srv.job_view(begin(pass));
+        assert!(j.error.starts_with(want), "{j:?}");
+        assert!(c.old.exists() && !c.new.exists());
+    }
+
+    // It: 合っていれば取り込める（前後の空白は除く）
+    srv.job(begin(" abc "));
+    assert_eq!(std::fs::read_to_string(c.new.join("Game.exe")).unwrap(), "new");
+    // パスワードは表示にも出さない
+    assert!(!format!("{:?}", Password::new("abc")).contains("abc"));
 }

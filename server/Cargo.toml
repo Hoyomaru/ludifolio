@@ -37,7 +37,7 @@ ureq = { version = "3.6.0", default-features = false }
 # フォルダ・ファイルを選ぶ窓（IFileOpenDialog）とショートカット（IShellLinkW）。COM を使う所だけ windows、ほかは windows-sys
 windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Security"] }
-zip = { version = "9.7.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.7.3", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }
 
 # 組み立ての設定は Workspace の根にだけ書ける（各クレートの Cargo.toml に書いても効かない）
 [profile.dev]

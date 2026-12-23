@@ -7,6 +7,7 @@ use crate::api::Api;
 use crate::dedupe_model::{self as m, Data, Group};
 use crate::job::{self, Job, JobPage};
 use crate::library_model::size_text;
+use crate::saves::SavesPanel;
 use crate::ui;
 use chrono::Local;
 use gpui_kit::component::button::*;
@@ -61,6 +62,8 @@ pub struct DedupePage {
     /// トーストに当たる知らせ（文, うまくいったか）
     status: Option<(String, bool)>,
     notice: Option<Notice>,
+    /// 「退避したセーブを戻す」の欄（開いているとき）
+    saves: Option<Entity<SavesPanel>>,
 }
 
 impl JobPage for DedupePage {
@@ -85,6 +88,7 @@ impl DedupePage {
             asking: None,
             status: None,
             notice: None,
+            saves: None,
         };
         page.load(window, cx);
         page
@@ -136,6 +140,18 @@ impl DedupePage {
             }
         })
         .detach();
+    }
+
+    /// 「退避したセーブを戻す」の欄を開く・閉じる（開くたびに一覧を読み直す）
+    fn toggle_saves(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.saves = match self.saves.take() {
+            Some(_) => None,
+            None => {
+                let api = self.api.clone();
+                Some(cx.new(|cx| SavesPanel::new(api, window, cx)))
+            }
+        };
+        cx.notify();
     }
 
     // ---------- 探す ----------
@@ -301,6 +317,15 @@ impl DedupePage {
             .gap_2()
             .child(ui::page_head("重なった作品", meta))
             .child(div().flex_1())
+            .child(
+                Button::new("saves")
+                    .label(if self.saves.is_some() {
+                        "退避したセーブを閉じる"
+                    } else {
+                        "退避したセーブを戻す…"
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_saves(window, cx))),
+            )
             .child(self.collect_button("collect", d.collected, cx))
     }
 
@@ -569,6 +594,7 @@ impl Render for DedupePage {
             .children(self.job.as_ref().map(|j| job::bar(j, cx)))
             .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)))
             .children(self.notice_box(cx))
+            .children(self.saves.clone())
             .map(|r| {
                 if !d.collected {
                     r.child(

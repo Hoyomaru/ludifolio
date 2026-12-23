@@ -264,21 +264,26 @@ pub fn copy_save_files(src_root: &str, rels: &[String], dest_root: &str, dest_re
 /// 消すものの中のセーブ（作品のフォルダからの相対パス）を、残すもののゲームの本体の位置にそろえた相対パスにする。
 /// ゲームの本体の外にあるセーブは、作品のフォルダからの相対パスのまま
 pub fn save_target_rels(src_path: &str, rels: &[String], kept_path: &str) -> Vec<String> {
-    let inner = |path: &str| {
-        let root = game_root(path);
-        if root.len() > path.len() {
-            format!("{}{SEP}", &root[path.trim_end_matches(SEP).len() + 1..])
-        } else {
-            String::new()
-        }
-    };
-    let prefix = inner(src_path);
-    let kept_prefix = inner(kept_path);
+    map_rels(rels, &root_prefix(src_path), &root_prefix(kept_path))
+}
+
+/// 作品のフォルダの中の、ゲームの本体の場所（作品\ など。フォルダそのものなら空）
+pub fn root_prefix(path: &str) -> String {
+    let root = game_root(path);
+    if root.len() > path.len() {
+        format!("{}{SEP}", &root[path.trim_end_matches(SEP).len() + 1..])
+    } else {
+        String::new()
+    }
+}
+
+/// 本体の場所が prefix の相対パスを、本体の場所が kept_prefix の相対パスに直す
+pub(super) fn map_rels(rels: &[String], prefix: &str, kept_prefix: &str) -> Vec<String> {
     rels.iter()
         .map(|rel| {
             if prefix.is_empty() {
                 format!("{kept_prefix}{rel}")
-            } else if let Some(rest) = strip_prefix_ci(rel, &prefix) {
+            } else if let Some(rest) = strip_prefix_ci(rel, prefix) {
                 format!("{kept_prefix}{rest}")
             } else {
                 rel.clone()

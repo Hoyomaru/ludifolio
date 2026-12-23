@@ -1,12 +1,15 @@
 // 重なった作品を片付ける処理（owned-dedupe.ps1 と、owned-identify.ps1 の Test-GameFolder）：ゲームの印・ゲームの本体の場所・
 // 名前から番号と比べる名前を読む・組を作る・残すものを決める・セーブ探し（OwnedScan）・セーブを写す・ごみ箱が使えるか・
 // 消し方・消した記録（Invoke-DedupeDelete）。画面の道順は tools.rs
-// ゲームの印・セーブ探し・セーブを写すは saves.rs、名前を読む・組を作る・残すものを決めるは group.rs にある。
+// ゲームの印・セーブ探し・セーブを写すは saves.rs、名前を読む・組を作る・残すものを決めるは group.rs、
+// 退避したセーブを戻すは restore.rs にある。
 // ここには、ごみ箱・消し方と、消す（組の型・消した記録）を置く。
 
 mod group;
+mod restore;
 mod saves;
 pub use group::*;
+pub use restore::*;
 pub use saves::*;
 
 use crate::fsx;
@@ -339,7 +342,7 @@ pub fn dedupe_delete(
         .iter()
         .map(|t| {
             json!({ "path": t.item.path, "size": t.item.size, "recycle": t.item.can_recycle, "kept": t.kept,
-                    "done": false, "saveBackup": "", "savesCopied": 0 })
+                    "done": false, "saveBackup": "", "saveRoot": "", "savesCopied": 0 })
         })
         .collect();
     write_dedupe_log(&log, &entries)?;
@@ -367,6 +370,7 @@ pub fn dedupe_delete(
                 copy_save_files(&it.path, &saves.files, &dest, None)
                     .map_err(|e| format!("セーブを退避できなかったので、消しませんでした（{e}）"))?;
                 entries[i]["saveBackup"] = json!(dest);
+                entries[i]["saveRoot"] = json!(root_prefix(&it.path));
                 out.saves_backed_up += 1;
                 if t.copy_from {
                     let rels = save_target_rels(&it.path, &saves.files, &t.kept);

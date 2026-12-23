@@ -1,0 +1,123 @@
+// 道具の操作のうち、退避したセーブを戻す。中身（一覧・計画・入れ替え）は crates/core の dedupe/restore.rs
+
+use super::assert_not_busy;
+use crate::dedupe::{self, RestorePlan, Restored};
+use crate::jobs::{JobId, JobResult, Payload};
+use crate::owned::leaf;
+use crate::server::{ApiError, App};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// 退避したセーブの 1 つ
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveBackupView {
+    pub id: String,
+    /// 退避した日時
+    pub at: String,
+    pub name: String,
+    pub count: usize,
+    pub bytes: u64,
+    /// 最後に書いた日時
+    pub latest: String,
+    /// 戻す前に退避したもの
+    pub before_restore: bool,
+    /// 戻す先の候補（わからなければ空）
+    pub target: String,
+}
+
+/// 退避したセーブの一覧（新しい順）
+pub fn save_backups_view(app: &App) -> Vec<SaveBackupView> {
+    dedupe::save_backups(&app.paths.save_backups, &app.paths.rename_logs)
+        .into_iter()
+        .map(|b| SaveBackupView {
+            at: b.at.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()).unwrap_or_default(),
+            name: b.name,
+            count: b.saves.count,
+            bytes: b.saves.bytes,
+            latest: b.saves.latest_text(),
+            before_restore: b.before_restore,
+            target: b.target.unwrap_or_default(),
+            id: b.id,
+        })
+        .collect()
+}
+
+/// 戻す前の下見（変えない）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestorePreview {
+    pub target: String,
+    /// 戻すファイルの数
+    pub count: usize,
+    /// 戻す場所の例（戻す先のフォルダからの相対パス）
+    pub place: String,
+    /// 戻す先に今あるセーブの数と、最後に書いた日時（なければ 0 と空）
+    pub now_count: usize,
+    pub now_latest: String,
+}
+
+fn plan(app: &App, id: &str, target: &str) -> Result<RestorePlan, ApiError> {
+    dedupe::restore_plan(&app.paths.save_backups, &app.paths.rename_logs, id, target).map_err(ApiError::User)
+}
+
+pub fn preview_restore_saves(app: &App, id: &str, target: &str) -> Result<RestorePreview, ApiError> {
+    let p = plan(app, id, target)?;
+    Ok(RestorePreview {
+        count: p.to.len(),
+        place: p.to.first().cloned().unwrap_or_default(),
+        now_count: p.now.as_ref().map_or(0, |s| s.count),
+        now_latest: p.now.as_ref().map(|s| s.latest_text()).unwrap_or_default(),
+        target: p.target,
+    })
+}
+
+/// 退避したセーブを戻した結果（裏の処理 restore-saves の結果）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavesRestored {
+    /// 戻した先のフォルダの名前
+    pub name: String,
+    pub files: usize,
+    /// 戻す前のセーブの退避先（なかったときは空）
+    pub backup_dir: String,
+}
+
+impl JobResult for SavesRestored {}
+
+/// 退避したセーブを戻す裏の処理を始める。今のセーブは退避してから入れ替える。答えは処理の id
+pub fn start_restore_saves(app: &App, id: &str, target: &str) -> Result<JobId<SavesRestored>, ApiError> {
+    assert_not_busy(app)?;
+    let p = plan(app, id, target)?;
+    app.assert_not_playing(std::slice::from_ref(&p.target), "セーブを戻してください")?;
+    let (save_dir, log_dir) = (app.paths.save_backups.clone(), app.paths.rename_logs.clone());
+    app.jobs
+        .start_for(
+            "restore-saves",
+            Box::new(move |ctx| {
+                ctx.message("セーブを戻しています…");
+                let r = dedupe::restore_saves(&p, &save_dir, &log_dir, &|| ctx.cancelled())?;
+                ctx.keep((p.target.clone(), r));
+                Ok(Value::Null)
+            }),
+        )
+        .map_err(ApiError::User)
+}
+
+fn finish(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, ApiError> {
+    let (target, r) = *payload
+        .and_then(|p| p.0.downcast::<(String, Restored)>().ok())
+        .ok_or_else(|| ApiError::Bug("セーブを戻した結果がありません".into()))?;
+    // ライブラリの目録のセーブの数を数え直す
+    crate::library::update_after_changes(app, &[], &[], std::slice::from_ref(&target));
+    Ok(SavesRestored {
+        name: leaf(&target).to_string(),
+        files: r.files,
+        backup_dir: r.backup_dir,
+    }
+    .into_value())
+}
+
+pub(super) fn register_finishers(app: &mut App) {
+    app.finisher("restore-saves", finish);
+}

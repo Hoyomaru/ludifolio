@@ -17,7 +17,7 @@ use crate::updates_model::{self as m, Data, Old, Row};
 use chrono::Local;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use ludifolio_app::import::{ImportChoice, NewVersion, NewVersionPreview};
+use ludifolio_app::import::{ImportChoice, NewVersion, NewVersionPreview, Password};
 use ludifolio_app::shell::FileKind;
 use ludifolio_app::updates::NamePreview;
 use std::time::Duration;
@@ -97,6 +97,8 @@ pub struct UpdatesPage {
     search: Entity<InputState>,
     /// 版の欄（書き換える欄と取り込む欄で使う）
     version: Entity<InputState>,
+    /// アーカイブのパスワードの欄（取り込む欄を開くたびに空にする。保存しない）
+    password: Entity<InputState>,
     /// 開いている行の code と、その下に出す欄
     open: Option<String>,
     mode: Mode,
@@ -139,6 +141,7 @@ impl UpdatesPage {
     pub fn new(api: Api, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("作品名・RJ 番号・フォルダ名で絞り込む"));
         let version = cx.new(|cx| InputState::new(window, cx).placeholder("v1.10 / 2023-11-13 など"));
+        let password = cx.new(|cx| InputState::new(window, cx).placeholder("付いているときだけ"));
         let subs = vec![
             cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
@@ -158,6 +161,7 @@ impl UpdatesPage {
             rows: Vec::new(),
             search,
             version,
+            password,
             open: None,
             mode: Mode::Detail,
             imp: Imp::new(),
@@ -376,6 +380,7 @@ impl UpdatesPage {
         self.open = Some(code);
         self.mode = mode;
         self.imp = Imp::new();
+        self.password.update(cx, |st, cx| st.set_value("", window, cx));
         self.version.update(cx, |st, cx| {
             st.set_value(suggested, window, cx);
             st.focus(window, cx);
@@ -585,6 +590,7 @@ impl UpdatesPage {
             recycle_old: self.imp.old == Old::Recycle,
             recycle_archive: self.imp.archive_recycle,
             hard: self.imp.hard,
+            password: Password::new(&self.password.read(cx).value()),
         };
         self.row_error = None;
         self.status = None;

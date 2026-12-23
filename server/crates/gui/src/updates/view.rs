@@ -475,7 +475,9 @@ impl UpdatesPage {
                     .on_click(cx.listener(|this, _: &bool, _, cx| this.set_old(Old::Keep, cx))),
             )
             .when(is_archive, |d| {
-                d.child(
+                d.child(ui::label("アーカイブのパスワード"))
+                    .child(div().w(px(220.)).child(Input::new(&self.password)))
+                    .child(
                     Checkbox::new("i-archive-recycle")
                         .label("うまくいったら、落としたアーカイブをごみ箱へ送る")
                         .checked(imp.archive_recycle)
@@ -518,7 +520,7 @@ impl UpdatesPage {
             )
             .when_some(self.row_error.clone(), |d, e| d.child(ui::error_text(e)))
             .child(ui::faint(
-                "zip は追加のインストールなしで展開できます。7z・rar は 7-Zip か NanaZip が入っていればそれを使い、なければ Windows に入っている機能で試します（♥ などを含む名前は 7-Zip か NanaZip が要ります）。パスワード付きのアーカイブや分割したアーカイブは、ほかのツールで展開してから「展開したフォルダを選ぶ」で選んでください。展開している間は「やめる」で止められます（古い版には触りません）。",
+                "zip は追加のインストールなしで展開できます。7z・rar は 7-Zip か NanaZip が入っていればそれを使い、なければ Windows に入っている機能で試します（♥ などを含む名前は 7-Zip か NanaZip が要ります）。パスワード付きの 7z・rar にも 7-Zip か NanaZip が要ります。分割したアーカイブは、ほかのツールで展開してから「展開したフォルダを選ぶ」で選んでください。展開している間は「やめる」で止められます（古い版には触りません）。",
             ))
     }
 

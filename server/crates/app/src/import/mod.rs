@@ -7,7 +7,7 @@
 mod expand;
 
 use expand::{Prog, expand_archive, remove_temp};
-pub use expand::{SevenZip, TEMP_PREFIX, archive_problem, content_root, expand_error, has_game};
+pub use expand::{SevenZip, TEMP_PREFIX, archive_problem, content_root, has_game};
 
 use crate::dedupe::{self, DedupeGroup, DedupeItem, Remover, SaveInfo};
 use crate::fsx;
@@ -176,6 +176,8 @@ pub struct ImportOptions<'a> {
     pub save_backup_dir: Option<&'a Path>,
     pub remover: &'a Remover,
     pub seven_zip: SevenZip,
+    /// アーカイブのパスワード（なければ空）
+    pub password: Password,
 }
 
 /// 取り込む。新しい版を置く前の失敗・やめたときは、古い版に触らずに Err。置いたあとの失敗（古い版を消せないなど）は notes で知らせる
@@ -223,7 +225,7 @@ pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>)
     if plan.source_is_archive {
         let tmp = join(&parent(old), &format!("{TEMP_PREFIX}{}", Local::now().format("%Y%m%d-%H%M%S-%3f")));
         prog.say("展開しています…");
-        expand_archive(&plan.source, &tmp, &mut prog, &o.seven_zip)?;
+        expand_archive(&plan.source, &tmp, &mut prog, &o.seven_zip, o.password.as_str())?;
         let placed = (|| {
             let content = content_root(&tmp);
             if !has_game(&content) {
@@ -396,8 +398,28 @@ pub fn preview_new_version(app: &App, nv: &NewVersion) -> Result<NewVersionPrevi
     })
 }
 
+/// アーカイブのパスワード。展開に使うだけで、保存も記録もしない（{:?} でも出さない）
+#[derive(Clone, PartialEq, Default)]
+pub struct Password(String);
+
+impl Password {
+    /// 貼り付けたときに付いた前後の空白は除く
+    pub fn new(text: &str) -> Password {
+        Password(text.trim().to_string())
+    }
+    fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Password {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_empty() { "Password(なし)" } else { "Password(…)" })
+    }
+}
+
 /// 取り込むときの扱い
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ImportChoice {
     /// 古い版をごみ箱へ送る（偽なら残す）
     pub recycle_old: bool,
@@ -405,6 +427,7 @@ pub struct ImportChoice {
     pub recycle_archive: bool,
     /// ごみ箱が使えない場所の古い版を、元に戻せない形で消してよい
     pub hard: bool,
+    pub password: Password,
 }
 
 /// 裏の処理から後始末に渡すもの
@@ -466,6 +489,7 @@ pub fn start_new_version(app: &App, nv: &NewVersion, choice: ImportChoice) -> Re
                     save_backup_dir: Some(&backups),
                     remover,
                     seven_zip: SevenZip::Auto,
+                    password: choice.password,
                 };
                 let result = invoke_import(&plan, &opts, Some(ctx))?;
                 ctx.keep(ImportOutput {
@@ -640,6 +664,7 @@ mod tests {
             save_backup_dir: Some(d),
             remover: &dedupe::no_recycle_remove,
             seven_zip: SevenZip::Use(None),
+            password: Password::default(),
         }
     }
 

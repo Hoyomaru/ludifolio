@@ -1,7 +1,7 @@
 # AGENTS.md — ludifolio
 
 AI のエージェント（Claude Code・Codex など）がこのリポジトリで作業するときの手引き。Claude Code は `CLAUDE.md` からこのファイルを読む。
-決まった作業の手順は `.claude/skills/`（版を出す・PR を出す・画面を写す）、人が AI に頼むときの例は `docs/dev/prompts.md` にある。
+決まった作業の手順は `.agents/skills/`（版を出す・PR を出す・画面を写す）、人が AI に頼むときの例は `docs/dev/prompts.md` にある。
 
 Ludifolio（Rust の `Ludifolio.exe`（`server/`）。画面は GPUI の窓で、HTTP は拡張機能などのための 3 本だけ受ける。手元の片付けは Node の `tools/clean.js`。PowerShell はもう使わない）と、Edge の拡張機能「Ludifolio」（`extension/`。WXT で組み立てる。AS Patch Finder とブックマーク係。AS Patch Finder は前は Tampermonkey のユーザースクリプト）。
 使い方は README.md と docs/、ファイルの役割・文字コード・テストは CONTRIBUTING.md にある。触る前にそこを読む。
@@ -26,8 +26,8 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。
 - Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
 - 文章（README・docs・コメント・PR）は日本語で、むずかしい言葉を避けて書く。ファイルを足したら CONTRIBUTING.md の「ファイル」の表も直す。
-- 使う人に見える変更は、CHANGELOG.md の「未リリース」に書く。版を上げたら、Release（タグと GitHub の Release）も出す（`.claude/skills/release`）。
-- 画面の画像やテストのデータは、作品名・表紙・番号をすべて作り物にする。画面を写すときは、ほかの窓が写らない方法で写す（`.claude/skills/screenshot`）。
+- 使う人に見える変更は、CHANGELOG.md の「未リリース」に書く。版を上げたら、Release（タグと GitHub の Release）も出す（`.agents/skills/release`）。
+- 画面の画像やテストのデータは、作品名・表紙・番号をすべて作り物にする。画面を写すときは、ほかの窓が写らない方法で写す（`.agents/skills/screenshot`）。
 
 ## 気をつけること
 

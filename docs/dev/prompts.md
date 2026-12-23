@@ -39,14 +39,14 @@ README は増やさないで。文書だけの PR にして。
 ### 版を出す
 
 ```
-今の未リリースで v3.2.0 を出して（.claude/skills/release の手順で）。
+今の未リリースで v3.2.0 を出して（.agents/skills/release の手順で）。
 CHANGELOG の欄は、使う人に向けた言葉に直してからにして。
 ```
 
 ### 画面の画像を撮り直す
 
 ```
-docs/images/main-3.1.png を今の画面で撮り直して（.claude/skills/screenshot の手順で）。
+docs/images/main-3.1.png を今の画面で撮り直して（.agents/skills/screenshot の手順で）。
 作品はすべて作り物にして、ほかの窓が写らないように。名前は main-3.2.png にして、README と docs のリンクも直して。
 ```
 

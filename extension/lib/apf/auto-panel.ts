@@ -369,7 +369,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
       method: 'POST',
       url: `http://127.0.0.1:${r.port}/api/as-results`,
       headers: { 'Content-Type': 'application/json', 'X-Owned-Token': r.token },
-      data: JSON.stringify(returnPayload(TSV_HEAD, exportRows(false), done)),
+      data: JSON.stringify(returnPayload(TSV_HEAD, exportRows(), done)),
       timeout: 15000,
     });
     // 届いたら、前に届かなかった印を下ろす（届くようになったのに「届きませんでした」と出し続けない）
@@ -388,8 +388,8 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
   }
 
   // ---- 書き出し ----
-  // onlyFound：見つかった作品だけ、onlyLatest：最新のスレッドだけ。TSV_HEAD と同じ並びの行を返す
-  function exportRows(onlyFound: boolean, onlyLatest = false): string[][] {
+  // 今のリストの全部の作品を、TSV_HEAD と同じ並びの行で返す（見つからなかった作品も 1 行）
+  function exportRows(): string[][] {
     const lines: string[][] = [];
     const marks = data.readMarks(), locals = data.readLocals();
     const listName = ({ owned: '持っている', wish: '気になる' } as Record<ApfListName, string>)[auto.list];
@@ -399,12 +399,11 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
       const local = locals[c]?.v || '';
       const tail = [mk ? MARK_TEXT[mk].replace('✓ ', '') : '', listName, local];
       const blank = (what: string) => [c, what, '', '', '', '', '', '', '', ...tail, ''];
-      if (!r) { if (!onlyFound) lines.push(blank('未検索')); continue; }
-      if (!r.threads.length) { if (!onlyFound) lines.push(blank(r.error ? 'エラー' : 'なし')); continue; }
+      if (!r) { lines.push(blank('未検索')); continue; }
+      if (!r.threads.length) { lines.push(blank(r.error ? 'エラー' : 'なし')); continue; }
       const ch = r.changes ? changeText(r.changes) : '';
       const rv = revs.cached(c);
       for (const t of rankThreads(r.threads, rv).list) {
-        if (onlyLatest && !t.isLatest) continue;
         lines.push([c, t.kind === 'thread' ? 'スレッド' : '投稿内',
           t.hasCode ? 'コード' : t.byTitle ? '作品名' : 'そのほか', t.isLatest ? '★' : '',
           t.version ? 'v' + t.version : t.dateVer || '', t.isPatch ? '○' : '', t.isLatest ? ch : '', t.url, t.title,
@@ -413,15 +412,8 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
     }
     return lines;
   }
-  async function copyUrls(onlyLatest: boolean) {
-    const lines = exportRows(true, onlyLatest).map(l => `${l[0]}\t${l[7]}\t${l[8]}`);
-    try {
-      await navigator.clipboard.writeText(lines.join('\n'));
-      autoMsg(`${onlyLatest ? '最新の' : ''}URLを${lines.length}件コピーしました（RJ番号・URL・タイトルのタブ区切り）。`);
-    } catch (e) { autoMsg('コピーに失敗しました: ' + (e as Error).message); }
-  }
   function saveTsv() {
-    const rows = [TSV_HEAD, ...exportRows(false)];
+    const rows = [TSV_HEAD, ...exportRows()];
     const tsv = rows.map(r => r.map(x => String(x).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\r\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['﻿' + tsv], { type: 'text/tab-separated-values' }));
@@ -558,8 +550,6 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
           ` RJ番号で見つからないときは作品名でも検索する（作品名 ${titleCount}/${total}件 読み込み済み）`)),
       paste,
       el('div', { class: 'apf-row' },
-        el('button', { type: 'button', onclick: () => copyUrls(true) }, '最新のURLだけコピー'),
-        el('button', { type: 'button', onclick: () => copyUrls(false) }, '見つかったURLをすべてコピー'),
         el('button', { type: 'button', onclick: saveTsv }, 'ファイルに保存（TSV）'),
         el('button', { type: 'button', onclick: () => {
           if (running) { autoMsg('止めてから押してください。'); return; }

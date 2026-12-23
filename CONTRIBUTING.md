@@ -13,7 +13,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `CHANGELOG.md` | 版ごとの変わったこと。Release の説明はここから作る（下の「版を出す」） |
 | `.github/dependabot.yml`・`.github/workflows/dependabot-auto-merge.yml` | GitHub Actions の版を毎月まとめて上げる PR（Dependabot）と、その PR に auto-merge を付ける仕組み。メジャーの更新は付けずに残すので、中身を見てから手でマージする |
 | `tests/` | 手元の片付け（`tools/clean.js`）のテスト（`node --test`。下の「テスト」） |
-| `extension/tests/`・`extension/vitest.config.ts` | 拡張機能のテスト（Vitest。下の「テスト」）。`as-patch-finder.test.js` は AS Patch Finder の「解析」（`lib/apf/parse.ts`）、`apf-store.test.js` は保存の写し・`mutateAuto`（`lib/apf/store.ts`）と通信を頼む所（`lib/apf/fetch.ts`）、`background.test.js` は `background.ts` の通信の受け口、`ext-version.test.js` は版の受け渡し、`bookmark-ops.test.js` はブックマーク係の判定（`bookmark-ops.ts`）。テストは JavaScript のまま（型は確かめない） |
+| `extension/tests/`・`extension/vitest.config.ts` | 拡張機能のテスト（Vitest。下の「テスト」）。`as-patch-finder.test.js` は AS Patch Finder の「解析」（`lib/apf/parse.ts`）、`apf-store.test.js` は保存の写し・`mutateAuto`（`lib/apf/store.ts`）と通信を頼む所（`lib/apf/fetch.ts`）、`background.test.js` は `background.ts` の通信の受け口、`search-page.test.js` は検索結果の整理の設定（`lib/apf/search-page.ts`）、`ext-version.test.js` は版の受け渡し、`bookmark-ops.test.js` はブックマーク係の判定（`bookmark-ops.ts`）。テストは JavaScript のまま（型は確かめない） |
 | `.github/workflows/release.yml` | タグ `vX.Y.Z` の push で、Release を出して ZIP を付ける（下の「版を出す」） |
 | `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`。困ったときに見る所と不具合の知らせ方は `docs/troubleshooting.md`） |
 | `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定（使ってよいライセンス）とひな形。新しい依存のライセンスが `accepted` になければ、CI の `build` が落ちる。足してよいかを確かめてから足す |

@@ -336,7 +336,7 @@ fn usable_entry_path(combined: &str) -> bool {
 /// zip を展開する。先に全部の名前を確かめ、外へ書き出す名前（..\・ドライブ名など）があれば何も書かない
 fn expand_zip(archive: &str, dest: &str, prog: &mut Prog, password: &str) -> Result<(), JobError> {
     let root = format!(
-        "{}\\",
+        "{}{SEP}",
         fsx::full_path(dest)
             .ok_or_else(|| JobError::Bug(format!("展開先が使えません: {dest}")))?
             .trim_end_matches(SEP)

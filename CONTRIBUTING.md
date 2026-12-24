@@ -130,6 +130,8 @@ Rust 版のサーバーは、書き方（rustfmt・clippy）と Rust のテス�
 
 フォルダ・ファイルを選ぶ窓は、テストでは出せないので、`cargo test -- --ignored` で確かめます（画面のある PC で、窓を出して「キャンセル」「フォルダーの選択」を押したことにします）。CI では回しません。
 
+`cargo test` の代わりに `cargo nextest run` でも回せます（CI の `rust` はこちら。テストを全部同時に回すので、手元では約 50 秒が約 22 秒になります）。入れるには `cargo install cargo-nextest --locked` か、https://nexte.st の組み立て済みの exe を使います。テストごとに別のプロセスになるので、port や一時フォルダの名前はテストごとに変えます。doc test は回りません。
+
 ```
 cd server
 cargo fmt --check
@@ -140,7 +142,7 @@ cd ..
 
 組み立ての設定は 2 つあります（`server/Cargo.toml`）。ふだんの `--release`（手元で使う exe と CI の `build`）は LTO をかけず、ソースを変えたあとの組み立てが速い（約 10 秒）。配る exe は `--profile dist`（LTO あり。`server\target\dist\ludifolio-bin.exe`）で、Release のときだけ組み立てます（一から 1〜2 分かかり、exe は 1 割ほど小さい）。Rust のテストと clippy は debug で回します（数秒で終わり、数のあふれも調べる）。debug のデバッグ情報は行番号だけ（依存のクレートは持たない）にして、`server\target` を小さくしています（テストの組み立ては一から約 6.7 GB → 約 3.0 GB）。デバッガで変数を見たいときは、`server/Cargo.toml` の `[profile.dev]` の `debug` を外します。
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の拡張機能のテスト（Vitest）と node のテスト・lint・拡張機能の型と組み立て・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux` です。必須のチェックは `js`・`build`・`rust`・`linux` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。`build` は、Release の ZIP に入れるライセンスの一覧が作れるか（`cargo about`）も確かめます（PR では、依存か一覧の設定が変わったときだけ）。
+GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の拡張機能のテスト（Vitest）と node のテスト・lint・拡張機能の型と組み立て・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます（ソースだけの PR では `build` を飛ばし、同じことを `rust` が debug の exe で確かめます）。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux` です。必須のチェックは `js`・`build`・`rust`・`linux` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。`build` は、Release の ZIP に入れるライセンスの一覧が作れるか（`cargo about`）も確かめます。PR で `build` が回るのは、依存・組み立ての設定（`Cargo.toml`・`build.rs`）・一覧の設定・`ci.yml` が変わったときだけです。
 
 PR で変わったのが文書だけ（`docs/`・`*.md`・`LICENSE`・`.github/SECURITY.md`・`.github/ISSUE_TEMPLATE/`）のときは、ジョブ `changes` がそれを見分け、`build`・`linux` を飛ばし、`rust` は文書を読むテスト（`repo_files.rs`）だけを回します。飛ばしたジョブは「通った」扱いなので、そのままマージできます。main への push では、いつも全部を回します。
 

@@ -71,32 +71,6 @@ pub fn items(v: &Value) -> Vec<&Value> {
     }
 }
 
-/// 整数。JSON の整数か、数字だけの文字。ほかは断る
-pub fn strict_int(v: Option<&Value>, name: &str) -> Result<i32, ApiError> {
-    let bad = || ApiError::User(format!("送られた {name} が整数ではありません。"));
-    match v {
-        Some(Value::Number(n)) => {
-            if let Some(i) = n.as_i64() {
-                return i32::try_from(i).map_err(|_| bad());
-            }
-            match n.as_f64() {
-                Some(f) if f.trunc() == f && f.abs() < 2_147_483_648.0 => Ok(f as i32),
-                _ => Err(bad()),
-            }
-        }
-        Some(Value::String(s)) => {
-            let t = s.trim();
-            let digits = t.strip_prefix('-').unwrap_or(t);
-            if (1..=9).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
-                t.parse().map_err(|_| bad())
-            } else {
-                Err(bad())
-            }
-        }
-        _ => Err(bad()),
-    }
-}
-
 /// 真偽。JSON の true・false だけ。ないとき（null）は default（None なら断る）
 pub fn strict_bool(v: Option<&Value>, name: &str, default: Option<bool>) -> Result<bool, ApiError> {
     match (v, default) {
@@ -260,12 +234,6 @@ mod tests {
 
     #[test]
     fn strict() {
-        assert_eq!(strict_int(Some(&json!(3)), "n").unwrap(), 3);
-        assert_eq!(strict_int(Some(&json!(3.0)), "n").unwrap(), 3);
-        assert_eq!(strict_int(Some(&json!(" -12 ")), "n").unwrap(), -12);
-        assert!(strict_int(Some(&json!(3.5)), "n").is_err());
-        assert!(strict_int(Some(&json!("1234567890")), "n").is_err());
-        assert!(strict_int(None, "n").is_err());
         assert!(strict_bool(Some(&json!("false")), "b", None).is_err());
         assert!(strict_bool(None, "b", Some(true)).unwrap());
         assert!(!strict_bool(Some(&json!(false)), "b", None).unwrap());

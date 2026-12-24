@@ -112,11 +112,6 @@ impl Job {
             error: d.error.clone(),
         }
     }
-
-    /// 画面に渡す形の JSON（id・kind・state・message・done・total・result・error）
-    pub fn dto(&self) -> Value {
-        serde_json::to_value(self.view()).unwrap_or(Value::Null)
-    }
 }
 
 /// 裏の処理の様子（画面に渡す形）
@@ -486,10 +481,10 @@ mod tests {
         tx.send(()).unwrap();
         wait_idle(&h);
         assert!(h.current().is_none());
-        let dto = h.get(&id).unwrap().dto();
-        assert_eq!(dto["state"], "done");
-        assert_eq!(dto["message"], "数えています");
-        assert_eq!(dto["result"]["n"], 2);
+        let view = h.get(&id).unwrap().view();
+        assert_eq!(view.state, JobState::Done);
+        assert_eq!(view.message, "数えています");
+        assert_eq!(view.result["n"], 2);
         assert_eq!(h.unfinished(|k| k == "demo").len(), 1);
         assert!(h.unfinished(|_| false).is_empty());
     }
@@ -510,18 +505,18 @@ mod tests {
             .unwrap();
         assert!(h.request_stop());
         wait_idle(&h);
-        assert_eq!(h.get(&id).unwrap().dto()["state"], "cancelled");
+        assert_eq!(h.get(&id).unwrap().view().state, JobState::Cancelled);
 
         let id = h.start("user", Box::new(|_| Err(JobError::User("見つかりません".into())))).unwrap();
         wait_idle(&h);
         let j = h.get(&id).unwrap();
-        assert_eq!(j.dto()["error"], "見つかりません");
+        assert_eq!(j.view().error, "見つかりません");
         assert!(j.data().error_detail.is_empty());
 
         let id = h.start("bug", Box::new(|_| panic!("こわれた"))).unwrap();
         wait_idle(&h);
         let j = h.get(&id).unwrap();
-        assert_eq!(j.dto()["state"], "failed");
+        assert_eq!(j.view().state, JobState::Failed);
         assert!(j.data().error_detail.contains("こわれた"));
         assert_eq!(h.failed_unlogged().len(), 1);
         assert!(!h.request_stop());

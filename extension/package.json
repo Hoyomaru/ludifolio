@@ -15,5 +15,10 @@
     "typescript": "7.0.2",
     "vitest": "5.1.2",
     "wxt": "0.21.5"
+  },
+  "overrides": {
+    "htmlparser2": {
+      "domutils": "^4.1.2"
+    }
   }
 }

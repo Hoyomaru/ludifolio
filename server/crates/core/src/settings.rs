@@ -171,16 +171,6 @@ pub fn rooted(list: Vec<String>, what: &str) -> Result<Vec<String>, ApiError> {
     Ok(list)
 }
 
-/// [int]::TryParse（前後の空白と + - を許す）
-pub fn parse_dotnet_int(s: &str) -> Option<i32> {
-    let t = s.trim();
-    let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    t.parse().ok()
-}
-
 // ---------- ブラウザのブックマーク ----------
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -281,13 +271,9 @@ mod tests {
     }
 
     #[test]
-    fn clean_and_ints() {
+    fn clean() {
         assert_eq!(clean_list(&json!([" C:\\a ", "", "c:\\A", "C:\\b"])), vec!["C:\\a", "C:\\b"]);
         assert_eq!(clean_list(&json!("C:\\x")), vec!["C:\\x"]);
-        assert_eq!(parse_dotnet_int(" +3 "), Some(3));
-        assert_eq!(parse_dotnet_int("3.5"), None);
-        // 5.1 の ConvertFrom-Json は 3.0 を decimal で読み、[string] は "3.0" になる（TryParse は通らない）
-        assert_eq!(parse_dotnet_int(&ps_string(&json!(3.0))), None);
     }
 
     #[test]

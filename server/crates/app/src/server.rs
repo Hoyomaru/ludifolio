@@ -146,8 +146,6 @@ pub struct App {
     pub dedupe: Mutex<crate::tools::DedupeState>,
     /// ブックマークを書き換える下見（まとめて追加・まとめる）
     pub plans: Mutex<crate::bookmark_tools::Plans>,
-    /// Edge のブックマークを戻すときの待ち方（テストでは待つプロセスの名前・時間・答えを変える）
-    pub edge_wait: Mutex<crate::edge_restore::EdgeWait>,
     finishers: HashMap<&'static str, Finisher>,
 }
 
@@ -157,7 +155,6 @@ fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl App {
     pub fn new(args: Args, paths: Paths, port: u16, token: String, started_at: NaiveDateTime) -> App {
-        let edge_wait = Mutex::new(crate::edge_restore::EdgeWait::for_args(&args));
         let mut app = App {
             args,
             paths,
@@ -182,7 +179,6 @@ impl App {
             rename: Mutex::default(),
             dedupe: Mutex::default(),
             plans: Mutex::default(),
-            edge_wait,
             finishers: HashMap::new(),
         };
         crate::check::register_finishers(&mut app);

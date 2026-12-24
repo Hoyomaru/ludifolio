@@ -42,11 +42,3 @@ pub enum Pick {
         filters: Vec<(String, String)>,
     },
 }
-
-/// 知らせの窓の印
-#[derive(Debug, Clone, Copy)]
-pub enum BoxIcon {
-    Information,
-    Warning,
-    Error,
-}

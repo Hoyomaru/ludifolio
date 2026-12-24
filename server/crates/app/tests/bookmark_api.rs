@@ -1,7 +1,6 @@
 // ブックマークを消す・書き換える・バックアップから戻す振る舞い（前は tests/owned-web-server-bookmarks.Tests.ps1）。
 // 画面と同じ型のある操作（check::…・bookmark_tools::…）で呼ぶ。
 // Pester の Describe（Context）1 つを #[test] 1 つにし、It は順に「// It: …」の区切りで書く（前の It の結果を次が使う）。
-// Edge のブックマークを、Edge が終わるのを待ってから戻すものは edge_restore.rs にある。
 // 作品名・パスはすべて架空のもの
 
 mod common;
@@ -430,4 +429,54 @@ fn delete_keeps_results_when_one_file_fails() {
     assert_eq!(file, &s(&b));
     assert!(reason.starts_with("変えていません。"), "{reason}");
     assert!(!read(&a).contains("RJ01000001") && read(&b).contains("RJ01000001"));
+}
+
+/// Edge のブックマーク（今は RJ01999999 に変わっている）と、戻すバックアップ（RJ01000001 のある元の分）
+fn edge_restore_data(name: &str) -> (Srv, PathBuf, PathBuf) {
+    let t = temp_dir(name);
+    let data = t.join("data");
+    let edge = edge_bookmarks(&t);
+    new_test_bookmarks(&edge, false);
+    new_check_data(&data, &edge, &[&t.join("ゲーム9")], false);
+    let backups = data.join("bookmark-backups");
+    mkdirs(&[&backups]);
+    std::fs::copy(&edge, backups.join(EDGE_BACKUP)).unwrap();
+    write(&edge, &read(&edge).replace("RJ01000001", "RJ01999999"));
+    (Srv::start(&data, |a| a.skip_browser_check = true), edge, backups)
+}
+
+const EDGE_BACKUP: &str = "Bookmarks-Edge-20260101-000000";
+
+#[test]
+fn edge_bookmarks_restored_when_edge_is_closed() {
+    // It: Edge が動いていなければすぐ戻し、戻す前の分も残す
+    let (srv, edge, backups) = edge_restore_data("er-now");
+    let before_text = read(&edge);
+    let r = srv.job(|app| bookmark_tools::restore(app, EDGE_BACKUP, ""));
+    let Restored::Done { file, before } = r else { panic!("{r:?}") };
+    assert_eq!(file, s(&edge));
+    assert!(read(&edge).contains("RJ01000001"));
+    assert_eq!(count_names(&backups, "Bookmarks-", "before-restore-"), 1);
+    assert_eq!(read(&backups.join(before)), before_text);
+}
+
+/// 戻す途中で書けなくても、ブックマークは前のまま残る
+#[cfg(windows)]
+#[test]
+fn keeps_bookmarks_when_restore_fails() {
+    use ludifolio_app::jobs::JobState;
+    use std::os::windows::fs::OpenOptionsExt;
+    let (srv, edge, backups) = edge_restore_data("er-held");
+    let before = read(&edge);
+    // 読むのと書くのは許し、差し替えだけ断る（FILE_SHARE_READ | FILE_SHARE_WRITE）
+    let f = std::fs::OpenOptions::new().read(true).share_mode(3).open(&edge).unwrap();
+    let id = srv.write(|app| bookmark_tools::restore(app, EDGE_BACKUP, ""));
+    let view = || srv.app.jobs.get(&id).unwrap().view();
+    assert!(wait_until(60, || view().state != JobState::Running), "戻す処理が終わりません");
+    drop(f);
+    let j = view();
+    assert_eq!(j.state, JobState::Failed, "{j:?}");
+    assert!(j.error.contains("前のままです"), "{j:?}");
+    assert_eq!(read(&edge), before);
+    assert_eq!(count_names(&backups, "Bookmarks-", "before-restore-"), 1);
 }

@@ -11,7 +11,7 @@ pub use crate::types::{
     HideWindow, Launched, MetadataAttrs, ProcInfo,
 };
 use chrono::{DateTime, Local};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -224,19 +224,6 @@ pub fn allow_foreground(_pid: u32) {}
 
 pub fn process_name(_pid: u32) -> Option<String> {
     None
-}
-
-pub fn processes_in_my_session(_is_name: impl Fn(&str) -> bool) -> Vec<u32> {
-    Vec::new()
-}
-
-pub fn pids_with_main_window() -> HashSet<u32> {
-    HashSet::new()
-}
-
-/// 待てない（プロセスは見えない）ので、終わったとみなす
-pub fn wait_exit_or_kill(_pid: u32, _ms: u32) -> bool {
-    true
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 // COM は、そのたびに作る STA のスレッドで使う（呼んだ側のスレッドの COM の状態に左右されないように）。
 // ほかの OS の代わりは portable/ui.rs（関数の名前と形をそろえる）
 
-pub use crate::types::{BoxIcon, Pick};
+pub use crate::types::Pick;
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
@@ -19,9 +19,9 @@ use windows::Win32::UI::Shell::{
     SIGDN_FILESYSPATH, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetSystemMetrics, IDYES, LWA_ALPHA, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING,
-    MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
-    SetForegroundWindow, SetLayeredWindowAttributes, ShowWindow, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GetSystemMetrics, LWA_ALPHA, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
+    MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SetForegroundWindow, SetLayeredWindowAttributes,
+    ShowWindow, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, PWSTR};
 
@@ -253,19 +253,9 @@ fn message_box(text: &str, caption: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX
     unsafe { MessageBoxW(None, &t, &c, style | MB_TOPMOST | MB_SETFOREGROUND) }
 }
 
-/// 知らせの窓（OK だけ）
-pub fn note_box(text: &str, caption: &str, icon: BoxIcon) {
-    let icon = match icon {
-        BoxIcon::Information => MB_ICONINFORMATION,
-        BoxIcon::Warning => MB_ICONWARNING,
-        BoxIcon::Error => MB_ICONERROR,
-    };
-    message_box(text, caption, MB_OK | icon);
-}
-
-/// 「はい」「いいえ」で聞く窓。「はい」なら真
-pub fn ask_box(text: &str, caption: &str) -> bool {
-    message_box(text, caption, MB_YESNO | MB_ICONQUESTION) == IDYES
+/// 知らせの窓（OK だけ。情報の印）
+pub fn note_box(text: &str, caption: &str) {
+    message_box(text, caption, MB_OK | MB_ICONINFORMATION);
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 // ほかの OS（Linux など）での代わり。windows/ui.rs と関数の名前と形をそろえる。
 // 選ぶ窓・ショートカット・知らせの窓は出せない（失敗にするか、標準エラーに書く）
 
-pub use crate::types::{BoxIcon, Pick};
+pub use crate::types::Pick;
 use std::path::{Path, PathBuf};
 
 /// デスクトップのフォルダ（$HOME/Desktop）
@@ -29,12 +29,6 @@ pub fn shortcut_target(_lnk: &Path) -> Result<String, String> {
 }
 
 /// 知らせの窓の代わり（標準エラーに書く）
-pub fn note_box(text: &str, caption: &str, _icon: BoxIcon) {
+pub fn note_box(text: &str, caption: &str) {
     eprintln!("{caption}: {text}");
-}
-
-/// 聞けないので「いいえ」
-pub fn ask_box(text: &str, caption: &str) -> bool {
-    eprintln!("{caption}: {text}");
-    false
 }

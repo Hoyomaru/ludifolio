@@ -71,21 +71,12 @@ pub fn nothing_text(lines: &[String]) -> String {
     all.join("\n")
 }
 
-/// Edge のブックマークのファイルか
-pub fn is_edge(file: &str) -> bool {
-    file.to_lowercase().contains("\\microsoft\\edge\\")
-}
-
 /// バックアップで戻す前に確かめる行
 pub fn restore_lines(b: &Backup, file: &str, now: NaiveDateTime) -> Vec<String> {
     vec![
         format!("バックアップ：{}（{}）", b.name, when_text(b.at, now)),
         format!("戻し先：{}", file_label(file)),
-        if is_edge(file) {
-            "Edge のブックマークは、Edge を全部閉じたときに戻します。窓を全部閉じても Edge が裏で動き続けるときは、終わらせてよいか聞きます。待っている間はほかの処理を始められず、Ludifolio を閉じると戻しません。今のブックマークも念のためバックアップしてから戻します。".into()
-        } else {
-            "今のブックマークも念のためバックアップしてから戻します。ブラウザは終了しておいてください。".into()
-        },
+        "今のブックマークも念のためバックアップしてから戻します。ブラウザは終了しておいてください（Edge は、窓を全部閉じても裏で動き続けることがあります）。".into(),
     ]
 }
 
@@ -94,14 +85,8 @@ pub fn restore_result(r: &Restored) -> (String, bool) {
     match r {
         Restored::BrowserRunning { browsers, .. } => (
             format!(
-                "ブラウザ（{}）が起動中なので戻していません。終了してから、もう一度押してください。",
+                "ブラウザ（{}）が起動中なので戻していません。裏で動いている分も終了してから、もう一度押してください。",
                 browsers.join(" / ")
-            ),
-            true,
-        ),
-        Restored::TimedOut { minutes, .. } => (
-            format!(
-                "{minutes} 分たっても Edge が終わらなかったので、戻していません。裏で動き続けている Edge（スタートアップ ブーストなど）も終わらせてから、もう一度押してください。"
             ),
             true,
         ),
@@ -121,7 +106,7 @@ pub fn append_text(cur: &str, add: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Backup, Backups, append_text, is_edge, nothing_text, preview_lines, restore_lines, restore_result};
+    use super::{Backup, Backups, append_text, nothing_text, preview_lines, restore_lines, restore_result};
     use chrono::NaiveDateTime;
     use ludifolio_app::bookmark_tools::{BackupView, BackupsView, BulkPreview, Restored};
 
@@ -189,8 +174,6 @@ mod tests {
 
     #[test]
     fn restore_texts() {
-        assert!(is_edge(EDGE));
-        assert!(!is_edge("D:\\b.json"));
         let b = Backup {
             name: "Bookmarks-1.json".into(),
             at: Some(at("2026-11-30T08:00:00")),
@@ -198,18 +181,13 @@ mod tests {
         let lines = restore_lines(&b, EDGE, now());
         assert_eq!(lines[0], "バックアップ：Bookmarks-1.json（昨日 8:00）");
         assert_eq!(lines[1], "戻し先：Edge（Default）");
-        assert!(lines[2].starts_with("Edge のブックマークは"));
+        assert!(lines[2].contains("ブラウザは終了しておいてください"));
         let file = String::from("D:\\b.json");
         let (t, warn) = restore_result(&Restored::BrowserRunning {
             file: file.clone(),
             browsers: vec!["chrome".into()],
         });
         assert!(warn && t.contains("（chrome）"));
-        let (t, warn) = restore_result(&Restored::TimedOut {
-            file: file.clone(),
-            minutes: 30,
-        });
-        assert!(warn && t.starts_with("30 分たっても"));
         let (t, _) = restore_result(&Restored::Done {
             file,
             before: "Bookmarks-2.json".into(),

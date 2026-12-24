@@ -1,5 +1,5 @@
 // ブックマークのバックアップ：一覧（/api/backups）・戻す（裏の処理「restore」）・置き場を開く。
-// Edge のブックマークは、Edge が全部終わるのを待ってから戻す（edge_restore.rs）
+// ブラウザが起動中なら戻さない（Edge も同じ。前は Edge が終わるのを待って戻していた。docs/dev/history.md の 2）
 
 use super::resolve_target;
 use crate::bookmark_file;
@@ -104,24 +104,16 @@ fn backup_fits_target(name: &str, target: &str) -> Option<String> {
 pub enum Restored {
     /// 戻した（before：戻す前の分のバックアップの名前）
     Done { file: String, before: String },
-    /// ブラウザが起動中なので戻さなかった（Edge でないとき）
+    /// ブラウザが起動中なので戻さなかった
     BrowserRunning { file: String, browsers: Vec<String> },
-    /// minutes 分たっても Edge が終わらなかったので戻さなかった
-    TimedOut { file: String, minutes: u64 },
 }
 
 impl JobResult for Restored {}
 
-/// 戻す処理（裏の処理「restore」）が動いているか（Edge が終わるのを待っている間など。窓を閉じる前に確かめる）
-pub fn restore_running(app: &App) -> bool {
-    app.jobs.current().is_some_and(|j| j.kind == RESTORE_KIND)
-}
-
 const RESTORE_KIND: &str = "restore";
 
 /// バックアップ（name）で、ブックマークのファイル（target。1 つなら空でよい）を上書きする裏の処理を始める。答えは処理の id。
-/// Edge のブックマークは、Edge が全部終わるのを待ってから戻す（edge_restore。待つ間はほかの処理を始められない）。
-/// ほかのブラウザは、起動中なら戻さない（BrowserRunning）
+/// ブラウザが起動中なら戻さない（BrowserRunning）
 pub fn restore(app: &App, name: &str, target: &str) -> Result<JobId<Restored>, ApiError> {
     let src = app.paths.backups.join(name);
     let src_s = src.to_string_lossy().into_owned();
@@ -143,14 +135,9 @@ pub fn restore(app: &App, name: &str, target: &str) -> Result<JobId<Restored>, A
     if bookmark_file::is_synced(&tp) {
         return Err(ApiError::User("同期がオンなので戻せません（ファイルを戻しても、同期で今の状態に戻されます）。Edge の「お気に入り」→「削除したお気に入りの復元」を使うか、同期をオフにしてから使ってください。".into()));
     }
-    let edge = !bookmark_file::edge_profile_dir(&target).is_empty();
-    let wait = app.edge_wait.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let skip_check = app.args.skip_browser_check;
     let backup_dir = app.paths.backups.clone();
-    let body = move |ctx: &JobCtx| -> Result<Restored, JobError> {
-        if edge {
-            return crate::edge_restore::wait_and_restore(ctx, &src, &tp, &backup_dir, &wait);
-        }
+    let body = move |_: &JobCtx| -> Result<Restored, JobError> {
         let running = if skip_check {
             Vec::new()
         } else {

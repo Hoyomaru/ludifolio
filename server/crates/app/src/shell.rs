@@ -4,7 +4,7 @@
 // 選ぶ窓はエクスプローラーと同じ形（IFileOpenDialog）。PowerShell 版の FolderBrowserDialog（古い木の形）には合わせない
 
 use crate::server::ApiError;
-pub use platform::ui::{BoxIcon, Pick, desktop_dir};
+pub use platform::ui::{Pick, desktop_dir};
 use std::path::{Path, PathBuf};
 
 /// 起動役の名前（exe・ショートカット・知らせの窓の題）
@@ -93,19 +93,9 @@ pub fn first_run_notice(exe: &Path, data_dir: &Path, desktop: Option<&Path>, log
 
 // ---------- 知らせの窓（題は「Ludifolio」） ----------
 
-/// 知らせの窓（OK だけ）
-pub fn note_box(text: &str, icon: BoxIcon) {
-    platform::ui::note_box(text, LAUNCHER_NAME, icon);
-}
-
-/// 知らせの窓（情報の印）
+/// 知らせの窓（OK だけ。情報の印）
 pub fn notice_box(text: &str) {
-    note_box(text, BoxIcon::Information);
-}
-
-/// 「はい」「いいえ」で聞く窓。「はい」なら真
-pub fn ask_box(text: &str) -> bool {
-    platform::ui::ask_box(text, LAUNCHER_NAME)
+    platform::ui::note_box(text, LAUNCHER_NAME);
 }
 
 #[cfg(test)]

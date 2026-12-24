@@ -3,8 +3,6 @@
 // - 書き込み先・戻し先（ブックマークが複数あるとき）は、選ぶ欄ではなくボタンで選ぶ
 // - 「ファイルから読み込む…」は Windows の選ぶ窓で選ぶ
 // - 確かめる欄と書き換えの途中の欄（拡張機能の入れ方・Edge の手順）は、画面の下に出す
-// - Edge のブックマークを戻すとき、この画面は Edge ではないので閉じなくてよい（web 版は「この画面も閉じてください」）。
-//   戻すのは裏の処理で、Edge が終わるのを待つ様子は進み具合の帯に出し、「やめる」も帯のものを使う
 
 use crate::api::Api;
 use crate::bookmark_ops::{self, Write, WritePage, file_label};
@@ -261,22 +259,15 @@ impl BookmarksPage {
                 Ask::Add(plan_id) => bookmark_ops::start(self, move |api| api.bulk_apply(&plan_id), "追加しました", window, cx),
                 Ask::Restore(name, target) => {
                     self.notice = None;
-                    let title = if m::is_edge(&target) {
-                        "Edge が全部終わるのを待っています…"
-                    } else {
-                        "戻しています…"
-                    };
                     job::start_with(
                         self,
                         move |api: &Api| api.restore(&name, &target),
-                        title,
+                        "戻しています…",
                         window,
                         cx,
                         |this, r, window, cx| {
                             match r {
                                 Ok(r) => this.notice = Some(m::restore_result(&r)),
-                                // やめたとき（帯の「やめる」）は、戻していないことだけを知らせる
-                                Err(e) if e == job::CANCELLED => this.notice = Some(("やめたので、戻していません。".into(), true)),
                                 Err(e) => this.status = Some((e, false)),
                             }
                             this.load(window, cx);
@@ -383,7 +374,7 @@ impl BookmarksPage {
         let busy = self.job.is_some() || self.write.is_some() || self.asking.is_some();
         let mut card = ui::card("バックアップから戻す")
             .child(ui::help(
-                "消す・追加する・まとめる前に取ったバックアップで、ブックマークを元に戻します。Edge のブックマークは、Edge を全部閉じたときに戻します。同期がオンの Edge では戻せません（同期で今の状態に戻されるため。Edge の「お気に入り」→「削除したお気に入りの復元」を使ってください）。",
+                "消す・追加する・まとめる前に取ったバックアップで、ブックマークを元に戻します。先にブラウザを終了してください。同期がオンの Edge では戻せません（同期で今の状態に戻されるため。Edge の「お気に入り」→「削除したお気に入りの復元」を使ってください）。",
             ))
             .children(self.target_buttons("restore-target", "戻し先", true, cx));
         if b.items.is_empty() {

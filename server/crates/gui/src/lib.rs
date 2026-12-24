@@ -108,27 +108,9 @@ impl Shell {
             cx.subscribe_in(&check, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
         ];
         // 窓を閉じたら画面を終える（run から戻り、exe がサーバーに終わる合図を出す）。
-        // Edge のブックマークを戻すのを待っている間は、確かめてから（閉じると、終わり方の「やめる」で戻さずに終わる）
-        let closing = api.clone();
-        window.on_window_should_close(cx, move |window, cx| {
-            if !ludifolio_app::bookmark_tools::restore_running(closing.app()) {
-                cx.quit();
-                return true;
-            }
-            let answer = window.prompt(
-                PromptLevel::Warning,
-                "Edge のブックマークを戻すのを待っています。閉じると戻しません。",
-                None,
-                &["閉じる", "閉じない"],
-                cx,
-            );
-            cx.spawn(async move |cx| {
-                if answer.await == Ok(0) {
-                    cx.update(|cx| cx.quit());
-                }
-            })
-            .detach();
-            false
+        window.on_window_should_close(cx, |_, cx| {
+            cx.quit();
+            true
         });
         // 2 つ目の起動に頼まれたら、窓を前に出す（しまってあれば元に戻す）
         let shown = api.clone();

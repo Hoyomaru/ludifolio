@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.diff.outputs.code }}
-      license: ${{ steps.diff.outputs.license }}
+      release: ${{ steps.diff.outputs.release }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
@@ -40,14 +40,14 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "$EVENT" != pull_request ]; then printf 'code=true\nlicense=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$EVENT" != pull_request ]; then printf 'code=true\nrelease=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(git diff --name-only "$BASE...$HEAD")
           echo "$files"
           others=$(printf '%s\n' "$files" | grep -Ev '^(docs/.*|[^/]*\.md|LICENSE|\.github/SECURITY\.md|\.github/ISSUE_TEMPLATE/.*)$' || true)
           if [ -n "$others" ]; then echo code=true; else echo code=false; fi >> "$GITHUB_OUTPUT"
-          # ライセンスの一覧（build の cargo about）は、依存か一覧の設定が変わった PR だけで確かめる
-          deps=$(printf '%s\n' "$files" | grep -E '^(server/(.*/)?Cargo\.toml|server/Cargo\.lock|server/about\.(toml|hbs)|\.github/workflows/ci\.yml)$' || true)
-          if [ -n "$deps" ]; then echo license=true; else echo license=false; fi >> "$GITHUB_OUTPUT"
+          # release の組み立てとライセンスの一覧（build）は、依存・組み立ての設定・一覧の設定が変わった PR だけで確かめる
+          deps=$(printf '%s\n' "$files" | grep -E '^(server/(.*/)?(Cargo\.toml|build\.rs)|server/Cargo\.lock|server/about\.(toml|hbs)|\.github/workflows/ci\.yml)$' || true)
+          if [ -n "$deps" ]; then echo release=true; else echo release=false; fi >> "$GITHUB_OUTPUT"
 
   js:
     runs-on: ubuntu-latest
@@ -78,10 +78,11 @@ jobs:
       - name: 手元の道具（tools\）の構文
         run: for f in tools/*.js; do node --check "$f"; done
 
-  # サーバーの exe（server\target\release\ludifolio-bin.exe。Ludifolio.exe の名前で置くもの）を、ふだんと同じ release で組み立てる
+  # サーバーの exe（server\target\release\ludifolio-bin.exe。Ludifolio.exe の名前で置くもの）を、ふだんと同じ release で組み立てる。
+  # ソースだけの PR では飛ばす（組み立てられるかと窓を持たない exe かは、rust が debug で確かめる）。main への push ではいつも回す
   build:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.release != 'false' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -104,11 +105,9 @@ jobs:
           if ($sub -ne 2) { Write-Host "::error::ludifolio-bin.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
       # Release の ZIP に入れるライセンスの一覧が作れるか（server/about.toml にないライセンスの依存が入ると、ここで止まる）
       - uses: taiki-e/install-action@v2
-        if: needs.changes.outputs.license != 'false'
         with:
           tool: cargo-about@0.9.3
       - name: ライセンスの一覧が作れるか
-        if: needs.changes.outputs.license != 'false'
         working-directory: server
         run: cargo about generate about.hbs -o target/THIRD-PARTY-LICENSES.html
 
@@ -138,9 +137,24 @@ jobs:
       - name: clippy
         if: env.CODE == 'true'
         run: cargo clippy --all-targets -- -D warnings
+      # cargo test はテストの exe を 1 つずつ順に回す。nextest は全部のテストを同時に回すので速い（doc test は回さない。今はない）
+      - uses: taiki-e/install-action@v2
+        if: env.CODE == 'true'
+        with:
+          tool: cargo-nextest@0.9.154
       - name: Rust のテスト
         if: env.CODE == 'true'
-        run: cargo test
+        run: cargo nextest run
+      # 開くたびにターミナルの窓が出ないよう、窓を持たない exe（PE のサブシステムが Windows GUI = 2）か確かめる。
+      # この段は Windows PowerShell 5.1 で動くので、中身は ASCII だけにする
+      - name: 窓を持たない exe か
+        if: env.CODE == 'true'
+        shell: powershell
+        working-directory: .
+        run: |
+          $b = [IO.File]::ReadAllBytes((Resolve-Path server/target/debug/ludifolio-bin.exe).Path)
+          $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
+          if ($sub -ne 2) { Write-Host "::error::ludifolio-bin.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
       - name: 文書を読むテスト（文書だけの PR）
         if: env.CODE != 'true'
         run: cargo test -p ludifolio-core --test repo_files

@@ -6,6 +6,10 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.2.0] - 2026-12-24
+
+気になる作品の AS の結果が画面に直接届くようにし、退避したセーブを戻す・パスワード付きのアーカイブを取り込む・DLsite 以外のお店の作品の更新を調べることができるようにした版です。
+
 - 拡張機能の版が 4.2.0 になります。更新するときは、`edge://extensions` で「Ludifolio」の「再読み込み」を押します
 
 ### 追加
@@ -171,7 +175,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.1.1...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.1.1...v4.2.0
 [4.1.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.1.0...v4.1.1
 [4.1.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.4.0...v4.0.0

@@ -14,6 +14,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `.github/dependabot.yml`・`.github/workflows/dependabot-auto-merge.yml` | GitHub Actions の版を毎月まとめて上げる PR（Dependabot）と、その PR に auto-merge を付ける仕組み。メジャーの更新は付けずに残すので、中身を見てから手でマージする |
 | `tests/` | 手元の片付け（`tools/clean.js`）のテスト（`node --test`。下の「テスト」） |
 | `extension/tests/`・`extension/vitest.config.ts` | 拡張機能のテスト（Vitest。下の「テスト」）。`as-patch-finder.test.js` は AS Patch Finder の「解析」（`lib/apf/parse.ts`）、`apf-store.test.js` は保存の写し・`mutateAuto`（`lib/apf/store.ts`）と通信を頼む所（`lib/apf/fetch.ts`）、`background.test.js` は `background.ts` の通信の受け口、`search-page.test.js` は検索結果の整理の設定（`lib/apf/search-page.ts`）、`ext-version.test.js` は版の受け渡し、`bookmark-ops.test.js` はブックマーク係の判定（`bookmark-ops.ts`）。テストは JavaScript のまま（型は確かめない） |
+| `.github/workflows/codeql.yml` | コードの安全の点検（CodeQL）。Rust は時間がかかるので週に 1 回だけ、ほかの言語は PR でも回す |
 | `.github/workflows/release.yml` | タグ `vX.Y.Z` の push で、Release を出して ZIP を付ける（下の「版を出す」） |
 | `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`。困ったときに見る所と不具合の知らせ方は `docs/troubleshooting.md`） |
 | `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定（使ってよいライセンス）とひな形。新しい依存のライセンスが `accepted` になければ、CI の `build` が落ちる。足してよいかを確かめてから足す |
@@ -139,7 +140,7 @@ cd ..
 
 組み立ての設定は 2 つあります（`server/Cargo.toml`）。ふだんの `--release`（手元で使う exe と CI の `build`）は LTO をかけず、ソースを変えたあとの組み立てが速い（約 10 秒）。配る exe は `--profile dist`（LTO あり。`server\target\dist\ludifolio-bin.exe`）で、Release のときだけ組み立てます（一から 1〜2 分かかり、exe は 1 割ほど小さい）。Rust のテストと clippy は debug で回します（数秒で終わり、数のあふれも調べる）。debug のデバッグ情報は行番号だけ（依存のクレートは持たない）にして、`server\target` を小さくしています（テストの組み立ては一から約 6.7 GB → 約 3.0 GB）。デバッガで変数を見たいときは、`server/Cargo.toml` の `[profile.dev]` の `debug` を外します。
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の拡張機能のテスト（Vitest）と node のテスト・lint・拡張機能の型と組み立て・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux` です。必須のチェックは `js`・`build`・`rust`・`linux` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。`build` は、Release の ZIP に入れるライセンスの一覧が作れるか（`cargo about`）も確かめます。
+GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の拡張機能のテスト（Vitest）と node のテスト・lint・拡張機能の型と組み立て・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux` です。必須のチェックは `js`・`build`・`rust`・`linux` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。`build` は、Release の ZIP に入れるライセンスの一覧が作れるか（`cargo about`）も確かめます（PR では、依存か一覧の設定が変わったときだけ）。
 
 PR で変わったのが文書だけ（`docs/`・`*.md`・`LICENSE`・`.github/SECURITY.md`・`.github/ISSUE_TEMPLATE/`）のときは、ジョブ `changes` がそれを見分け、`build`・`linux` を飛ばし、`rust` は文書を読むテスト（`repo_files.rs`）だけを回します。飛ばしたジョブは「通った」扱いなので、そのままマージできます。main への push では、いつも全部を回します。
 

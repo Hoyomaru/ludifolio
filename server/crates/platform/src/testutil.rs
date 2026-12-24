@@ -1,11 +1,15 @@
 // テストで使う部品：テストごとの一時フォルダ
 
 use std::path::PathBuf;
+use std::sync::Once;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 /// テストごとの一時フォルダ（呼ぶたびに別の名前。テストは同じプロセスの中で同時に動く）
 pub fn temp_dir(name: &str) -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
+    static SWEEP: Once = Once::new();
+    SWEEP.call_once(remove_old);
     let d = std::env::temp_dir().join(format!(
         "owned-platform-test-{}-{}-{name}",
         std::process::id(),
@@ -14,6 +18,22 @@ pub fn temp_dir(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
+}
+
+/// 前に回したテストが残した一時フォルダを消す（1 日より古い物だけ。同時に動いているほかのテストの物には触らない）
+fn remove_old() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|d| d > Duration::from_secs(24 * 60 * 60)));
+        if old && e.file_name().to_string_lossy().starts_with("owned-platform-test-") {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 /// temp_dir と同じだが、短い名前（CI の一時フォルダは RUNNER~1 のようになっている）を長い名前に直したもの

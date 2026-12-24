@@ -28,6 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      license: ${{ steps.diff.outputs.license }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
@@ -39,11 +40,14 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "$EVENT" != pull_request ]; then echo code=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$EVENT" != pull_request ]; then printf 'code=true\nlicense=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(git diff --name-only "$BASE...$HEAD")
           echo "$files"
           others=$(printf '%s\n' "$files" | grep -Ev '^(docs/.*|[^/]*\.md|LICENSE|\.github/SECURITY\.md|\.github/ISSUE_TEMPLATE/.*)$' || true)
           if [ -n "$others" ]; then echo code=true; else echo code=false; fi >> "$GITHUB_OUTPUT"
+          # ライセンスの一覧（build の cargo about）は、依存か一覧の設定が変わった PR だけで確かめる
+          deps=$(printf '%s\n' "$files" | grep -E '^(server/(.*/)?Cargo\.toml|server/Cargo\.lock|server/about\.(toml|hbs)|\.github/workflows/ci\.yml)$' || true)
+          if [ -n "$deps" ]; then echo license=true; else echo license=false; fi >> "$GITHUB_OUTPUT"
 
   js:
     runs-on: ubuntu-latest
@@ -100,9 +104,11 @@ jobs:
           if ($sub -ne 2) { Write-Host "::error::ludifolio-bin.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
       # Release の ZIP に入れるライセンスの一覧が作れるか（server/about.toml にないライセンスの依存が入ると、ここで止まる）
       - uses: taiki-e/install-action@v2
+        if: needs.changes.outputs.license != 'false'
         with:
           tool: cargo-about@0.9.3
       - name: ライセンスの一覧が作れるか
+        if: needs.changes.outputs.license != 'false'
         working-directory: server
         run: cargo about generate about.hbs -o target/THIRD-PARTY-LICENSES.html
 

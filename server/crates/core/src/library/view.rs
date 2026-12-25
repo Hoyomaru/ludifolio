@@ -2,7 +2,7 @@
 
 use super::{Item, MARKS, Note, Notes, date_str, exists, library_key};
 use crate::covers::{self, CoverIndex};
-use crate::playtime::Sessions;
+use crate::playtime::{Sessions, folder_key};
 use crate::updates::AsInfo;
 use serde::Serialize;
 
@@ -109,7 +109,7 @@ pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers
             });
             let note = |f: fn(&Note) -> &String| n.map(f).cloned().unwrap_or_default();
             ItemView {
-                playing: sessions.contains_key(&key),
+                playing: sessions.contains_key(&folder_key(&it.path)),
                 key,
                 path: it.path.clone(),
                 name: it.name.clone(),

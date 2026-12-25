@@ -729,8 +729,12 @@ mod tests {
             },
         );
         let mut s = Sessions::new();
-        playtime::add_session(&mut s, "RJ01000060", r"C:\g\[RJ01000060] 館", 0, None, Local::now());
-        let v = &library_dtos(&[it], None, &n, &covers, &s)[0];
+        playtime::add_session(&mut s, r"C:\g\[RJ01000060] 館", 0, None, Local::now());
+        // 同じ番号の別のフォルダは、遊んでいることにしない
+        let other = item(r"C:\g\[RJ01000060] 館 v2", "[RJ01000060] 館 v2", "RJ01000060");
+        let list = library_dtos(&[it, other], None, &n, &covers, &s);
+        assert!(!list[1].playing);
+        let v = &list[0];
         assert_eq!(v.title, "館（DLsite）");
         assert_eq!(v.cover.as_deref(), Some("/covers/RJ01000060.jpg?v=2026-12-01T10%3A00%3A00"));
         assert!(v.playing);

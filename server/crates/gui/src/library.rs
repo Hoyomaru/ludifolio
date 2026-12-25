@@ -59,7 +59,7 @@ pub struct LibraryPage {
     cols: usize,
     /// 印・メモを直している作品の key
     edit: Option<String>,
-    /// 起動する exe を選んでいる作品（key, exe の一覧）
+    /// 起動する exe を選んでいる作品（フォルダ, exe の一覧）
     choose: Option<(String, Vec<String>)>,
     search: Entity<InputState>,
     memo: Entity<InputState>,
@@ -227,13 +227,19 @@ impl LibraryPage {
         });
     }
 
+    /// 絞り込みや並べ方を変えたとき：並べ直して、先頭から見せる
     fn refresh_rows(&mut self, cx: &mut Context<Self>) {
+        self.update_rows(cx);
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+    }
+
+    /// 中身（印・メモ）が変わったとき：並べ直すが、見ている場所は動かさない
+    fn update_rows(&mut self, cx: &mut Context<Self>) {
         let Some(d) = &self.data else { return };
         let text = self.search.read(cx).value().to_string();
         let mut rows = m::filter(&d.items, &text, m::SHOWS[self.show].0, &self.mark);
         m::sort(&d.items, &mut rows, m::SORTS[self.sort].0);
         self.rows = Rc::new(rows);
-        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         cx.notify();
     }
 
@@ -241,11 +247,12 @@ impl LibraryPage {
         self.data.as_ref()?.items.iter().find(|it| it.key == key)
     }
 
-    fn item_mut(&mut self, key: &str) -> Option<&mut Item> {
-        self.data.as_mut()?.items.iter_mut().find(|it| it.key == key)
+    /// フォルダで探す（番号の鍵は、同じ作品のフォルダが 2 つあると重なるので、起動には使わない）
+    fn item_at(&self, path: &str) -> Option<&Item> {
+        self.data.as_ref()?.items.iter().find(|it| it.path == path)
     }
 
-    /// 遊んでいる作品がある間、「遊んでいる」だけを読み直す（印・メモの欄や exe の選択を開いているときは次に回す）
+    /// 遊んでいる作品がある間、「遊んでいる」の印だけを合わせる（並びと見ている場所は動かさない）
     fn watch_play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.watching || !self.data.as_ref().is_some_and(|d| m::any_playing(&d.items)) {
             return;
@@ -255,24 +262,14 @@ impl LibraryPage {
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(PLAY_REFRESH).await;
-                let Ok(busy) = this.update(cx, |this, _| this.edit.is_some() || this.choose.is_some()) else {
-                    break;
-                };
-                if busy {
-                    continue;
-                }
                 let a = api.clone();
-                let Ok(fresh) = cx.background_executor().spawn(async move { Self::read_library(&a) }).await else {
+                let Ok(playing) = cx.background_executor().spawn(async move { a.playing() }).await else {
                     continue;
                 };
-                let still = this.update_in(cx, |this, window, cx| {
-                    let still = this.data.as_mut().is_some_and(|d| m::merge_play(&mut d.items, &fresh.items));
-                    this.refresh_counts(window, cx);
-                    this.refresh_rows(cx);
-                    if !still {
-                        this.watching = false;
-                    }
-                    still
+                let still = this.update(cx, |this, cx| {
+                    this.set_playing(&playing, cx);
+                    this.watching = this.data.as_ref().is_some_and(|d| m::any_playing(&d.items));
+                    this.watching
                 });
                 if !matches!(still, Ok(true)) {
                     break;
@@ -280,6 +277,13 @@ impl LibraryPage {
             }
         })
         .detach();
+    }
+
+    fn set_playing(&mut self, playing: &[String], cx: &mut Context<Self>) {
+        if let Some(d) = self.data.as_mut() {
+            m::set_playing(&mut d.items, playing);
+        }
+        cx.notify();
     }
 
     // ---------- 裏の処理 ----------
@@ -332,28 +336,26 @@ impl LibraryPage {
 
     // ---------- 起動・フォルダ ----------
 
-    fn launch(&mut self, key: String, exe: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(it) = self.item(&key) else { return };
-        let path = it.path.clone();
+    /// path のフォルダの作品を起動する
+    fn launch(&mut self, path: String, exe: String, window: &mut Window, cx: &mut Context<Self>) {
         let api = self.api.clone();
+        let folder = path.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx.background_executor().spawn(async move { api.launch(&path, &exe) }).await;
+            let r = cx.background_executor().spawn(async move { api.launch(&folder, &exe) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok(Launch::Started { exe }) => {
                         let mut title = String::new();
-                        if let Some(it) = this.item_mut(&key) {
+                        if let Some(it) = this.data.as_mut().and_then(|d| d.items.iter_mut().find(|it| it.path == path)) {
                             it.playing = true;
                             title = it.title.clone();
                         }
                         this.choose = None;
-                        this.status = Some((format!("「{title}」を起動しました（{exe}）。終わるまでの時間を数えます。"), true));
-                        this.refresh_counts(window, cx);
-                        this.refresh_rows(cx);
+                        this.status = Some((format!("「{title}」を起動しました（{exe}）。"), true));
                         this.watch_play(window, cx);
                     }
                     Ok(Launch::Choose(list)) => {
-                        this.choose = Some((key, list));
+                        this.choose = Some((path, list));
                         this.edit = None;
                     }
                     Err(e) => this.status = Some((e, false)),
@@ -419,13 +421,14 @@ impl LibraryPage {
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok(_) => {
-                        if let Some(it) = this.item_mut(&key) {
-                            it.mark = mark;
+                        // 印とメモは番号で覚えるので、同じ番号のフォルダには全部に付く
+                        for it in this.data.iter_mut().flat_map(|d| d.items.iter_mut()).filter(|it| it.key == key) {
+                            it.mark = mark.clone();
                             it.memo = m::memo_text(&memo);
                         }
                         this.edit = None;
                         this.refresh_counts(window, cx);
-                        this.refresh_rows(cx);
+                        this.update_rows(cx);
                     }
                     Err(e) => this.status = Some((e, false)),
                 }
@@ -556,12 +559,12 @@ impl LibraryPage {
     fn actions(&self, i: usize, it: &Item, cx: &mut Context<Self>) -> Div {
         let mut row = div().flex().flex_wrap().gap_1();
         if !it.is_archive && it.exists {
-            let key = it.key.clone();
+            let path = it.path.clone();
             row = row.child(
                 Button::new(("launch", i))
                     .label("起動")
                     .small()
-                    .on_click(cx.listener(move |this, _, window, cx| this.launch(key.clone(), String::new(), window, cx))),
+                    .on_click(cx.listener(move |this, _, window, cx| this.launch(path.clone(), String::new(), window, cx))),
             );
         }
         if it.exists {
@@ -760,8 +763,8 @@ impl LibraryPage {
     }
 
     fn chooser(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let (key, list) = self.choose.as_ref()?;
-        let it = self.item(key)?;
+        let (path, list) = self.choose.as_ref()?;
+        let it = self.item_at(path)?;
         Some(
             div()
                 .flex()
@@ -778,11 +781,11 @@ impl LibraryPage {
                     it.title
                 ))
                 .children(list.iter().enumerate().map(|(i, exe)| {
-                    let (key, exe2) = (key.clone(), exe.clone());
+                    let (path, exe2) = (path.clone(), exe.clone());
                     Button::new(("choose", i))
                         .label(exe.clone())
                         .small()
-                        .on_click(cx.listener(move |this, _, window, cx| this.launch(key.clone(), exe2.clone(), window, cx)))
+                        .on_click(cx.listener(move |this, _, window, cx| this.launch(path.clone(), exe2.clone(), window, cx)))
                 }))
                 .child(
                     Button::new("choose-close")
@@ -1036,6 +1039,13 @@ mod tests {
         wait_until(cx, page, |p| p.job.is_none());
     }
 
+    fn path_of(cx: &mut TestAppContext, page: &Entity<LibraryPage>, name: &str) -> String {
+        read(cx, page, |p| {
+            let items = &p.data.as_ref().unwrap().items;
+            items.iter().find(|it| it.name == name).expect("作品がある").path.clone()
+        })
+    }
+
     fn key_of(cx: &mut TestAppContext, page: &Entity<LibraryPage>, name: &str) -> String {
         read(cx, page, |p| {
             p.data
@@ -1161,14 +1171,14 @@ mod tests {
         collect(cx, w, &page);
 
         // exe が 1 つなら起動し、遊んでいる印になる
-        let house = key_of(cx, &page, HOUSE);
+        let house = path_of(cx, &page, HOUSE);
         act(cx, w, &page, |p, window, cx| p.launch(house.clone(), String::new(), window, cx));
         let (text, ok) = read(cx, &page, |p| p.status.clone()).expect("知らせがある");
         assert!(ok && text.contains("起動しました"), "{text}");
-        assert!(read(cx, &page, |p| p.item(&house).unwrap().playing));
+        assert!(read(cx, &page, |p| p.item_at(&house).unwrap().playing));
 
         // 2 つあれば選ばせ、選んだら起動する
-        let garden = key_of(cx, &page, GARDEN);
+        let garden = path_of(cx, &page, GARDEN);
         act(cx, w, &page, |p, window, cx| p.launch(garden.clone(), String::new(), window, cx));
         let choose = read(cx, &page, |p| p.choose.clone());
         assert_eq!(
@@ -1179,6 +1189,26 @@ mod tests {
             p.launch(garden.clone(), "Game.exe".into(), window, cx)
         });
         assert!(read(cx, &page, |p| p.choose.is_none()));
-        assert!(read(cx, &page, |p| p.item(&garden).unwrap().playing));
+        assert!(read(cx, &page, |p| p.item_at(&garden).unwrap().playing));
+    }
+
+    #[gpui_kit::test]
+    fn launch_starts_the_pressed_folder_when_the_number_is_the_same(cx: &mut TestAppContext) {
+        const HOUSE2: &str = "[RJ01000060] 架空の館 v1.1";
+        let (api, w, page) = page_with_games(cx, "gui-library-same-number");
+        let games = std::path::PathBuf::from(&api.settings().unwrap().game_dirs[0]);
+        write(&games.join(HOUSE2).join("Game2.exe"), "x");
+        collect(cx, w, &page);
+        for (name, exe) in [(HOUSE, "Game.exe"), (HOUSE2, "Game2.exe")] {
+            let path = path_of(cx, &page, name);
+            act(cx, w, &page, |p, window, cx| p.launch(path.clone(), String::new(), window, cx));
+            let (text, ok) = read(cx, &page, |p| p.status.clone()).expect("知らせがある");
+            assert!(ok && text.contains(&format!("（{exe}）")), "{text}");
+        }
+        // 遊び終わったら、読み直さずに印だけが外れる
+        let rows = shown(cx, &page);
+        act(cx, w, &page, |p, _, cx| p.set_playing(&[], cx));
+        assert!(!read(cx, &page, |p| m::any_playing(&p.data.as_ref().unwrap().items)));
+        assert_eq!(shown(cx, &page), rows);
     }
 }

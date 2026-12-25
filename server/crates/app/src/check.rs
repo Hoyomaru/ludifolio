@@ -53,7 +53,8 @@ pub(crate) fn cand_key(s: &Settings) -> String {
     format!("{}|{}", s.game_dirs.join("|"), s.depth)
 }
 
-/// 照らし合わせで集めた候補（今の設定のゲームフォルダ・深さで集めたものだけ）。ライブラリを集めるときに使い回す
+/// 照らし合わせで集めた候補（今の設定のゲームフォルダ・深さで集めたものだけ）。
+/// 使い回すのは「まとめて追加」の下見だけ（利用者が押した「集め直す」「探す」では、新しいフォルダが出ないので使わない）
 pub fn cached_candidates(app: &App, s: &Settings) -> Option<Arc<Candidates>> {
     let st = app.check();
     st.cands.clone().filter(|_| st.cand_key == cand_key(s))
@@ -91,6 +92,8 @@ fn no_wish_message(folder: &str) -> String {
 struct CheckOutput {
     results: Vec<CheckRow>,
     cands: Arc<Candidates>,
+    /// 候補を集めたときの設定の鍵（動いている間に設定を変えても、集めたときのもので覚える）
+    cand_key: String,
     missing: Vec<String>,
     unreadable: Vec<String>,
     wish_count: usize,
@@ -125,6 +128,7 @@ fn run_check(
     Ok(CheckOutput {
         results,
         cands,
+        cand_key: cand_key(s),
         missing,
         unreadable,
         wish_count: wish.len(),
@@ -145,10 +149,6 @@ impl JobResult for Checked {}
 
 /// 照らし合わせる裏の処理を始める（reuse：前回の手元の候補を使う）。答えは処理の id（結果は Checked）
 pub fn start_run(app: &App, reuse: bool) -> Result<JobId<Checked>, ApiError> {
-    start_run_keyed(app, reuse).map(|(id, _)| id)
-}
-
-fn start_run_keyed(app: &App, want_reuse: bool) -> Result<(JobId<Checked>, String), ApiError> {
     let s = settings::current(app)?;
     if s.sources.is_empty() {
         return Err(ApiError::User("設定で「気になるリスト」を足してください。".into()));
@@ -160,13 +160,12 @@ fn start_run_keyed(app: &App, want_reuse: bool) -> Result<(JobId<Checked>, Strin
     let reuse = {
         let st = app.check();
         match &st.cands {
-            Some(c) if want_reuse && !c.is_empty() && st.cand_key == key => Some((c.clone(), st.missing.clone(), st.unreadable.clone())),
+            Some(c) if reuse && !c.is_empty() && st.cand_key == key => Some((c.clone(), st.missing.clone(), st.unreadable.clone())),
             _ => None,
         }
     };
     let links_path = app.paths.links.clone();
-    let id = app
-        .jobs
+    app.jobs
         .start_for(
             "check",
             Box::new(move |ctx| {
@@ -175,19 +174,17 @@ fn start_run_keyed(app: &App, want_reuse: bool) -> Result<(JobId<Checked>, Strin
                 Ok(Value::Null)
             }),
         )
-        .map_err(ApiError::User)?;
-    Ok((id, key))
+        .map_err(ApiError::User)
 }
 
-/// 照らし合わせの後始末：結果と候補を覚える（候補の鍵は、終わったときの設定で作る）
+/// 照らし合わせの後始末：結果と候補を覚える
 fn finish_check(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, ApiError> {
     let out = payload
         .and_then(|p| p.0.downcast::<CheckOutput>().ok())
         .ok_or_else(|| ApiError::Bug("照らし合わせの結果がありません".into()))?;
-    let s = settings::current(app)?;
     let mut st = app.check();
     st.results = Some(out.results);
-    st.cand_key = cand_key(&s);
+    st.cand_key = out.cand_key;
     st.missing = out.missing;
     st.unreadable = out.unreadable;
     st.wish_count = out.wish_count;

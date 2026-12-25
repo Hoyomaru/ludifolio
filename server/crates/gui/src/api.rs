@@ -103,6 +103,13 @@ impl Api {
         self.run("作品を集める", true, ludifolio_app::library::start_collect)
     }
 
+    /// いま遊んでいる作品のフォルダ
+    pub fn playing(&self) -> Result<Vec<String>, String> {
+        self.run("遊んでいる作品を読む", false, |app| {
+            Ok(ludifolio_app::library::playing(app))
+        })
+    }
+
     /// 表紙を取る裏の処理を始める。答えは処理の id
     pub fn start_covers(&self) -> Result<JobId<CoverResult>, String> {
         self.run("表紙を取る", true, ludifolio_app::library::start_covers)

@@ -416,6 +416,11 @@ pub fn dice(a: &Bigrams, b: &Bigrams) -> f64 {
     if a.is_empty() || b.is_empty() {
         return 0.0;
     }
+    dice_of(common(a, b), a, b)
+}
+
+/// 両方にある組の数
+fn common(a: &Bigrams, b: &Bigrams) -> usize {
     let (mut i, mut j, mut n) = (0, 0, 0usize);
     while i < a.0.len() && j < b.0.len() {
         match a.0[i].cmp(&b.0[j]) {
@@ -428,6 +433,10 @@ pub fn dice(a: &Bigrams, b: &Bigrams) -> f64 {
             }
         }
     }
+    n
+}
+
+fn dice_of(n: usize, a: &Bigrams, b: &Bigrams) -> f64 {
     2.0 * n as f64 / (a.len() + b.len()) as f64
 }
 
@@ -482,8 +491,17 @@ pub fn best(w: &Cand, cands: &[Cand], contain_min: usize, contain_score: f64, sk
                 exact: true,
             };
         }
-        let mut s = dice(&w.bigrams, &c.bigrams);
-        if w.len16.min(c.len16) >= contain_min && (w.norm.contains(&c.norm) || c.norm.contains(&w.norm)) {
+        let (a, b) = (&w.bigrams, &c.bigrams);
+        let short = w.len16.min(c.len16);
+        // 全部の組が重なったとしても、今のいちばんに届かないなら、細かく比べない（作品が多いとき、ほとんどはここで済む）
+        let all = a.len().min(b.len());
+        if dice_of(all, a, b) <= out.score && (short < contain_min || contain_score <= out.score) {
+            continue;
+        }
+        let n = common(a, b);
+        let mut s = dice_of(n, a, b);
+        // 片方がもう片方を含むなら、短いほうの組は全部重なる（1 文字だけのときは、組が 2 文字の組と合わないので見分けられない）
+        if short >= contain_min && (n == all || short < 2) && (w.norm.contains(&c.norm) || c.norm.contains(&w.norm)) {
             s = s.max(contain_score);
         }
         if s > out.score {
@@ -545,6 +563,47 @@ mod tests {
         assert_eq!(find_code("xRJ123456"), None);
         assert_eq!(find_code("RJ123456789"), None);
         assert_eq!(find_code("VJ0123456").as_deref(), Some("VJ0123456"));
+    }
+
+    /// 途中で飛ばしても、全部をそのまま比べたときと同じ答えになる
+    #[test]
+    fn best_is_the_same_as_comparing_everything() {
+        // 短い字の並びを、決まった順でばらばらに作る（含む・同じ・少しだけ似ている、が全部出る）
+        let mut x = 12345u32;
+        let mut next = |n: u32| {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (x >> 16) % n
+        };
+        let mut word = |max: u32| -> String { (0..next(max)).map(|_| ['あ', 'い', 'う', 'a', '𠮷'][next(5) as usize]).collect() };
+        let cands: Vec<Cand> = (0..400).map(|_| Cand::new(word(9))).collect();
+        for _ in 0..400 {
+            let w = Cand::new(word(9));
+            for (min, score) in [(4, 0.85), (1, 0.5), (2, 0.999)] {
+                let mut want = BestMatch {
+                    index: None,
+                    score: 0.0,
+                    exact: false,
+                };
+                for (i, c) in cands.iter().enumerate().filter(|(_, c)| !w.norm.is_empty() && !c.norm.is_empty()) {
+                    if c.norm == w.norm {
+                        want = BestMatch {
+                            index: Some(i),
+                            score: 1.0,
+                            exact: true,
+                        };
+                        break;
+                    }
+                    let mut s = dice(&w.bigrams, &c.bigrams);
+                    if w.len16.min(c.len16) >= min && (w.norm.contains(&c.norm) || c.norm.contains(&w.norm)) {
+                        s = s.max(score);
+                    }
+                    if s > want.score {
+                        (want.index, want.score) = (Some(i), s);
+                    }
+                }
+                assert_eq!(best(&w, &cands, min, score, None), want, "{}", w.norm);
+            }
+        }
     }
 
     #[test]

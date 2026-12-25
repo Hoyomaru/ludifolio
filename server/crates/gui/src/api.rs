@@ -8,7 +8,7 @@ use ludifolio_app::check::{CheckView, Checked, WriteResult};
 use ludifolio_app::import::{ImportChoice, Imported, NewVersion, NewVersionPreview};
 use ludifolio_app::jobs::{JobId, JobView};
 use ludifolio_app::library::{Collected, CoverResult, Launch, LibraryView};
-use ludifolio_app::server::{self, ApiError, App};
+use ludifolio_app::server::{self, ApiError, App, BrokenCopy};
 use ludifolio_app::settings::{BrowserBookmarks, Settings, SettingsPatch};
 use ludifolio_app::shell::FileKind;
 use ludifolio_app::tools::{
@@ -377,6 +377,18 @@ impl Api {
     /// 裏の処理に「やめる」を頼む（終わっていれば何もしない）
     pub fn job_cancel(&self, id: &str) -> Result<bool, String> {
         self.run("裏の処理をやめる", false, |app| ludifolio_app::server::job_cancel(app, id))
+    }
+
+    // ---------- 保存の置き場 ----------
+
+    /// 起動してから、中身が壊れていて読めなかった保存ファイル
+    pub fn broken_files(&self) -> Result<Vec<BrokenCopy>, String> {
+        self.run("壊れた保存を探す", false, |app| Ok(server::broken_files(app)))
+    }
+
+    /// 保存の置き場（data）をエクスプローラーで開く
+    pub fn open_data_dir(&self) -> Result<(), String> {
+        self.run("保存の置き場を開く", true, server::open_data_dir)
     }
 
     // ---------- 選ぶ窓 ----------

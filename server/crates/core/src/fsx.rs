@@ -7,7 +7,7 @@ use regex::Regex;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -98,7 +98,11 @@ pub fn path_under_dirs(path: &str, dirs: &[String]) -> bool {
 /// 日時の印（Save-BrokenCopy と同じ形 yyyyMMdd-HHmmss-fff）
 const STAMP: &str = "%Y%m%d-%H%M%S-%3f";
 
+/// 起動してから写したファイル（同じ中身を、読むたびに何度も写さないように覚える）
+static COPIED: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+
 /// 読めなかったファイルを、次の保存で上書きされる前に「<名前>.broken-<日時>.<拡張子>」として横に写す。
+/// 同じ中身の写しがもうあれば増やさない（前に動かしたときの写しなら、日時だけを今にして、画面に知らせられるようにする）。
 /// 戻り値: 写した先。元のファイルが無ければ None
 pub fn save_broken_copy(path: &Path) -> io::Result<Option<PathBuf>> {
     if !path.exists() {
@@ -108,8 +112,37 @@ pub fn save_broken_copy(path: &Path) -> io::Result<Option<PathBuf>> {
     let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
     let name = format!("{stem}.broken-{}{ext}", Local::now().format(STAMP));
     let dest = path.with_file_name(name);
-    fs::copy(path, &dest)?;
+    let mut copied = COPIED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(same) = same_broken_copy(path)? {
+        if copied.iter().any(|(p, c)| p == path && *c == same) || fs::rename(&same, &dest).is_err() {
+            return Ok(Some(same));
+        }
+    } else {
+        fs::copy(path, &dest)?;
+    }
+    copied.retain(|(p, _)| p != path);
+    copied.push((path.to_path_buf(), dest.clone()));
     Ok(Some(dest))
+}
+
+/// 中身の同じ写し
+fn same_broken_copy(path: &Path) -> io::Result<Option<PathBuf>> {
+    let (Some(dir), Some(file)) = (path.parent(), path.file_name()) else {
+        return Ok(None);
+    };
+    let file = file.to_string_lossy();
+    let mut text: Option<Vec<u8>> = None;
+    for b in broken_copies(dir, NaiveDateTime::MIN).into_iter().rev().filter(|b| b.file == file) {
+        let copy = dir.join(&b.copy);
+        let now = match &text {
+            Some(t) => t,
+            None => text.insert(fs::read(path)?),
+        };
+        if fs::read(&copy).is_ok_and(|c| c == *now) {
+            return Ok(Some(copy));
+        }
+    }
+    Ok(None)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -233,6 +266,18 @@ mod tests {
         assert_eq!(list[0].file, "settings.json");
         assert_eq!(list[0].copy, copy.file_name().unwrap().to_string_lossy());
         assert!(broken_copies(&d, Local::now().naive_local() + chrono::Duration::seconds(1)).is_empty());
+        // 同じ中身なら、何度読んでも写しは 1 つ。前に動かしたときの写しなら、日時を今にする
+        assert_eq!(save_broken_copy(&p).unwrap().unwrap(), copy);
+        COPIED.lock().unwrap().retain(|(x, _)| *x != p);
+        std::thread::sleep(Duration::from_millis(5));
+        let again = save_broken_copy(&p).unwrap().unwrap();
+        assert_ne!(again, copy);
+        assert_eq!(broken_copies(&d, before).len(), 1);
+        // 中身が変われば、別に写す
+        fs::write(&p, "{ また壊れた").unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+        save_broken_copy(&p).unwrap().unwrap();
+        assert_eq!(broken_copies(&d, before).len(), 2);
         assert!(save_broken_copy(&d.join("ない.json")).unwrap().is_none());
         let _ = fs::remove_dir_all(&d);
     }

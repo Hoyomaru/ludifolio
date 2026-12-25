@@ -13,6 +13,7 @@ use chrono::Local;
 use platform::sys;
 use regex::Regex;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -720,6 +721,29 @@ pub fn set_rename_names(rows: &mut [RenameRow], titles: &TitleMap) {
             "ok"
         }
         .into();
+    }
+}
+
+/// 中のパスの長さをまだ数えていないフォルダのうち、番号が codes にあるもの（名前を作るときに要る）
+pub fn unmeasured_paths(rows: &[RenameRow], has: impl Fn(&str) -> bool) -> Vec<String> {
+    rows.iter()
+        .filter(|t| t.inner_len.is_none() && !t.is_archive && !t.code.is_empty() && has(&t.code))
+        .map(|t| t.path.clone())
+        .collect()
+}
+
+/// 中のパスの長さを 4 つ同時に数える（フォルダの中を全部たどるので、裏の処理の中で呼ぶ）
+pub fn measure_paths(paths: &[String]) -> HashMap<String, usize> {
+    let lens = crate::identify::parallel_map(paths, 4, |p| inner_path_length(p));
+    paths.iter().cloned().zip(lens).collect()
+}
+
+/// 数えた長さを行に入れる（入れておくと、名前を作るときに数え直さない）
+pub fn set_inner_lengths(rows: &mut [RenameRow], lens: &HashMap<String, usize>) {
+    for t in rows.iter_mut() {
+        if let Some(n) = lens.get(&t.path) {
+            t.inner_len = Some(*n);
+        }
     }
 }
 

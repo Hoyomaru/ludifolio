@@ -124,7 +124,8 @@ fn run_check(
     ctx.check_cancel()?;
     ctx.message("照らし合わせています…");
     let links = owned::read_links(links_path)?;
-    let results = owned::compare_owned(&wish, &cands, s.threshold, Some(&links));
+    let results = owned::compare_owned_until(&wish, &cands, s.threshold, Some(&links), &|| ctx.cancelled());
+    ctx.check_cancel()?;
     Ok(CheckOutput {
         results,
         cands,

@@ -261,6 +261,17 @@ pub struct Restored {
 
 /// 計画どおりに戻す。始める前の失敗・途中の失敗では、戻す先のセーブは元のまま
 pub fn restore_saves(plan: &RestorePlan, save_dir: &Path, log_dir: &Path, cancelled: &dyn Fn() -> bool) -> Result<Restored, JobError> {
+    restore_saves_with(plan, save_dir, log_dir, cancelled, &force_remove)
+}
+
+/// restore_saves の中身（remove：戻す先のセーブの消し方。テストで失敗させるために分けてある）
+fn restore_saves_with(
+    plan: &RestorePlan,
+    save_dir: &Path,
+    log_dir: &Path,
+    cancelled: &dyn Fn() -> bool,
+    remove: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<Restored, JobError> {
     let stamp = Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
     let target = plan.target.as_str();
     let user = |m: String| JobError::User(m);
@@ -306,7 +317,7 @@ pub fn restore_saves(plan: &RestorePlan, save_dir: &Path, log_dir: &Path, cancel
     let mut placed: Vec<String> = Vec::new();
     let swapped = (|| -> Result<(), String> {
         for rel in now {
-            force_remove(&join(target, rel)).map_err(|e| format!("{rel}：{e}"))?;
+            remove(&join(target, rel)).map_err(|e| format!("{rel}：{e}"))?;
         }
         for rel in &plan.to {
             let dst = join(target, rel);
@@ -321,9 +332,11 @@ pub fn restore_saves(plan: &RestorePlan, save_dir: &Path, log_dir: &Path, cancel
         Ok(())
     })();
     if let Err(e) = swapped {
-        for p in &placed {
-            let _ = force_remove(p);
-        }
+        // 置いたセーブを消せないと、同じ名前の元のセーブは戻らない（下の写しは、もうあるものを飛ばす）
+        let stuck: Vec<String> = placed
+            .iter()
+            .filter_map(|p| remove(p).err().map(|e| format!("{}：{e}", leaf(p))))
+            .collect();
         // 消した分だけ戻る（消していないものは、もうあるので飛ばす）
         let back = if now.is_empty() {
             Ok((0, 0))
@@ -331,6 +344,18 @@ pub fn restore_saves(plan: &RestorePlan, save_dir: &Path, log_dir: &Path, cancel
             copy_save_files(&backup, now, target, None)
         };
         let _ = force_remove(&staging);
+        if let Some(first) = stuck.first() {
+            // 元のセーブは退避にしかないかもしれないので、退避と記録は消さない
+            let place = if now.is_empty() {
+                String::new()
+            } else {
+                format!("元のセーブはここにあります: {backup}")
+            };
+            return Err(user(format!(
+                "セーブを入れ替えられませんでした（{e}）。途中まで置いたセーブ {} 個も消せず、元に戻しきれていません（{first}）。ゲームが動いていれば、閉じてから確かめてください。{place}",
+                stuck.len()
+            )));
+        }
         return Err(user(match back {
             Ok(_) => {
                 undo_start();
@@ -474,6 +499,34 @@ mod tests {
         for id in ["", "..\\..\\x", "a\\b", "C:\\a\\b", "20261201-100000-000\\作品\\ない"] {
             restore_plan(&c.saves, &c.logs, id, &s(&c.game)).unwrap_err();
         }
+        let _ = fs::remove_dir_all(&c.d);
+    }
+
+    /// 途中まで置いたセーブを消せないときは「元に戻した」と言わず、元のセーブの退避を残す
+    #[test]
+    fn keeps_the_backup_when_it_cannot_go_back() {
+        let c = case("restore-stuck");
+        put(&c.game, "www\\save\\file1.rpgsave", "now1");
+        let mut plan = restore_plan(&c.saves, &c.logs, ID, &s(&c.game)).unwrap();
+        // file1 を置いたあと、file2 で止まるようにする（並びもそろえておく）
+        plan.from.sort();
+        plan.to.sort();
+        fs::create_dir_all(c.game.join(win("www\\save\\file2.rpgsave"))).unwrap();
+        // 置いたセーブ（中身が old）だけ消せない
+        let remove = |p: &str| match fs::read_to_string(p) {
+            Ok(t) if t.starts_with("old") => Err("使用中です".to_string()),
+            _ => force_remove(p),
+        };
+        let Err(JobError::User(m)) = restore_saves_with(&plan, &c.saves, &c.logs, NO, &remove) else {
+            panic!()
+        };
+        assert!(!m.contains("元に戻しました") && m.contains("元のセーブはここにあります"), "{m}");
+        // 退避は一覧に残り、中身は入れ替える前のセーブ
+        let list = save_backups(&c.saves, &c.logs);
+        assert_eq!(list.len(), 2);
+        let kept = c.saves.join(&list[0].id).join(win("www\\save\\file1.rpgsave"));
+        assert_eq!(fs::read_to_string(kept).unwrap(), "now1");
+        assert_eq!(sub_dir_names(&c.game), ["www"]);
         let _ = fs::remove_dir_all(&c.d);
     }
 

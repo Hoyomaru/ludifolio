@@ -31,8 +31,8 @@ enum Ask {
     Search(usize),
     /// 正式な作品名を取る
     Titles,
-    /// チェックした行の名前を変える
-    Apply(Vec<i64>),
+    /// チェックした行の名前を変える（行と、選んだときの一覧の世代。確かめている間に一覧が変わったら断る）
+    Apply(Vec<i64>, String),
     /// 記録から元の名前に戻す（記録の場所）
     Undo(String),
 }
@@ -470,7 +470,7 @@ impl RenamePage {
                 "ゲームを起動中のものは変えられません。閉じてから進めてください。".into(),
                 "変えた記録を残すので、この画面の下の「戻す」で元に戻せます。".into(),
             ],
-            ask: Ask::Apply(ids),
+            ask: Ask::Apply(ids, self.generation()),
             ok: "名前を変える",
             no: "やめる",
         });
@@ -505,8 +505,7 @@ impl RenamePage {
                     self.titles(window, cx);
                 }
             }
-            Ask::Apply(ids) if yes => {
-                let generation = self.generation();
+            Ask::Apply(ids, generation) if yes => {
                 let ids: Vec<i32> = ids.iter().filter_map(|&i| i32::try_from(i).ok()).collect();
                 let apply = move |api: &Api| api.apply_rename(&generation, &ids);
                 self.post(apply, window, cx, |this, r, window, cx| {
@@ -803,7 +802,7 @@ mod tests {
         assert!(read(
             cx,
             &page,
-            |p| matches!(&p.asking.as_ref().unwrap().ask, Ask::Apply(ids) if ids == &vec![a])
+            |p| matches!(&p.asking.as_ref().unwrap().ask, Ask::Apply(ids, _) if ids == &vec![a])
         ));
         answer(cx, w, &page, true);
         wait_until(cx, &page, |p| p.data.as_ref().is_some_and(|d| d.logs.len() == 1));

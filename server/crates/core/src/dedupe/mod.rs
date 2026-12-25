@@ -214,7 +214,22 @@ struct Todo<'a> {
     copy_from: bool,
 }
 
-/// delete のものを消す。組ごとに、残すもの（delete でないもの）が今もあるか確かめ、なければその組は消さない。
+/// 組の中で、セーブの写し先・記録の付け替え先にする「残すもの」（全部を消すときは None）。
+/// 一覧で残すと決めたもの（keep）がそのまま残るならそれ。利用者がそれを消すほうにしたときは、残るものの中から同じ決まりで選び直す
+fn kept_item(group: &DedupeGroup) -> Option<DedupeItem> {
+    let rest: Vec<DedupeItem> = group.items.iter().filter(|i| !i.delete).cloned().collect();
+    if let Some(k) = rest.iter().find(|i| i.keep) {
+        return Some(k.clone());
+    }
+    let mut left = DedupeGroup {
+        items: rest,
+        ..group.clone()
+    };
+    set_default_keep(&mut left);
+    left.items.into_iter().find(|i| i.keep)
+}
+
+/// delete のものを消す。組ごとに、残すもの（kept_item）が今もあるか確かめ、なければその組は消さない。
 /// 1 つ消す直前にも、残すものがあるかをもう一度確かめる。
 /// 消す前に記録ファイル（log_dir\dedupe-日時.json）に全件を書き、1 件ごとに done を書き足す。
 /// Err になるのは、まだ何も消していないときだけ。消したあとで記録や links.json を書けなければ notes で知らせる。
@@ -238,17 +253,16 @@ pub fn dedupe_delete(
     let save_run = save_backup_dir.map(|d| d.join(&stamp).to_string_lossy().into_owned());
     let mut todo: Vec<Todo> = Vec::new();
     for g in groups {
-        let keep: Vec<&DedupeItem> = g.items.iter().filter(|i| !i.delete).collect();
         let dels: Vec<&DedupeItem> = g.items.iter().filter(|i| i.delete).collect();
         if dels.is_empty() {
             continue;
         }
-        if keep.is_empty() || !Path::new(&keep[0].path).exists() {
+        let Some(keep) = kept_item(g).filter(|k| Path::new(&k.path).exists()) else {
             out.failed
                 .push((g.key.clone(), "残すものが見つからないので、この組は消しませんでした".into()));
             continue;
-        }
-        let keep_id = sys::file_identity(&keep[0].path);
+        };
+        let keep_id = sys::file_identity(&keep.path);
         let mut mine: Vec<Todo> = Vec::new();
         for d in dels {
             let name = leaf(&d.path).to_string();
@@ -287,7 +301,7 @@ pub fn dedupe_delete(
             }
             mine.push(Todo {
                 item: d,
-                kept: keep[0].path.clone(),
+                kept: keep.path.clone(),
                 group_key: g.key.clone(),
                 saves,
                 copy_from: false,
@@ -295,8 +309,8 @@ pub fn dedupe_delete(
         }
         // 残すほうへ写すのは、セーブを最後に書いたのが一番新しいもの 1 つだけ
         if save_mode.eq_ignore_ascii_case("copy") && mine.iter().any(|t| t.saves.is_some()) {
-            let kept_scan = scan_of(&keep[0].path);
-            if keep[0].is_archive {
+            let kept_scan = scan_of(&keep.path);
+            if keep.is_archive {
                 out.notes.push(format!(
                     "「{}」は残すほうがアーカイブなので、セーブは写さずに退避だけしました。",
                     g.key
@@ -600,6 +614,48 @@ mod tests {
             items: vec![DedupeItem::new(keep, false), del],
             ..Default::default()
         }
+    }
+
+    /// 3 つ以上の組で一部だけを消すとき、セーブと記録は、並びの先頭でなく「残すと決めたもの」へまとめる
+    #[test]
+    fn delete_uses_the_chosen_keep_in_a_group_of_three() {
+        let d = temp_dir("dedupe-three");
+        for p in ["v1.0", "v1.1", "v1.2"] {
+            put(&d, &format!("RJ01000001 架空の旅 {p}\\Game.exe"), "x");
+        }
+        put(&d, "RJ01000001 架空の旅 v1.1\\save\\1.sav", "s");
+        let s = |v: &str| d.join(format!("RJ01000001 架空の旅 {v}")).to_string_lossy().into_owned();
+        let mut g = DedupeGroup {
+            key: "RJ01000001".into(),
+            how: "code".into(),
+            items: ["v1.0", "v1.1", "v1.2"].iter().map(|v| DedupeItem::new(&s(v), false)).collect(),
+        };
+        set_default_keep(&mut g);
+        assert!(g.items[2].keep);
+        let choose = |del: &[usize]| {
+            let mut g = g.clone();
+            for (i, it) in g.items.iter_mut().enumerate() {
+                it.delete = del.contains(&i);
+            }
+            g
+        };
+        // 残すと決めたものを消すほうにしたら、残るものの中から選び直す（並びの先頭ではなく、新しい版）
+        assert_eq!(kept_item(&choose(&[2])).unwrap().path, s("v1.1"));
+        assert!(kept_item(&choose(&[0, 1, 2])).is_none());
+
+        // v1.0 も残し、v1.1 だけを消す
+        let r = dedupe_delete(
+            &[choose(&[1])],
+            &d.join("logs"),
+            None,
+            &no_recycle_remove,
+            "copy",
+            Some(&d.join("backup")),
+        )
+        .unwrap();
+        assert_eq!(r.removed, [(s("v1.1"), s("v1.2"))], "{:?}", r.failed);
+        assert!(Path::new(&s("v1.2")).join(win("save\\1.sav")).exists());
+        assert!(!Path::new(&s("v1.0")).join("save").exists());
     }
 
     /// 前の組を消している間に残すほうがなくなったら、もう一方は消さない（両方なくさない）

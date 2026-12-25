@@ -38,6 +38,8 @@ struct Asking {
     choices: Vec<(&'static str, Answer, bool)>,
     /// 消すもの（id）
     ids: Vec<String>,
+    /// ids を選んだときの一覧の世代（確かめている間に一覧が変わったら、別のものを消さずに断る）
+    generation: String,
 }
 
 /// 消したあとの知らせ
@@ -216,12 +218,14 @@ impl DedupePage {
             vec![("消す", Answer::Saves("copy"), true), ("やめる", Answer::Cancel, false)]
         };
         let ids = sel.iter().map(|it| it.id.clone()).collect();
+        let generation = d.generation.clone();
         self.status = None;
         self.asking = Some(Asking {
             title,
             lines,
             choices,
             ids,
+            generation,
         });
         cx.notify();
     }
@@ -238,7 +242,7 @@ impl DedupePage {
                     m::hard_lines(&sel)
                 };
                 if hard.is_empty() {
-                    self.delete(asking.ids, mode, true, window, cx);
+                    self.delete(asking, mode, true, window, cx);
                 } else {
                     let n = asking.ids.iter().filter(|id| self.item_hard(id)).count();
                     self.asking = Some(Asking {
@@ -250,10 +254,11 @@ impl DedupePage {
                             ("やめる", Answer::Cancel, false),
                         ],
                         ids: asking.ids,
+                        generation: asking.generation,
                     });
                 }
             }
-            Answer::Hard(mode, hard) => self.delete(asking.ids, mode, hard, window, cx),
+            Answer::Hard(mode, hard) => self.delete(asking, mode, hard, window, cx),
         }
         cx.notify();
     }
@@ -265,10 +270,10 @@ impl DedupePage {
             .is_some_and(|it| !it.can_recycle)
     }
 
-    fn delete(&mut self, ids: Vec<String>, mode: &'static str, hard: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn delete(&mut self, asking: Asking, mode: &'static str, hard: bool, window: &mut Window, cx: &mut Context<Self>) {
         let d = DedupeDelete {
-            generation: self.data.as_ref().map(|d| d.generation.clone()).unwrap_or_default(),
-            deletes: ids,
+            generation: asking.generation,
+            deletes: asking.ids,
             hard,
             saves_backup_only: mode == "backup",
         };
@@ -812,6 +817,26 @@ mod tests {
 
         // It: 消したあとは読み直し、組はなくなる
         assert!(keys(cx, &page).is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn delete_is_refused_when_the_list_changed_while_asking(cx: &mut TestAppContext) {
+        let (games, w, page) = page_with_games(cx, "gui-dedupe-stale", &[OLD, NEW]);
+        collect(cx, w, &page);
+        act(cx, w, &page, |p, _, cx| p.confirm_delete(cx));
+
+        // It: 確かめている間に一覧が変わったら（世代が変わる）、id が同じでも消さずに知らせる
+        let before = read(cx, &page, |p| p.data.as_ref().unwrap().generation.clone());
+        act(cx, w, &page, |p, window, cx| {
+            ludifolio_app::tools::prune_dedupe(p.api.app());
+            p.load(window, cx);
+        });
+        wait_until(cx, &page, |p| p.data.as_ref().unwrap().generation != before);
+        answer(cx, w, &page, Answer::Saves("copy"));
+        wait_until(cx, &page, |p| p.job.is_none() && p.status.is_some());
+        let (text, ok) = read(cx, &page, |p| p.status.clone()).unwrap();
+        assert!(!ok && text.contains("一覧が古くなっています"), "{text}");
+        assert!(games.join(OLD).exists());
     }
 
     #[gpui_kit::test]

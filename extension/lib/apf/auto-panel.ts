@@ -2,6 +2,8 @@
 //   開き方: https://www.anime-sharing.com/search/#apf-auto            … パネルだけ開く
 //           https://www.anime-sharing.com/search/#apf-auto=RJ01,RJ02 … このリストで検索対象を置き換えて開く
 //   （# より後ろはサーバーに送られないので、リストそのものがASに渡ることはありません）
+import { browser } from 'wxt/browser';
+import { SEARCHING_QUESTION } from '../self-update';
 import { addCss, addStyle, badge, el, FETCH_TIMEOUT_MS, fmtDate, nextPageUrl } from './dom';
 import { bgFetch } from './fetch';
 import {
@@ -178,6 +180,10 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
     clearInterval(lockTimer);
     try { if (JSON.parse(localStorage.getItem(LOCK_KEY) as string)?.id === tabId) localStorage.removeItem(LOCK_KEY); } catch {}
   }
+  // 拡張機能を読み込み直してよいかを聞かれたら、検索の途中かを答える（lib/self-update.ts）
+  browser.runtime.onMessage.addListener((m: unknown, _sender, sendResponse) => {
+    if ((m as { type?: string } | undefined)?.type === SEARCHING_QUESTION) sendResponse(running);
+  });
   // タブを閉じたら、すぐにほかのタブで始められるようにする
   window.addEventListener('pagehide', () => { if (running) { requestStop(); releaseLock(); } stopSleepWorker(); });
 

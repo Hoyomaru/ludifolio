@@ -40,7 +40,7 @@
 1. Ludifolio を終了します（動いている間は `Ludifolio.exe` を置き換えられません）
 2. 新しい Release の ZIP を取り、「プロパティ」→「許可する」にチェックを入れます
 3. **今の Ludifolio のフォルダに、上書きで展開します**。ZIP の中は `ludifolio` フォルダなので、前と同じ場所に展開するか、ZIP の `ludifolio` フォルダの中身を今の Ludifolio のフォルダ（`Ludifolio.exe` のあるフォルダ）へ写して上書きします
-4. Edge で `edge://extensions` を開き、拡張機能「Ludifolio」の「再読み込み」を押します（[拡張機能](extension.md#入れ方更新)）
+4. 拡張機能は、次に Ludifolio から AS や DLsite を開いたときに、自動で新しくなります。4.4.1 以前から更新したときだけは、Edge で `edge://extensions` を開き、「Ludifolio」の「再読み込み」を押します（[拡張機能](extension.md#入れ方更新)）
 
 設定や記録（[保存されるもの](data-and-safety.md)）は `data` フォルダにあり、ZIP には入っていないので、上書きしても消えません。
 

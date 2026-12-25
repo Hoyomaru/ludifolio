@@ -75,13 +75,14 @@ Edge の拡張機能「Ludifolio」の元です。WXT で組み立て、`npm run
 |---|---|
 | `package.json`・`package-lock.json` | 拡張機能の版（WXT が manifest の `version` にする）と、組み立ての道具 |
 | `wxt.config.ts` | manifest の中身（名前・説明・`key`・権限・アイコン）と、組み立てを縮めない設定 |
-| `entrypoints/background.ts` | service worker。ブックマーク係の書き換えと、AS Patch Finder の通信の受け口 |
+| `entrypoints/background.ts` | service worker。ブックマーク係の書き換え、AS Patch Finder の通信の受け口、拡張機能の読み込み直し |
 | `entrypoints/bookmark-panel.content.ts` | ブックマーク係のパネル |
 | `entrypoints/apf.content.ts` | AS Patch Finder を始める |
-| `entrypoints/ext-version.content.ts` | Ludifolio が URL に付けた版（`&gpt-ext=<版>`）をページが読む前に外し、拡張機能のほうが古ければ知らせる |
+| `entrypoints/ext-version.content.ts` | Ludifolio が URL に付けた版（`&gpt-ext=<版>`）をページが読む前に外し、拡張機能のほうが古ければ、読み込み直しを `background.ts` に頼む（できなければ知らせる） |
 | `lib/bookmark-ops.ts` | ブックマーク係の判定（何を消す・足す・移すか）と、頼み・答えの形。画面もブラウザも触らない |
 | `lib/page-hash.ts` | URL の `#` で渡された作品のリスト・合言葉・ブックマークの操作を、ページのスクリプトから隠す。`ext-version.content.ts` が `document_start` で外して置き、使う側が 1 回だけ取り出す |
 | `lib/ext-version.ts` | 版を比べる・URL の `#` から版を外す |
+| `lib/self-update.ts` | 拡張機能が古いとき、自分を読み込み直して、開こうとしていたページを開き直す |
 | `lib/apf/` | AS Patch Finder の本体。`index.ts`（ページを見て始める）、`types.ts`（データの形）、`parse.ts`（解析。画面を触らない）、`store.ts`（保存の写しと `mutateAuto`）、`fetch.ts`（`background.ts` に頼む通信）、`revisions.ts`（DLsite の更新情報）、`works.ts`（作品の印）、`dom.ts`（画面の小さな部品）、`search-page.ts`（検索結果の整理）、`auto-panel.ts`（自動検索のパネル）、`forum-page.ts`（フォーラム・スレッドの印）、`dlsite-box.ts`（DLsite の作品ページの箱） |
 | `public/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `tests/`・`vitest.config.ts`・`tsconfig.json` | テスト（Vitest。JavaScript のまま）と、型の確かめの設定 |
@@ -260,7 +261,7 @@ ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです�
 
 ## 拡張機能の版と ID
 
-- `extension/` を変えたら、`extension/package.json` の `version` を上げます（WXT が manifest の版にします）。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、「再読み込み」を押し忘れた拡張機能は「古いままです」と知らせます
+- `extension/` を変えたら、`extension/package.json` の `version` を上げます（WXT が manifest の版にします）。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、古い拡張機能は自分を読み込み直します（できないときは「古いままです」と知らせます）
 - `server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にします（ちがうと `repo_files.rs` が落ちます）。exe の版で、新しい版の知らせは、これと GitHub のタグを比べます
 - `extension/wxt.config.ts` の `key`（公開鍵）は、消さない・作り直さないでください。拡張機能の ID（`kdgnakgbjhejkflgkjcnodfoloahhdjn`）はこれで決まり、変わると使っている人の保存が読めなくなります。秘密鍵は `.crx` に固めるときしか要らないので、持っていません
 

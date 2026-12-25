@@ -2,6 +2,7 @@
 
 use chrono::{Duration, NaiveDateTime};
 use ludifolio_app::library::{ItemView, LibraryView};
+use ludifolio_app::tools::{RemovePreview, WorksRemoved};
 use std::cmp::Ordering;
 use std::path::PathBuf;
 use unicode_normalization::UnicodeNormalization;
@@ -412,6 +413,50 @@ pub fn set_playing(items: &mut [Item], playing: &[String]) {
     }
 }
 
+// ---------- 片付け ----------
+
+/// 片付ける前に確かめる欄（見出し, 文）
+pub fn remove_ask(p: &RemovePreview) -> (String, Vec<String>) {
+    let n = p.paths.len();
+    let title = format!("{n} 作品を片付けます（空く容量 {}）", size_text(p.bytes));
+    let mut lines = vec![format!(
+        "ごみ箱へ送るもの {} 作品。まちがえても、ごみ箱から戻せます。",
+        n - p.hard.len()
+    )];
+    if p.with_saves > 0 {
+        lines.push(format!(
+            "セーブのあるもの {} 作品：消す前に、セーブを save-backups へ退避します。",
+            p.with_saves
+        ));
+    }
+    if !p.hard.is_empty() {
+        lines.push(format!(
+            "ごみ箱が使えない場所にあり、消すと元に戻せないもの {} 作品：",
+            p.hard.len()
+        ));
+        lines.extend(p.hard.iter().take(10).map(|h| format!("・{h}")));
+        if p.hard.len() > 10 {
+            lines.push(format!("…ほか {} 作品", p.hard.len() - 10));
+        }
+    }
+    lines.push("印とメモは残ります（同じ作品を入れ直すと、また付きます）。".into());
+    (title, lines)
+}
+
+/// 片付けたあとの知らせ（文, 気をつけることがないか）
+pub fn removed_text(r: &WorksRemoved) -> (String, bool) {
+    let mut lines = vec![format!("{} 作品を片付けました（空いた容量 {}）。", r.done, size_text(r.freed))];
+    if r.saves_backed_up > 0 {
+        lines.push(format!(
+            "{} 作品のセーブを退避しました（「重なった作品」の「退避したセーブを戻す…」に出ます）。",
+            r.saves_backed_up
+        ));
+    }
+    lines.extend(r.failed.iter().map(|f| format!("・{} → {}", f.name, f.reason)));
+    lines.extend(r.notes.iter().map(|n| format!("・{n}")));
+    (lines.join("\n"), r.failed.is_empty() && r.notes.is_empty())
+}
+
 /// メモを保存したときの形（改行は空白にして、前後の空白を外す。サーバーと同じ）
 pub fn memo_text(memo: &str) -> String {
     let mut out = String::new();
@@ -718,6 +763,27 @@ mod tests {
         assert_eq!(rows, vec![1, 0, 2]);
         sort(&items, &mut rows, "mark");
         assert_eq!(rows, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn remove_words() {
+        let p = RemovePreview {
+            paths: vec!["a".into(), "b".into(), "c".into()],
+            bytes: 2048,
+            with_saves: 1,
+            hard: vec!["Z:/c".into()],
+        };
+        let (title, lines) = remove_ask(&p);
+        assert_eq!(title, "3 作品を片付けます（空く容量 2 KB）");
+        assert!(
+            lines[0].starts_with("ごみ箱へ送るもの 2 作品") && lines.contains(&"・Z:/c".to_string()),
+            "{lines:?}"
+        );
+        let (text, ok) = removed_text(&WorksRemoved {
+            done: 2,
+            ..Default::default()
+        });
+        assert!(ok && text.starts_with("2 作品を片付けました"), "{text}");
     }
 
     #[test]

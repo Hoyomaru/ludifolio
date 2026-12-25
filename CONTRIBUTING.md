@@ -58,7 +58,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 
 ## 文字コード
 
-ファイルは UTF-8（BOM なし）で保存します。`.editorconfig` と `.gitattributes` で、文字コードと改行（CRLF）をそろえています。PowerShell（`*.ps1`）と bat のファイルはもうありません（最後の片付けも Node の `tools/clean.js` にしました）。足すと Windows PowerShell 5.1 の文字コード（BOM）の決まりがまた要るので、`repo_files.rs` が「ない」ことを確かめます。
+ファイルは UTF-8（BOM なし）で保存します。`.editorconfig` と `.gitattributes` で、文字コードと改行（CRLF。Dependabot が直す `extension/package.json` だけは LF）をそろえています。PowerShell（`*.ps1`）と bat のファイルはもうありません（最後の片付けも Node の `tools/clean.js` にしました）。足すと Windows PowerShell 5.1 の文字コード（BOM）の決まりがまた要るので、`repo_files.rs` が「ない」ことを確かめます。
 
 ## ファイルの保存
 

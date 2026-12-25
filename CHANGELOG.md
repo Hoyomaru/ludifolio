@@ -6,6 +6,12 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.4.0] - 2026-12-25
+
+新しく手に入れた作品の取り込み・翻訳パッチ・遊び終わった作品の片付けを、ライブラリからできるようにした版です。
+
+- 拡張機能の版が 4.4.0 になります（中身は 4.2.2 と同じです）。更新するときは、`edge://extensions` で「Ludifolio」の「再読み込み」を押します
+
 ### 追加
 
 - ライブラリの作品ごとの「パッチ」で、翻訳パッチなどのアーカイブを当てられるようにしました。何が上書きされるかを見てから当て、うまく動かないときは「元に戻す」で当てる前に戻せます（[ライブラリ](docs/library.md)）
@@ -240,7 +246,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.3.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.2...v4.3.0
 [4.2.2]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.1...v4.2.2
 [4.2.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.0...v4.2.1

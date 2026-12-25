@@ -134,6 +134,8 @@ export function baseTitle(title: string): string {
     .toLowerCase();
 }
 
+// 版の番号を比べる。a が新しければ正。0 で始まる 2 けた以上のところ（1.02 の 02）は小数のように頭から比べる
+// （1.02 は 1.1 や 1.2 より古い。数として比べると 2 > 1 で逆になる）。ほかは数で比べる（1.10 は 1.9 より新しい）
 export function cmpVersion(a: string | null | undefined, b: string | null | undefined): number {
   if (a === b) return 0;
   if (a == null) return -1;
@@ -142,6 +144,7 @@ export function cmpVersion(a: string | null | undefined, b: string | null | unde
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
     const x = pa[i] ?? '0', y = pb[i] ?? '0';
     const nx = parseInt(x, 10), ny = parseInt(y, 10);
+    if (nx && ny && (/^0\d/.test(x) || /^0\d/.test(y)) && x !== y) return x < y ? -1 : 1;
     if (nx !== ny) return nx - ny;
     if (x !== y) return x < y ? -1 : 1;
   }
@@ -413,6 +416,10 @@ export const RETURN_TTL_MS = 24 * 60 * 60 * 1000;
 export function returnTarget(auto: Pick<ApfAuto, 'list' | 'returnTo' | 'returnWish'>, now: number): ApfReturnTo | null {
   const r = auto.list === 'wish' ? auto.returnWish : auto.returnTo;
   return r && now - r.at <= RETURN_TTL_MS ? r : null;
+}
+// 検索するものが残っていないので、今ある結果をそのまま Ludifolio に送ってよいか（left：まだ検索が必要な数）
+export function canFinishNow(auto: Pick<ApfAuto, 'list' | 'queue' | 'returnTo' | 'returnWish'>, left: number, now: number): boolean {
+  return auto.queue.length > 0 && left === 0 && !!returnTarget(auto, now);
 }
 // リストの送り先を覚える（もう片方のリストの送り先は変えない）
 export function setReturnTarget(auto: Pick<ApfAuto, 'returnTo' | 'returnWish'>, list: ApfListName, ret: ApfReturnTo | null): void {

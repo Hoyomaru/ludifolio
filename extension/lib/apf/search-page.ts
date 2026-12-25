@@ -198,9 +198,12 @@ export function startSearchPage(ctx: ApfContext): void {
       (reqs ? ` ／ リクエスト ${reqs}件${state.hideReq ? '（非表示）' : ''}` : ''));
   }
 
+  // 次に読むページ（まだ 1 度も読んでいなければ undefined。最後まで読んだら null）
+  let nextUrl: string | null | undefined;
   async function loadMore(btn: HTMLButtonElement) {
     btn.disabled = true;
-    let url = nextPageUrl(document);
+    // 2 回目からは、前に読んだページの続きから読む（同じページを足さない）
+    let url = nextUrl === undefined ? nextPageUrl(document) : nextUrl;
     let n = 0;
     while (url && n < MAX_EXTRA_PAGES) {
       status(`ページを読み込み中…（${n + 1}/${MAX_EXTRA_PAGES}）`);
@@ -213,7 +216,7 @@ export function startSearchPage(ctx: ApfContext): void {
           li.dataset.apfIndex = String(base + i);
           list.appendChild(document.adoptNode(li));
         });
-        url = nextPageUrl(doc);
+        url = nextUrl = nextPageUrl(doc);
       } catch (e) {
         const err = e as Error;
         status('読み込みに失敗しました: ' + (err?.name === 'TimeoutError' ? `ASが ${FETCH_TIMEOUT_MS / 1000} 秒答えませんでした` : err.message));

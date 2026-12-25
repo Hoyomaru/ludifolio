@@ -367,6 +367,14 @@ pub fn run<T>(app: &App, label: &str, changes: bool, f: impl FnOnce(&App) -> Res
     call_logged(app, label, || f(app)).map_err(|(_, m)| m)
 }
 
+/// 人（選ぶ窓）や、ほかのアプリ（Edge の書き出し）を待つ操作。始めてよいかだけを run と同じに確かめ、
+/// 待つ間は順番を空ける（待っている間も、AS の結果の受け取りや裏の処理の進み具合が止まらない）。
+/// f の中では、App の中身を変えない（変えるなら、待ち終わってから run で行う）
+pub fn run_waiting<T>(app: &App, label: &str, f: impl FnOnce() -> Result<T, ApiError>) -> Result<T, String> {
+    drop(enter(app, true)?);
+    call_logged(app, label, f).map_err(|(_, m)| m)
+}
+
 /// HTTP で受ける 3 本（ほかは 404）
 #[derive(Clone, Copy, PartialEq)]
 enum OverHttp {

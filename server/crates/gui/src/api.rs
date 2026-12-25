@@ -17,7 +17,7 @@ use ludifolio_app::tools::{
 };
 use ludifolio_app::updates::{AsHandoff, NamePreview, Renamed, Undone, UpdatesView, WishArrival};
 use ludifolio_app::version_check::{Action, View};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, TryLockError};
 
 #[derive(Clone)]
 pub struct Api {
@@ -231,11 +231,11 @@ impl Api {
         self.run("Edge で開く", true, |app| ludifolio_app::check::op_open(app, id, step as i64))
     }
 
-    /// Edge がブックマークを書き出すのを待つ。答えはファイルが書き換わったか
+    /// Edge がブックマークを書き出すのを待つ（最大 10 秒。その間もほかの操作は動く）。答えはファイルが書き換わったか
     pub fn bookmark_op_done(&self, id: &str, step: usize) -> Result<bool, String> {
-        self.run("Edge の書き出しを待つ", true, |app| {
-            ludifolio_app::check::op_done(app, id, step as i64)
-        })
+        const LABEL: &str = "Edge の書き出しを待つ";
+        let w = self.run(LABEL, true, |app| ludifolio_app::check::op_wait(app, id, step as i64))?;
+        server::run_waiting(&self.app, LABEL, || Ok(w.wait()))
     }
 
     // ---------- ブックマーク ----------
@@ -381,14 +381,25 @@ impl Api {
 
     // ---------- 選ぶ窓 ----------
 
+    /// 選ぶ窓を出して、選ぶのを待つ（その間もほかの操作は動く）。窓は 1 つだけで、もう出ていれば何もしない（None）
+    fn pick(&self, label: &str, f: impl FnOnce() -> Result<Option<String>, ApiError>) -> Result<Option<String>, String> {
+        static OPEN: Mutex<()> = Mutex::new(());
+        let _one = match OPEN.try_lock() {
+            Ok(g) => g,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => return Ok(None),
+        };
+        server::run_waiting(&self.app, label, f)
+    }
+
     /// フォルダを選ぶ窓。答えは選んだフォルダ（やめたら None）
     pub fn pick_folder(&self, title: &str) -> Result<Option<String>, String> {
-        self.run("フォルダを選ぶ", true, |_| ludifolio_app::shell::pick_folder(title))
+        self.pick("フォルダを選ぶ", || ludifolio_app::shell::pick_folder(title))
     }
 
     /// ファイルを選ぶ窓。答えは選んだファイル（やめたら None）
     pub fn pick_file(&self, title: &str, kind: FileKind) -> Result<Option<String>, String> {
-        self.run("ファイルを選ぶ", true, |_| ludifolio_app::shell::pick_file(title, kind))
+        self.pick("ファイルを選ぶ", || ludifolio_app::shell::pick_file(title, kind))
     }
 }
 
@@ -430,6 +441,22 @@ pub fn encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 選ぶ窓を出している間も、ほかの操作が動く。窓は 1 つだけ。終わる途中なら出さない
+    #[test]
+    fn other_operations_run_while_picking() {
+        let api = crate::testkit::api(&crate::testkit::temp_dir("gui-api-pick"));
+        let got = api.pick("選ぶ", || {
+            assert!(api.app.serial.try_lock().is_ok(), "順番を持ったまま待っている");
+            assert_eq!(api.playing(), Ok(vec![]));
+            // もう 1 つは出さない
+            assert_eq!(api.pick("選ぶ", || panic!("2 つ目の窓")), Ok(None));
+            Ok(Some("選んだもの".into()))
+        });
+        assert_eq!(got, Ok(Some("選んだもの".to_string())));
+        api.app.life().running = false;
+        assert!(api.pick("選ぶ", || panic!("終わる途中の窓")).is_err());
+    }
 
     #[test]
     fn encode_like_encode_uri_component() {

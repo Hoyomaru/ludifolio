@@ -13,7 +13,16 @@ pub struct AsCell {
     pub kind: String,
     pub version: String,
     pub url: String,
+    /// 最新のスレッドが翻訳・パッチのもの
+    pub patch: bool,
+    /// 番号でなく作品名で見つけたもの
+    pub by_title: bool,
+    /// AS Patch Finder で付けた印（「確認済み」「見送り」。なければ空）
+    pub mark: String,
 }
+
+/// 「見送り」の印（bookmark_tools の、まとめるときに除くものと同じ）
+const SKIP_MARK: &str = "見送り";
 
 /// GET /api/check の 1 行：気になるリストの 1 作品
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,6 +64,9 @@ impl Row {
                 kind: a.kind.clone(),
                 version: a.version.clone(),
                 url: a.url.clone(),
+                patch: a.patch,
+                by_title: a.by_title,
+                mark: a.mark.clone(),
             }),
             default_delete: v.default_delete,
         }
@@ -67,6 +79,15 @@ impl Row {
         } else {
             &self.match_path
         }
+    }
+
+    /// 次に手に入れる候補か：まだ持っていなくて、AS で見つかっていて、「見送り」にしていない
+    pub fn is_next(&self) -> bool {
+        self.status != "owned" && self.as_cell.as_ref().is_some_and(|a| a.found && a.mark != SKIP_MARK)
+    }
+
+    fn has_patch(&self) -> bool {
+        self.as_cell.as_ref().is_some_and(|a| a.patch)
     }
 
     /// 手元の候補があるか（「似かた」を出すか）
@@ -124,6 +145,38 @@ pub fn status_label(status: &str) -> &str {
     }
 }
 
+/// 一覧の絞り込み
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Only {
+    /// 判定（STATUSES のどれか）
+    Status(&'static str),
+    /// 次に手に入れる候補（Row::is_next）
+    Next,
+    /// そのうち、翻訳・パッチのあるもの
+    NextPatch,
+}
+
+impl Only {
+    pub fn label(self) -> &'static str {
+        match self {
+            Only::Status(s) => status_label(s),
+            Only::Next => "次の候補（AS にある）",
+            Only::NextPatch => "次の候補・翻訳あり",
+        }
+    }
+    pub fn matches(self, r: &Row) -> bool {
+        match self {
+            Only::Status(s) => r.status == s,
+            Only::Next => r.is_next(),
+            Only::NextPatch => r.is_next() && r.has_patch(),
+        }
+    }
+    /// 次の候補を見ているか（手元の候補の代わりに、AS のことを大きく出す）
+    pub fn is_next(self) -> bool {
+        matches!(self, Only::Next | Only::NextPatch)
+    }
+}
+
 /// 似かたの一言
 pub fn score_word(score: f64, threshold: f64) -> &'static str {
     if score <= 0. {
@@ -150,14 +203,26 @@ pub fn summary(rows: &[Row]) -> [usize; 3] {
     n
 }
 
-/// 出す行（rows の番号）：判定（only）と言葉で絞り込み、判定の順・似かたの高い順に並べる
-pub fn shown_rows(rows: &[Row], filter: &str, only: Option<&str>) -> Vec<usize> {
+/// 出す行（rows の番号）：only と言葉で絞り込み、判定の順・似かたの高い順に並べる。
+/// 次の候補は、すぐ選べるものから：まだ見ていない → 確認済み、その中で翻訳あり → なし、番号で見つかった → 作品名で見つかった（要確認）
+pub fn shown_rows(rows: &[Row], filter: &str, only: Option<Only>) -> Vec<usize> {
     let q = fold(filter.trim());
     let order = |s: &str| STATUSES.iter().position(|x| *x == s).unwrap_or(STATUSES.len());
     let mut out: Vec<usize> = (0..rows.len())
-        .filter(|&i| only.is_none_or(|o| rows[i].status == o))
+        .filter(|&i| only.is_none_or(|o| o.matches(&rows[i])))
         .filter(|&i| q.is_empty() || [&rows[i].title, &rows[i].code].iter().any(|v| fold(v).contains(&q)))
         .collect();
+    if only.is_some_and(Only::is_next) {
+        out.sort_by_key(|&i| {
+            let a = rows[i].as_cell.as_ref();
+            (
+                a.is_some_and(|a| !a.mark.is_empty()),
+                !rows[i].has_patch(),
+                a.is_some_and(|a| a.by_title),
+            )
+        });
+        return out;
+    }
     // 安定な並べ替え（同じなら元の順）
     out.sort_by(|&a, &b| {
         order(&rows[a].status)
@@ -297,6 +362,9 @@ mod tests {
                         kind: String::new(),
                         version: "v1.1".into(),
                         url: "https://example.invalid/t".into(),
+                        patch: true,
+                        by_title: false,
+                        mark: "確認済み".into(),
                     }),
                     ..row
                 },
@@ -336,9 +404,47 @@ mod tests {
             row("RJ01000004", "owned", 1.),
         ];
         assert_eq!(shown_rows(&rows, "", None), vec![3, 1, 2, 0]);
-        assert_eq!(shown_rows(&rows, "", Some("owned")), vec![3, 1]);
+        assert_eq!(shown_rows(&rows, "", Some(Only::Status("owned"))), vec![3, 1]);
         assert_eq!(shown_rows(&rows, "ｒｊ01000003", None), vec![2]);
         assert_eq!(summary(&rows), [2, 1, 1]);
+    }
+
+    #[test]
+    fn next_to_get_is_found_and_not_owned() {
+        let with = |code: &str, status: &str, a: AsCell| Row {
+            as_cell: Some(a),
+            ..row(code, status, 0.)
+        };
+        let found = AsCell {
+            found: true,
+            ..AsCell::default()
+        };
+        let mark = |m: &str| AsCell {
+            mark: m.into(),
+            patch: true,
+            ..found.clone()
+        };
+        let rows = vec![
+            with("RJ01000001", "notowned", mark("確認済み")),
+            with("RJ01000002", "notowned", found.clone()),
+            with("RJ01000003", "owned", found.clone()),
+            with("RJ01000004", "notowned", mark("見送り")),
+            with("RJ01000005", "maybe", mark("")),
+            with("RJ01000006", "notowned", AsCell::default()),
+            row("RJ01000007", "notowned", 0.),
+            with(
+                "RJ01000008",
+                "notowned",
+                AsCell {
+                    by_title: true,
+                    ..found.clone()
+                },
+            ),
+        ];
+        // 持っている・見送り・見つからない・まだ調べていない、は入れない
+        assert_eq!(shown_rows(&rows, "", Some(Only::Next)), vec![4, 1, 7, 0]);
+        assert_eq!(shown_rows(&rows, "", Some(Only::NextPatch)), vec![4, 0]);
+        assert_eq!(shown_rows(&rows, "01000002", Some(Only::Next)), vec![1]);
     }
 
     #[test]

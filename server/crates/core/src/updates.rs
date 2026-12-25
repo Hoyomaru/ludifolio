@@ -611,6 +611,12 @@ pub struct AsCellView {
     pub version: String,
     /// https のものだけ（ほかは空）
     pub url: String,
+    /// 最新のスレッドが翻訳・パッチのもの
+    pub patch: bool,
+    /// 番号でなく作品名で見つけたもの（同じ作品か、確かめてもらう）
+    pub by_title: bool,
+    /// AS Patch Finder で付けた印（「確認済み」「見送り」。なければ空）
+    pub mark: String,
 }
 
 pub fn as_cell(a: &AsItem) -> AsCellView {
@@ -619,6 +625,9 @@ pub fn as_cell(a: &AsItem) -> AsCellView {
         kind: a.kind.clone(),
         version: a.version.clone(),
         url: if is_https(&a.url) { a.url.clone() } else { String::new() },
+        patch: a.patch,
+        by_title: a.by_title,
+        mark: a.mark.clone(),
     }
 }
 

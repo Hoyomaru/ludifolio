@@ -6,11 +6,13 @@
 
 mod expand;
 mod new_work;
+mod patch;
 
 use crate::changes::{FolderChanges, after_folder_changes};
 use expand::{Prog, expand_archive, remove_temp};
 pub use expand::{SevenZip, TEMP_PREFIX, archive_problem, content_root, has_game};
 pub use new_work::*;
+pub use patch::*;
 
 use crate::dedupe::{self, DedupeGroup, DedupeItem, Remover, SaveInfo};
 use crate::fsx;
@@ -621,6 +623,7 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
 pub fn register_finishers(app: &mut App) {
     app.finisher("new-version", finish_new_version);
     new_work::register_finishers(app);
+    patch::register_finishers(app);
 }
 
 #[cfg(test)]

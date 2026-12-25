@@ -46,6 +46,11 @@ pub fn is_save_dir_name(name: &str) -> bool {
     ci_is_match(&SAVE_DIR_RE, name)
 }
 
+/// どこにあってもセーブとみなすファイルの名前か
+pub fn is_save_file_name(name: &str) -> bool {
+    ci_is_match(&SAVE_FILE_RE, name)
+}
+
 /// 直下のフォルダ（つなぎは除く）のパス。読めなければ空
 fn sub_dirs(dir: &str) -> Vec<(String, String)> {
     let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };

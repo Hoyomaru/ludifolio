@@ -16,6 +16,7 @@ mod dedupe_model;
 mod job;
 mod library;
 mod library_model;
+mod patch;
 mod rename;
 mod rename_model;
 mod saves;

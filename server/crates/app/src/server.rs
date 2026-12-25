@@ -35,6 +35,8 @@ pub struct Paths {
     pub rename_logs: PathBuf,
     /// 古い版・重なった作品を消す前に写したセーブ
     pub save_backups: PathBuf,
+    /// パッチで上書きした元のファイル
+    pub patch_backups: PathBuf,
     /// ライブラリの目録
     pub library: PathBuf,
     /// ライブラリの印・メモ・起動する exe
@@ -67,6 +69,7 @@ impl Paths {
             state: data_dir.join("as-results.json"),
             rename_logs: data_dir.join("rename-logs"),
             save_backups: data_dir.join("save-backups"),
+            patch_backups: data_dir.join("patch-backups"),
             library: data_dir.join("library.json"),
             library_notes: data_dir.join("library-notes.json"),
             version_check: data_dir.join("update-check.json"),
@@ -149,6 +152,8 @@ pub struct App {
     pub plans: Mutex<crate::bookmark_tools::Plans>,
     /// 取り込みの下見で数えた、古い版のセーブ
     pub preview_saves: Mutex<crate::import::PreviewSaves>,
+    /// 下見が済み、当てるのを待っているパッチ
+    pub patch: Mutex<Option<crate::import::ReadyPatch>>,
     finishers: HashMap<&'static str, Finisher>,
 }
 
@@ -183,6 +188,7 @@ impl App {
             dedupe: Mutex::default(),
             plans: Mutex::default(),
             preview_saves: Mutex::default(),
+            patch: Mutex::default(),
             finishers: HashMap::new(),
         };
         crate::check::register_finishers(&mut app);

@@ -44,6 +44,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `docs/dev/history.md` | 開発の経緯（Rust の整理と GPUI の画面・戻す処理を中にした・HTTP を 3 本にした・拡張機能を WXT にした。決めたこととそのわけ、Firefox で考えること） |
 | `server/crates/app/` | サーバーの App の状態と操作：画面が呼ぶ型のある操作（`server::run`。1 つずつ順に動かし、終わる途中は変える操作を断る）と、HTTP で受ける 3 本（入ってきた要求から答えを作る `server.rs` の `dispatch`。`as-results`・`show`・`ping`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの操作、裏の処理の後始末、終わり方の見張り（`watch.rs`：窓を開かないとき（`-NoBrowser`）は合図が途絶えたら終わる・終わる前に AS の途中の結果を書く・裏の処理の区切りまで待つ）、前の版（v3 まで）の名前・場所のデータが残っていれば始めない（`old_data.rs`） |
 | `server/crates/app/src/changes.rs` | フォルダを動かした・消したあとの後始末（更新の一覧・ライブラリ・重なった作品・照らし合わせの候補をそろえる）。フォルダを動かす・消す操作を足したら、最後に `after_folder_changes` を呼ぶ |
+| `server/crates/core/src/patching.rs` | パッチを作品に当てる・元に戻す中身（重ねる場所を決める・退避してから置く・戻す）。操作は `server/crates/app/src/import/patch.rs`、画面は `server/crates/gui/src/patch.rs` |
 | `server/crates/http/` | サーバーの HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動）・`GET /api/ping` だけで、ほかは 404（どれを受けるかは app の `dispatch` が決める）。要求を `dispatch` に渡し、答えに安全のための見出しを付ける。待ち受けている間は app の `watch.rs` で終わり方を見張る |
 | `server/crates/core/tests/repo_files.rs` | リポジトリの形のテスト（前は Pester の `tests/owned-repo.Tests.ps1`）。拡張機能と画面（GPUI）のファイルが .gitignore に当たらない・`*.ps1` と bat がない・もうないファイルを案内していない、など。Linux でも回る |
 | `server/crates/core/tests/unreadable.rs` | 保存したファイルを読めないとき（ほかのソフトが開いている・壊れている・写しを残せない）に、空の中身で上書きしないか。読む入り口は `settings::read_saved` |

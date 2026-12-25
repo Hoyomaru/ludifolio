@@ -1,2 +1,5 @@
 # 改行はリポジトリ内では LF、取り出したときは CRLF にそろえる（このPCの core.autocrlf の設定に頼らない）
 * text=auto eol=crlf
+# 拡張機能の package.json だけは、取り出したときも LF にする。Dependabot は取り出した形のままコミットするので、
+# CRLF だと、1 行の更新でも全部の行が変わる（https://github.com/dependabot/dependabot-core/issues/10193）
+extension/package.json eol=lf

@@ -361,10 +361,10 @@ impl RenamePage {
             l.child(
                 div().mt_2().child(
                     Button::new("more")
-                        .label(format!("残りも表示（{rest} 件）"))
+                        .label(format!("続きを表示（残り {rest} 件）"))
                         .small()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.limit = usize::MAX;
+                            this.limit += super::ROW_LIMIT;
                             cx.notify();
                         })),
                 ),

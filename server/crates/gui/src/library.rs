@@ -7,6 +7,7 @@
 // - ほかの画面へのリンク（更新・重なり）は、GPUI のその画面を開く
 
 use crate::api::Api;
+use crate::covers::CoverCache;
 use crate::job::{self, Job, JobPage};
 use crate::library_model::{self as m, Data, Item};
 use crate::ui;
@@ -73,6 +74,7 @@ pub struct LibraryPage {
     status: Option<(String, bool)>,
     watching: bool,
     scroll: UniformListScrollHandle,
+    covers: Entity<CoverCache>,
     _subs: Vec<Subscription>,
 }
 
@@ -148,6 +150,7 @@ impl LibraryPage {
             status: None,
             watching: false,
             scroll: UniformListScrollHandle::new(),
+            covers: CoverCache::new(cx),
             _subs: subs,
         };
         page.load(window, cx);
@@ -447,9 +450,10 @@ impl LibraryPage {
 
     // ---------- 部品 ----------
 
-    fn cover(it: &Item, w: Length, h: Length, font: f32) -> AnyElement {
+    fn cover(&self, it: &Item, w: Length, h: Length, font: f32) -> AnyElement {
         match &it.cover_file {
             Some(p) => img(p.clone())
+                .image_cache(&self.covers)
                 .w(w)
                 .h(h)
                 .flex_none()
@@ -645,7 +649,7 @@ impl LibraryPage {
             .border_b_1()
             .border_color(ui::line())
             .when(!it.exists, |d| d.opacity(0.6))
-            .child(Self::cover(it, px(64.).into(), px(48.).into(), 18.))
+            .child(self.cover(it, px(64.).into(), px(48.).into(), 18.))
             .child(
                 div()
                     .flex_1()
@@ -693,7 +697,7 @@ impl LibraryPage {
             .border_color(ui::line())
             .overflow_hidden()
             .when(!it.exists, |d| d.opacity(0.6))
-            .child(Self::cover(it, relative(1.).into(), px(170.).into(), 40.))
+            .child(self.cover(it, relative(1.).into(), px(170.).into(), 40.))
             .child(
                 div()
                     .flex()

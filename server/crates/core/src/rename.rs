@@ -325,8 +325,16 @@ pub fn new_rename_name(code: &str, title: &str, old_name: &str, is_archive: bool
     };
     let room = name_max - net_len(&head) - net_len(&tail);
     if net_len(&t) > room {
-        let u: Vec<u16> = t.encode_utf16().collect();
-        t = safe_file_name(&String::from_utf16_lossy(&u[..room.max(1) as usize]));
+        // UTF-16 で room まで。2 つで 1 文字のもの（絵文字など）が途中になるなら、その前で切る
+        let mut left = room.max(1);
+        let cut: String = t
+            .chars()
+            .take_while(|c| {
+                left -= c.len_utf16() as i64;
+                left >= 0
+            })
+            .collect();
+        t = safe_file_name(&cut);
     }
     if t.is_empty() {
         return String::new();
@@ -775,6 +783,17 @@ pub fn renamed_paths(log_dir: &Path) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::testutil::{temp_dir, win};
+
+    /// 長い作品名を切るとき、絵文字の途中（UTF-16 の 2 つ組の間）では切らない
+    #[test]
+    fn long_titles_are_cut_between_characters() {
+        for n in 0..4 {
+            let title = format!("{}{}", "a".repeat(n), "🌸".repeat(200));
+            let name = new_rename_name("RJ01000001", &title, "x", false, &win("C:\\g"), 0);
+            assert!(!name.contains('\u{FFFD}') && name.ends_with('🌸'), "{name}");
+            assert!((235..=240).contains(&(net_len(&name) + 5)), "{}", net_len(&name));
+        }
+    }
 
     #[test]
     fn inside_store_urls() {

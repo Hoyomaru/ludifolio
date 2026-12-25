@@ -6,7 +6,7 @@ A Windows app and Edge extension that checks which games you already own and fin
 
 ゲームの翻訳パッチ探しと、気になる作品の管理を楽にするための個人用ツールです。Windows のアプリ「Ludifolio」と、Edge の拡張機能「Ludifolio」（AS Patch Finder・ブックマーク係）の 2 つでできています。
 
-![Ludifolio のライブラリの画面。持っている作品が表紙・版・大きさと並び、新しい版や翻訳の有無が印で出る（作品はすべて作り物）](docs/images/main-3.1.png)
+![Ludifolio のライブラリの画面。持っている作品が表紙・版・大きさと並び、新しい版や翻訳の有無が印で出る（作品はすべて作り物）](docs/images/main-4.4.png)
 
 ## 何ができるか
 
@@ -49,17 +49,18 @@ A Windows app and Edge extension that checks which games you already own and fin
 
 > [!IMPORTANT]
 > **更新するとき**は、Ludifolio を終了してから、新しい ZIP を**同じフォルダに上書きで展開**し、拡張機能の「再読み込み」を押します。別のフォルダに展開すると、設定や記録が古いほうに残ります（[更新のしかた](docs/install.md#更新)）。
+>
 > 3.x 以前から更新するときだけは、先に 4.1.1 に上げて一度起動します（[くわしく](docs/install.md#3x-以前から更新するとき)）。
 
 ## 使い方・困ったとき
 
 - [使い方の目次（docs/）](docs/README.md)（[Web で読む](https://hoyomaru.github.io/ludifolio/)）
 - [入れ方・更新・最初の設定](docs/install.md)（git で入れる場合も）
-- [困ったとき](docs/troubleshooting.md)：起動できない・つながらない・[不具合の知らせ方](docs/troubleshooting.md#不具合の知らせ方)
+- [困ったとき](docs/troubleshooting.md)：起動できない・つながらない・[元に戻したい](docs/troubleshooting.md#元に戻したい)・[不具合の知らせ方](docs/troubleshooting.md#不具合の知らせ方)
 
 ## 開発する人へ
 
-ファイルの役割・文字コード・テストのしかたは [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
+ファイルの役割・テストのしかた・版の出し方は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
 
 ## ライセンス
 

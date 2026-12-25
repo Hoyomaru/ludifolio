@@ -28,4 +28,5 @@ description: ludifolio の新しい版（vX.Y.Z）を出す手順。版の番号
 
 - 拡張機能（`extension/`）を変えたのに版を上げ忘れると、使う人に「再読み込み」の知らせが出ない
 - `extension/wxt.config.ts` の `key` は消さない・作り直さない
-- 付け直すときは、Actions の画面で「Release」をタグを指定して動かす（ZIP は置き換え、説明はそのまま）
+- `v*` のタグは、あとから付け替え・削除ができない（ルールセット `protect-release-tags`）。押す前に、main が最新で、版と CHANGELOG の欄がそろっているかを見る
+- ZIP を付け直すときは、Actions の画面で「Release」をタグを指定して動かす（ZIP は置き換え、説明はそのまま）

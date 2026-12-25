@@ -15,6 +15,7 @@ use crate::values::{get_ci, items, ps_string, truthy};
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::Path;
 
 /// フォルダ名をそろえる一覧
@@ -333,6 +334,8 @@ pub fn start_rename_collect(app: &App) -> Result<JobId<RenameCollected>, ApiErro
         return Err(ApiError::User("設定で「ゲームフォルダ」を足してください。".into()));
     }
     let exclude = crate::check::matched_paths(app);
+    // 前に集めたときに取った作品名（あるものは、集め終わるとすぐ名前を作る）
+    let titles = app.rename().titles.clone();
     let (links_path, backup_dir, log_dir) = (app.paths.links.clone(), app.paths.backups.clone(), app.paths.rename_logs.clone());
     let id = app
         .jobs
@@ -353,6 +356,8 @@ pub fn start_rename_collect(app: &App) -> Result<JobId<RenameCollected>, ApiErro
                 let unknown = rename::unknown_targets(&cands.list, &excl, &s.game_dirs, &|i, n| ctx.progress(i as i64, n as i64));
                 let mut targets = known;
                 targets.extend(unknown);
+                let lens = rename::measure_paths(&rename::unmeasured_paths(&targets, |c| title_of(&titles, c).is_some()));
+                rename::set_inner_lengths(&mut targets, &lens);
                 ctx.keep(targets);
                 Ok(Value::Null)
             }),
@@ -497,25 +502,29 @@ fn finish_rename_search(app: &App, _: Value, payload: Option<Payload>) -> Result
 /// 作品名を取った結果
 struct TitlesOutput {
     titles: TitleMap,
+    /// フォルダごとの、中のパスの長さ
+    lens: HashMap<String, usize>,
     codes: Vec<String>,
 }
 
 /// 正式な作品名を取る裏の処理を始める（送るのは番号だけ）。code が空なら、作品名を取っていない番号を全部。
 /// code を渡すと、その番号だけ取る（一覧で番号を入れたとき）。答えは処理の id（結果は TitlesFetched）
 pub fn start_rename_titles(app: &App, code: &str) -> Result<JobId<TitlesFetched>, ApiError> {
-    let codes = {
+    let (codes, paths) = {
         let st = app.rename();
         if !st.collected {
             return Err(not_collected());
         }
         let one = code.trim().to_string();
-        if one.is_empty() {
+        let codes = if one.is_empty() {
             rename_need_titles(&st)
         } else if title_of(&st.titles, &one).is_none() && st.targets.iter().any(|t| ci_eq(&t.code, &one)) {
             vec![one]
         } else {
             Vec::new()
-        }
+        };
+        let paths = rename::unmeasured_paths(&st.targets, |c| codes.iter().any(|x| ci_eq(x, c)));
+        (codes, paths)
     };
     let fake = read_fake_dlsite(app)?;
     let id = app
@@ -536,7 +545,10 @@ pub fn start_rename_titles(app: &App, code: &str) -> Result<JobId<TitlesFetched>
                     }
                     None => stores::store_titles(&codes).titles,
                 };
-                ctx.keep(TitlesOutput { titles, codes });
+                ctx.check_cancel()?;
+                ctx.message("新しい名前を作っています…");
+                let lens = rename::measure_paths(&paths);
+                ctx.keep(TitlesOutput { titles, lens, codes });
                 Ok(Value::Null)
             }),
         )
@@ -551,6 +563,7 @@ fn finish_rename_titles(app: &App, _: Value, payload: Option<Payload>) -> Result
     let mut st = app.rename();
     let fetched = out.titles.len();
     st.titles.extend(out.titles);
+    rename::set_inner_lengths(&mut st.targets, &out.lens);
     let titles = st.titles.clone();
     rename::update_target_states(&mut st.targets, &titles);
     // 取れなかった数は、頼んだ番号のうちで数える（一覧のほかの「作品名を取っていない」行は数えない）

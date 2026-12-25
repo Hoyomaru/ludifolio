@@ -35,7 +35,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use library::{LibraryPage, Navigate};
-use ludifolio_app::server::App;
+use ludifolio_app::server::{App, BrokenCopy};
 use ludifolio_app::version_check::{Action, View};
 use rename::RenamePage;
 use settings::SettingsPage;
@@ -56,6 +56,8 @@ const PAGES: &[(&str, &str)] = &[
 
 /// 「窓を前に出して」の頼みを見に行く間
 const SHOW_EVERY: Duration = Duration::from_millis(250);
+/// 壊れた保存ファイルがないか見に行く間
+const BROKEN_EVERY: Duration = Duration::from_secs(5);
 
 /// 窓を開き、閉じられるまで戻らない
 pub fn run(app: Arc<App>) {
@@ -75,6 +77,25 @@ pub fn run(app: Arc<App>) {
     });
 }
 
+/// 壊れていて読めなかった保存ファイルの知らせ
+fn broken_text(list: &[&BrokenCopy]) -> String {
+    let what = |file: &str| match file {
+        "settings.json" => "設定",
+        "library.json" => "ライブラリの目録",
+        "library-notes.json" => "印・メモ",
+        "links.json" => "確かめた対応",
+        "as-results.json" => "AS の結果",
+        _ => "",
+    };
+    let mut lines =
+        vec!["保存したファイルの中身が壊れていて読めなかったので、空から始めました。元の中身は、下の名前で残してあります。".to_string()];
+    lines.extend(list.iter().map(|b| match what(&b.file) {
+        "" => format!("・{} → {}", b.file, b.copy),
+        w => format!("・{}（{w}） → {}", b.file, b.copy),
+    }));
+    lines.join("\n")
+}
+
 struct Shell {
     api: Api,
     /// 開いている画面（PAGES の道順）
@@ -83,6 +104,9 @@ struct Shell {
     version: Option<View>,
     /// 「vX.Y.Z に更新しました」の帯に出す版（起動したときに 1 回だけ。閉じるまで出す）
     updated_shown: Option<String>,
+    /// 起動してから、中身が壊れていて読めなかった保存ファイルと、帯を閉じた写しの名前
+    broken: Vec<BrokenCopy>,
+    broken_closed: Vec<String>,
     library: Entity<LibraryPage>,
     updates: Entity<UpdatesPage>,
     check: Entity<CheckPage>,
@@ -128,11 +152,34 @@ impl Shell {
             }
         })
         .detach();
+        // 読めなかった保存ファイルがあれば、帯で知らせる（黙って空から始めると、消えたように見える）
+        let look = api.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let a = look.clone();
+                let list = cx.background_executor().spawn(async move { a.broken_files() }).await;
+                let ok = this.update(cx, |this, cx| {
+                    if let Ok(list) = list
+                        && list != this.broken
+                    {
+                        this.broken = list;
+                        cx.notify();
+                    }
+                });
+                if ok.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(BROKEN_EVERY).await;
+            }
+        })
+        .detach();
         let mut shell = Shell {
             api,
             page: "library",
             version: None,
             updated_shown: None,
+            broken: Vec::new(),
+            broken_closed: Vec::new(),
             library,
             updates,
             check,
@@ -274,6 +321,43 @@ impl Shell {
         )
     }
 
+    /// 壊れていて読めなかった保存ファイルの帯
+    fn broken_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let list: Vec<&BrokenCopy> = self.broken.iter().filter(|b| !self.broken_closed.contains(&b.copy)).collect();
+        if list.is_empty() {
+            return None;
+        }
+        Some(
+            ui::notice(broken_text(&list), true).child(
+                ui::buttons()
+                    .mt_1()
+                    .child(
+                        Button::new("broken-open")
+                            .label("保存の置き場を開く")
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let api = this.api.clone();
+                                cx.background_executor()
+                                    .spawn(async move {
+                                        let _ = api.open_data_dir();
+                                    })
+                                    .detach();
+                            })),
+                    )
+                    .child(
+                        Button::new("broken-close")
+                            .label("閉じる")
+                            .xsmall()
+                            .ghost()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.broken_closed = this.broken.iter().map(|b| b.copy.clone()).collect();
+                                cx.notify();
+                            })),
+                    ),
+            ),
+        )
+    }
+
     /// ほかの画面へ（route は画面の道順。例：dedupe?code=RJ01000001）。知らない画面は何もしない
     fn go(&mut self, route: &str, window: &mut Window, cx: &mut Context<Self>) {
         let name = route.split('?').next().unwrap_or(route);
@@ -345,6 +429,7 @@ impl Render for Shell {
             .h_full()
             .flex()
             .flex_col()
+            .children(self.broken_banner(cx).map(|b| div().px_5().pt_3().child(b)))
             .children(self.version_banner(cx).map(|b| div().px_5().pt_3().child(b)));
         div()
             .size_full()

@@ -178,7 +178,7 @@ pub fn game_candidates(dirs: &[String], depth: i32) -> Result<(Candidates, Vec<S
 
 // ---------- 照らし合わせ ----------
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CheckRow {
     pub code: String,
     pub url: String,
@@ -205,6 +205,18 @@ fn round2(x: f64) -> f64 {
 /// 気になるリストの作品ごとに、手元の候補でいちばん合うものを選ぶ。
 /// links: 自分で確かめた対応。same の候補は「持っている」、diff の候補は似ていても選ばない
 pub fn compare_owned(wishes: &[Wish], c: &Candidates, threshold: f64, links: Option<&Links>) -> Vec<CheckRow> {
+    compare_owned_until(wishes, c, threshold, links, &|| false)
+}
+
+/// compare_owned と同じで、cancelled が真になったらすぐ終える（そのときの答えは途中のものなので、使わない）。
+/// 作品どうしは左右しないので、いくつかを同時に比べる
+pub fn compare_owned_until(
+    wishes: &[Wish],
+    c: &Candidates,
+    threshold: f64,
+    links: Option<&Links>,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Vec<CheckRow> {
     let mut by_code: HashMap<&str, usize> = HashMap::new();
     let mut by_path: HashMap<String, usize> = HashMap::new();
     for (i, x) in c.list.iter().enumerate() {
@@ -213,8 +225,11 @@ pub fn compare_owned(wishes: &[Wish], c: &Candidates, threshold: f64, links: Opt
         }
         by_path.insert(ci_key(&x.path), i);
     }
-    let mut out = Vec::with_capacity(wishes.len());
-    for w in wishes {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+    crate::identify::parallel_map(wishes, threads, |w| {
+        if cancelled() {
+            return CheckRow::default();
+        }
         let (mut best, mut score, mut how, mut confirmed) = (None, 0.0, "", false);
         let same_path = links.and_then(|l| l.same_get(&w.code)).filter(|p| !p.is_empty());
         if let Some(i) = same_path.and_then(|p| by_path.get(&ci_key(p))) {
@@ -246,7 +261,7 @@ pub fn compare_owned(wishes: &[Wish], c: &Candidates, threshold: f64, links: Opt
         let matched = status != "notowned";
         // 「持っていない」でも 0.4 以上なら参考に「いちばん近い」を出す（判定の厳しさを下げるかの目安。最小 0.3 より少し上）
         let near = status == "notowned" && score >= 0.4;
-        out.push(CheckRow {
+        CheckRow {
             code: w.code.clone(),
             url: w.url.clone(),
             title: if w.title.is_empty() {
@@ -262,9 +277,8 @@ pub fn compare_owned(wishes: &[Wish], c: &Candidates, threshold: f64, links: Opt
             match_path: pick(matched, |x| &x.path),
             near_name: pick(near, |x| &x.name),
             near_path: pick(near, |x| &x.path),
-        });
-    }
-    out
+        }
+    })
 }
 
 // ---------- 確かめた対応 ----------

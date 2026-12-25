@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
 use std::path::{Component, Path};
+use std::time::{Duration, Instant};
 
 pub use crate::rename::same_or_under;
 
@@ -66,6 +67,17 @@ pub struct ImportPlan {
 
 /// 取り込みの計画。owned は持っている作品の 1 件。source は落としたアーカイブか、展開したフォルダ。だめなら Err（することがわかる文）
 pub fn import_plan(owned: &OwnedWork, source: &str, version: &str, game_dirs: &[String]) -> Result<ImportPlan, String> {
+    import_plan_with(owned, source, version, game_dirs, dedupe::saves_of)
+}
+
+/// import_plan の中身（saves_of：古い版のフォルダのセーブの数え方）
+fn import_plan_with(
+    owned: &OwnedWork,
+    source: &str,
+    version: &str,
+    game_dirs: &[String],
+    saves_of: impl FnOnce(&str) -> Option<SaveInfo>,
+) -> Result<ImportPlan, String> {
     let old = owned.path.trim_end_matches(SEP).to_string();
     if old.is_empty() || !Path::new(&old).exists() {
         return Err("古い版が見つかりません。「AS で更新を調べる」をやり直してください。".into());
@@ -107,6 +119,9 @@ pub fn import_plan(owned: &OwnedWork, source: &str, version: &str, game_dirs: &[
     }
 
     if is_file {
+        if ci_eq(&source, &old) {
+            return Err("選んだアーカイブは、今持っている古い版そのものです。新しい版のアーカイブを選んでください。".into());
+        }
         if let Some(why) = archive_problem(&source) {
             return Err(why.into());
         }
@@ -136,7 +151,7 @@ pub fn import_plan(owned: &OwnedWork, source: &str, version: &str, game_dirs: &[
     }
     Ok(ImportPlan {
         code: owned.code.clone(),
-        old_saves: if old_is_archive { None } else { dedupe::saves_of(&old) },
+        old_saves: if old_is_archive { None } else { saves_of(&old) },
         old_can_recycle: dedupe::recycle_available(&old),
         source_can_recycle: is_file && dedupe::recycle_available(&source),
         old_path: old,
@@ -343,7 +358,7 @@ pub struct NewVersion {
 }
 
 /// 取り込みの計画（持っている作品を状態ファイルから探してから）
-fn new_version_plan(app: &App, nv: &NewVersion) -> Result<ImportPlan, ApiError> {
+fn new_version_plan(app: &App, nv: &NewVersion, saves_of: impl FnOnce(&str) -> Option<SaveInfo>) -> Result<ImportPlan, ApiError> {
     let st = updates::read_now(app)?;
     let Some(o) = st.owned.iter().find(|o| ci_eq(&o.code, &nv.code)) else {
         return Err(ApiError::User(
@@ -351,7 +366,7 @@ fn new_version_plan(app: &App, nv: &NewVersion) -> Result<ImportPlan, ApiError> 
         ));
     };
     let s = settings::current(app)?;
-    let plan = import_plan(o, &nv.source, &nv.version, &s.game_dirs).map_err(ApiError::User)?;
+    let plan = import_plan_with(o, &nv.source, &nv.version, &s.game_dirs, saves_of).map_err(ApiError::User)?;
     app.assert_not_playing(std::slice::from_ref(&plan.old_path), "取り込んでください")?;
     Ok(plan)
 }
@@ -380,9 +395,27 @@ pub struct OldSaves {
     pub too_big: bool,
 }
 
+/// 下見で数えた古い版のセーブ（フォルダ・数えたとき・数）。版を 1 文字打つたびに下見するので、少しの間だけ使い回す
+pub type PreviewSaves = Option<(String, Instant, Option<SaveInfo>)>;
+const PREVIEW_SAVES_FOR: Duration = Duration::from_secs(60);
+
+/// 下見のためのセーブの数（取り込むときは使わず、数え直す）
+fn preview_saves(app: &App, old: &str) -> Option<SaveInfo> {
+    let mut last = app.preview_saves.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((path, at, saves)) = &*last
+        && ci_eq(path, old)
+        && at.elapsed() < PREVIEW_SAVES_FOR
+    {
+        return saves.clone();
+    }
+    let saves = dedupe::saves_of(old);
+    *last = Some((old.to_string(), Instant::now(), saves.clone()));
+    saves
+}
+
 /// 新しい版を取り込んだら何が起きるか（何も変えない）
 pub fn preview_new_version(app: &App, nv: &NewVersion) -> Result<NewVersionPreview, ApiError> {
-    let p = new_version_plan(app, nv)?;
+    let p = new_version_plan(app, nv, |old| preview_saves(app, old))?;
     Ok(NewVersionPreview {
         old_name: leaf(&p.old_path).to_string(),
         old_is_archive: p.old_is_archive,
@@ -465,7 +498,7 @@ pub fn start_new_version(app: &App, nv: &NewVersion, choice: ImportChoice) -> Re
     if app.jobs.is_busy() {
         return Err(ApiError::User(BUSY.into()));
     }
-    let plan = new_version_plan(app, nv)?;
+    let plan = new_version_plan(app, nv, dedupe::saves_of)?;
     let hard = choice.hard;
     let old_mode = if choice.recycle_old { "recycle" } else { "keep" }.to_string();
     let log_dir = app.paths.rename_logs.clone();

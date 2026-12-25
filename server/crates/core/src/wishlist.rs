@@ -33,7 +33,7 @@ static URL_KEY_RE: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"^(?
 static TITLE_KEY_RE: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"^(?:title|name)\n?\z").unwrap());
 
 /// 見つけた順に、RJ 番号ごとに 1 つ（作品名は最初に見つかった空でないもの）
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Collector {
     list: Vec<Wish>,
     index: HashMap<String, usize>,
@@ -59,6 +59,20 @@ impl Collector {
         };
         if !title.is_empty() && self.list[i].title.is_empty() {
             self.list[i].title = strip_dlsite_tail(title).trim().to_string();
+        }
+    }
+
+    /// ほかのファイルで見つけたものを、後ろにまとめる
+    fn merge(&mut self, other: Collector) {
+        for w in other.list {
+            match self.index.get(&w.code) {
+                None => {
+                    self.index.insert(w.code.clone(), self.list.len());
+                    self.list.push(w);
+                }
+                Some(&i) if self.list[i].title.is_empty() => self.list[i].title = w.title,
+                Some(_) => {}
+            }
         }
     }
 
@@ -106,37 +120,43 @@ impl Collector {
 
 /// 気になるリストのファイルを読み、DLsite の作品（RJ 番号のあるもの）を見つけた順に返す
 pub fn read_wishlist(files: &[String], folder: &str) -> Result<Vec<Wish>, String> {
+    // ブックマークのバックアップはたくさんあるので、いくつかを同時に読み、順番どおりにまとめる
+    let read = crate::identify::parallel_map(files, 8, |f| Some(read_file(f, folder)));
     let mut c = Collector::default();
-    for file in files {
-        let p = Path::new(file);
-        if !p.exists() {
-            return Err(format!("ファイルが見つかりません: {file}"));
-        }
-        let text = read_text(p).map_err(|e| format!("ファイルを読めません: {file}（{e}）"))?;
-        if text.is_empty() {
-            continue;
-        }
-        // ブラウザの Bookmarks ファイルでフォルダ指定があるときは、そのフォルダだけをたどる
-        if !folder.is_empty()
-            && let Ok(json) = serde_json::from_str::<Value>(&text)
-            && json.as_object().and_then(|o| get_ci(o, "roots")).is_some_and(truthy)
-        {
-            for node in folder_nodes(&json, folder) {
-                if let Some(children) = node.as_object().and_then(|o| get_ci(o, "children")) {
-                    c.walk(children);
-                }
-            }
-            continue;
-        }
-        let t = text.trim_start();
-        if (t.starts_with('{') || t.starts_with('['))
-            && let Ok(json) = serde_json::from_str::<Value>(&text)
-        {
-            c.walk(&json);
-        }
-        c.scan_lines(&text);
+    for r in read {
+        c.merge(r.expect("全部読む")?);
     }
     Ok(c.list)
+}
+
+fn read_file(file: &str, folder: &str) -> Result<Collector, String> {
+    let mut c = Collector::default();
+    let p = Path::new(file);
+    if !p.exists() {
+        return Err(format!("ファイルが見つかりません: {file}"));
+    }
+    let text = read_text(p).map_err(|e| format!("ファイルを読めません: {file}（{e}）"))?;
+    let t = text.trim_start();
+    if (t.starts_with('{') || t.starts_with('['))
+        && let Ok(json) = serde_json::from_str::<Value>(&text)
+    {
+        // ブラウザの Bookmarks ファイルは、URL がどれも url の項目にあるので、行は見ない（フォルダ指定があるときは、そのフォルダだけをたどる）
+        if json.as_object().and_then(|o| get_ci(o, "roots")).is_some_and(truthy) {
+            if folder.is_empty() {
+                c.walk(&json);
+            } else {
+                for node in folder_nodes(&json, folder) {
+                    if let Some(children) = node.as_object().and_then(|o| get_ci(o, "children")) {
+                        c.walk(children);
+                    }
+                }
+            }
+            return Ok(c);
+        }
+        c.walk(&json);
+    }
+    c.scan_lines(&text);
+    Ok(c)
 }
 
 /// .NET Framework の HttpUtility.HtmlDecode と同じ戻し方。
@@ -245,6 +265,32 @@ mod tests {
         for (inp, want) in cases {
             assert_eq!(html_decode(inp), want, "{inp}");
         }
+    }
+
+    #[test]
+    fn files_are_merged_in_order() {
+        let d = temp_dir("wish-merge");
+        let w = |name: &str, titles: &[(&str, &str)]| {
+            let nodes: Vec<Value> = titles
+                .iter()
+                .map(|(c, t)| serde_json::json!({ "type": "url", "name": t, "url": format!("https://www.dlsite.com/maniax/work/=/product_id/{c}.html") }))
+                .collect();
+            let p = d.join(name);
+            std::fs::write(
+                &p,
+                serde_json::json!({ "roots": { "bookmark_bar": { "children": nodes } } }).to_string(),
+            )
+            .unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        // 番号ごとに 1 つ。作品名は、最初に見つかった空でないもの
+        let files = [
+            w("1", &[("RJ01000001", ""), ("RJ01000002", "二")]),
+            w("2", &[("RJ01000003", "三"), ("RJ01000001", "一"), ("RJ01000002", "別の名前")]),
+        ];
+        let got = read_wishlist(&files, "").unwrap();
+        let got: Vec<(&str, &str)> = got.iter().map(|w| (w.code.as_str(), w.title.as_str())).collect();
+        assert_eq!(got, [("RJ01000001", "一"), ("RJ01000002", "二"), ("RJ01000003", "三")]);
     }
 
     #[test]

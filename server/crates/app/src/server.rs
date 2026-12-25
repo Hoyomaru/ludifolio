@@ -116,6 +116,7 @@ pub struct Life {
 }
 
 pub use ludifolio_core::error::ApiError;
+pub use ludifolio_core::fsx::BrokenCopy;
 
 /// 裏の処理の後始末（処理の種類ごと。終わったあとにサーバーの中で 1 回だけ呼ぶ。結果を受けて新しい結果を返す）。
 /// 2 つ目は処理が JobCtx::keep で渡した中身（なければ None）
@@ -146,6 +147,8 @@ pub struct App {
     pub dedupe: Mutex<crate::tools::DedupeState>,
     /// ブックマークを書き換える下見（まとめて追加・まとめる）
     pub plans: Mutex<crate::bookmark_tools::Plans>,
+    /// 取り込みの下見で数えた、古い版のセーブ
+    pub preview_saves: Mutex<crate::import::PreviewSaves>,
     finishers: HashMap<&'static str, Finisher>,
 }
 
@@ -179,6 +182,7 @@ impl App {
             rename: Mutex::default(),
             dedupe: Mutex::default(),
             plans: Mutex::default(),
+            preview_saves: Mutex::default(),
             finishers: HashMap::new(),
         };
         crate::check::register_finishers(&mut app);
@@ -470,9 +474,20 @@ pub fn ping(app: &App) -> Option<Pong> {
     let shown = life.show_requests;
     drop(life);
     Some(Pong {
-        broken: fsx::broken_copies(&app.paths.data_dir, app.started_at),
+        broken: broken_files(app),
         shown,
     })
+}
+
+/// 起動してから、読めなかった保存ファイルを横に写したもの（画面が帯で知らせる）
+pub fn broken_files(app: &App) -> Vec<fsx::BrokenCopy> {
+    fsx::broken_copies(&app.paths.data_dir, app.started_at)
+}
+
+/// 保存の置き場（data）をエクスプローラーで開く
+pub fn open_data_dir(app: &App) -> Result<(), ApiError> {
+    platform::sys::shell_open("explorer.exe", Some(&format!("\"{}\"", app.paths.data_dir.display())));
+    Ok(())
 }
 
 /// 裏の処理の様子（その処理がなければ None）。終わっていれば、後始末を済ませてから結果ごと返す

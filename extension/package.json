@@ -2,7 +2,7 @@
   "name": "ludifolio-extension",
   "description": "Edge の拡張機能「Ludifolio」（AS Patch Finder とブックマーク係）。WXT で組み立てる",
   "private": true,
-  "version": "4.4.0",
+  "version": "4.4.1",
   "type": "module",
   "scripts": {
     "build": "wxt build",

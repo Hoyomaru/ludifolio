@@ -8,7 +8,7 @@
 
 use crate::api::{Api, open_in_edge};
 use crate::bookmark_ops::{self, Write, WritePage};
-use crate::check_model::{self as m, Data, Row, STATUSES};
+use crate::check_model::{self as m, Data, Only, Row, STATUSES};
 use crate::job::{self, Job, JobPage};
 use crate::library::Navigate;
 use crate::library_model::{dlsite_url, safe_url, when_text};
@@ -30,6 +30,11 @@ const POLL: Duration = Duration::from_secs(5);
 
 /// 一覧に最初に出す行の数（web の ROW_LIMIT と同じ）
 const ROW_LIMIT: usize = 300;
+
+/// AS の欄の幅
+fn as_width(next: bool) -> f32 {
+    if next { 420. } else { 150. }
+}
 
 /// 画面の上の帯（web の banner。key が同じものは置き換える）
 struct Notice {
@@ -59,8 +64,8 @@ pub struct CheckPage {
     /// 絞り込んで並べた行（data.rows の番号）
     rows: Vec<usize>,
     search: Entity<InputState>,
-    /// 判定の絞り込み（None なら全部）
-    only: Option<&'static str>,
+    /// 一覧の絞り込み（None なら全部）
+    only: Option<Only>,
     limit: usize,
     /// 詳しい欄を開いている作品
     open: Option<String>,
@@ -507,11 +512,16 @@ impl CheckPage {
     fn chips(&self, d: &Data, cx: &mut Context<Self>) -> Div {
         let n = m::summary(&d.rows);
         let mut row = div().flex().flex_wrap().items_center().gap_2();
-        for (i, key) in STATUSES.into_iter().enumerate() {
+        let mut chips: Vec<(Only, usize)> = STATUSES.into_iter().zip(n).map(|(s, n)| (Only::Status(s), n)).collect();
+        // AS の結果があるときだけ：まだ持っていなくて、AS で見つかった作品
+        if d.has_as() {
+            chips.extend([Only::Next, Only::NextPatch].map(|o| (o, d.rows.iter().filter(|r| o.matches(r)).count())));
+        }
+        for (i, (key, count)) in chips.into_iter().enumerate() {
             let on = self.only == Some(key);
             row = row.child(
                 Button::new(("chip", i))
-                    .label(format!("{} {}", m::status_label(key), n[i]))
+                    .label(format!("{} {count}", key.label()))
                     .small()
                     .when(on, |b| b.primary())
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -606,7 +616,36 @@ impl CheckPage {
 
     // ---------- 一覧 ----------
 
-    fn table_head(has_as: bool) -> Div {
+    /// AS の結果の欄。次の候補を見ているときは、手元の候補の場所も使って大きく出す
+    fn as_cell(&self, ix: usize, r: &Row, next: bool, cx: &mut Context<Self>) -> Div {
+        let Some(a) = &r.as_cell else { return div() };
+        let mut cell = div().flex().flex_wrap().items_center().gap_1().child(m::as_text(a));
+        if a.patch {
+            cell = cell.child(ui::tag("翻訳あり", Some(ui::ok_soft()), ui::ok_color(), None, true));
+        }
+        if !a.mark.is_empty() {
+            cell = cell.child(ui::tag(a.mark.clone(), Some(ui::line()), ui::muted(), None, false));
+        }
+        if a.found && a.by_title {
+            cell = cell.child(ui::tag(
+                "作品名で見つかった（要確認）",
+                Some(ui::warn_soft()),
+                ui::warn(),
+                None,
+                false,
+            ));
+        }
+        cell.when_some(safe_url(&a.url).filter(|_| next), |c, url| {
+            c.child(
+                Button::new(("as-open", ix))
+                    .label("AS を開く")
+                    .xsmall()
+                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
+            )
+        })
+    }
+
+    fn table_head(has_as: bool, next: bool) -> Div {
         div()
             .flex()
             .items_center()
@@ -620,9 +659,11 @@ impl CheckPage {
             .font_weight(FontWeight::SEMIBOLD)
             .child(div().w(px(150.)).flex_none().child("判定"))
             .child(div().flex_1().child("作品"))
-            .child(div().w(px(240.)).flex_none().child("手元の候補"))
-            .child(div().w(px(44.)).flex_none().child("似かた"))
-            .when(has_as, |d| d.child(div().w(px(120.)).flex_none().child("AS")))
+            .when(!next, |d| {
+                d.child(div().w(px(240.)).flex_none().child("手元の候補"))
+                    .child(div().w(px(44.)).flex_none().child("似かた"))
+            })
+            .when(has_as, |d| d.child(div().w(px(as_width(next))).flex_none().child("AS")))
             .child(div().w(px(36.)).flex_none().child("消す"))
     }
 
@@ -639,6 +680,7 @@ impl CheckPage {
     fn row_line(&self, ix: usize, r: &Row, d: &Data, has_as: bool, cx: &mut Context<Self>) -> Div {
         let is_open = self.open.as_deref() == Some(r.code.as_str());
         let code = r.code.clone();
+        let next = self.only.is_some_and(Only::is_next);
         let cand = if !r.match_name.is_empty() {
             div().truncate().child(r.match_name.clone())
         } else if !r.near.is_empty() {
@@ -703,20 +745,22 @@ impl CheckPage {
                             .child(r.code.clone()),
                     ),
             )
-            .child(div().w(px(240.)).flex_none().min_w_0().child(cand))
-            .child(
-                div()
-                    .w(px(44.))
-                    .flex_none()
-                    .child(if r.has_cand() { m::score_word(r.score, d.threshold) } else { "" }),
-            )
+            .when(!next, |line| {
+                line.child(div().w(px(240.)).flex_none().min_w_0().child(cand))
+                    .child(
+                        div()
+                            .w(px(44.))
+                            .flex_none()
+                            .child(if r.has_cand() { m::score_word(r.score, d.threshold) } else { "" }),
+                    )
+            })
             .when(has_as, |line| {
                 line.child(
                     div()
-                        .w(px(120.))
+                        .w(px(as_width(next)))
                         .flex_none()
-                        .truncate()
-                        .child(r.as_cell.as_ref().map(m::as_text).unwrap_or_default()),
+                        .min_w_0()
+                        .child(self.as_cell(ix, r, next, cx)),
                 )
             })
             .child(div().w(px(36.)).flex_none().child(del))
@@ -820,7 +864,8 @@ impl CheckPage {
             return Self::empty_box().child(ui::help("当てはまる作品はありません。"));
         }
         let has_as = d.has_as();
-        let mut list = div().flex().flex_col().child(Self::table_head(has_as));
+        let next = self.only.is_some_and(Only::is_next);
+        let mut list = div().flex().flex_col().child(Self::table_head(has_as, next));
         for &ix in self.rows.iter().take(self.limit) {
             let r = &d.rows[ix];
             list = list.child(self.row_line(ix, r, d, has_as, cx));
@@ -1084,7 +1129,7 @@ mod tests {
         assert_eq!(codes(cx, &page), vec![NONE.to_string()]);
         act(cx, w, &page, |p, window, cx| {
             p.search.update(cx, |st, cx| st.set_value("", window, cx));
-            p.only = Some("maybe");
+            p.only = Some(crate::check_model::Only::Status("maybe"));
             p.refresh_rows(cx);
         });
         assert_eq!(codes(cx, &page), vec![DAWN.to_string()]);

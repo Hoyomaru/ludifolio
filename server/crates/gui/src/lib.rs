@@ -3,6 +3,7 @@
 // 窓を閉じるまで動き、閉じたらサーバーもすぐ終わる（exe の main.rs が終わる合図を出す）。
 // 2 つ目の起動が「窓を前に出して」と頼んだら（POST /api/show）、窓を前に出す
 
+mod add_work;
 mod api;
 mod bookmark_ops;
 mod bookmark_page;

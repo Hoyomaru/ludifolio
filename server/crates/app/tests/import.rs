@@ -272,6 +272,94 @@ fn import_stops_before_placing_when_log_is_unwritable() {
     assert!(c.new.exists());
 }
 
+/// 新しく手に入れた作品：番号・作品名・版の名前でゲームフォルダに置き、ライブラリと照らし合わせにも出る
+#[test]
+#[cfg_attr(not(windows), ignore = "ごみ箱へ送れる場所かを見るのは Windows だけ")]
+fn new_work_is_placed_and_listed() {
+    use ludifolio_app::import::{NewWork, NewWorkChoice};
+    let t = temp_dir("new-work");
+    let data = t.join("new-work");
+    let games = t.join("ゲーム-new-work");
+    let bm = t.join("export").join("Bookmarks");
+    write(&games.join("架空の冒険2 v1.02 [RJ01000001]").join("Game.exe"), "x");
+    new_test_bookmarks(&bm, false);
+    new_check_data(&data, &bm, &[&games], false);
+    write_fake_dlsite(
+        &data,
+        &json!({ "titles": { "RJ01000009": "どこにもない作品" },
+                 "info": { "RJ01000009": { "work_name": "どこにもない作品", "work_image": "//img.dlsite.jp/x/RJ01000009_img_main.jpg" } } }),
+    );
+    let srv = Srv::start(&data, |a| {
+        a.fake_dlsite = true;
+        a.no_recycle = true;
+    });
+    srv.job(library::start_collect);
+    srv.job(|app| ludifolio_app::check::start_run(app, false));
+    let zip = new_zip(
+        &t.join("dl").join("RJ01000009_v1.10.zip"),
+        &[("作品/Game.exe", "new"), ("作品/www/index.html", "h")],
+    );
+
+    // It: 名前から番号と版を読み、作品名は気になるリストから入れる
+    let g = srv.read(|app| ludifolio_app::import::guess_new_work(app, &s(&zip)));
+    assert_eq!(
+        (g.code.as_str(), g.title.as_str(), g.version.as_str()),
+        ("RJ01000009", "どこにもない作品", "1.10")
+    );
+    assert_eq!(
+        srv.job(|app| ludifolio_app::import::start_new_work_title(app, "RJ01000009")).title,
+        "どこにもない作品"
+    );
+
+    // It: 下見は何も変えない。取り込むと、二重のフォルダにせずに置く
+    let w = NewWork {
+        source: s(&zip),
+        code: g.code,
+        title: g.title,
+        version: g.version,
+        game_dir: s(&games),
+    };
+    let p = srv.read(|app| ludifolio_app::import::preview_new_work(app, &w));
+    assert_eq!((p.new_name.as_str(), p.same.len()), ("RJ01000009 どこにもない作品 v1.10", 0));
+    let new = games.join(&p.new_name);
+    assert!(!new.exists());
+    let choice = NewWorkChoice {
+        recycle_archive: true,
+        get_cover: true,
+        ..Default::default()
+    };
+    let r = srv.job(|app| ludifolio_app::import::start_new_work(app, &w, choice.clone()));
+    assert!(r.notes.is_empty(), "{:?}", r.notes);
+    assert!(r.got_cover && r.archive_removed && !zip.exists());
+    assert_eq!(std::fs::read_to_string(new.join("Game.exe")).unwrap(), "new");
+    assert_eq!(std::fs::read_dir(&games).unwrap().count(), 2);
+
+    // It: 集め直さなくても、ライブラリに出る。照らし合わせでも「持っている」になる
+    let it = srv.read(library::view).items.into_iter().find(|i| i.path == s(&new)).unwrap();
+    assert_eq!((it.code.as_str(), it.version.as_str()), ("RJ01000009", "1.10"));
+    assert!(it.size > 0 && it.cover.is_some());
+    let row = srv
+        .read(ludifolio_app::check::view)
+        .rows
+        .into_iter()
+        .find(|r| r.code == "RJ01000009")
+        .unwrap();
+    assert_eq!((row.status.as_str(), row.match_path), ("owned", s(&new)));
+
+    // It: 同じ番号をもう 1 つ取り込もうとすると、下見で知らせる。ゲームのないアーカイブは断り、何も残さない
+    let patch = new_zip(&t.join("dl").join("patch.zip"), &[("patch/readme.txt", "x")]);
+    let w2 = NewWork {
+        source: s(&patch),
+        version: "1.20".into(),
+        ..w
+    };
+    assert_eq!(srv.read(|app| ludifolio_app::import::preview_new_work(app, &w2)).same, [s(&new)]);
+    let (_, j) = srv.job_view(|app| ludifolio_app::import::start_new_work(app, &w2, choice));
+    assert!(j.error.contains("ゲームが見つかりませんでした"), "{j:?}");
+    assert_eq!(std::fs::read_dir(&games).unwrap().count(), 2);
+    assert!(patch.exists());
+}
+
 #[test]
 fn import_archive_with_password() {
     let c = start_import("import-pass", false, |_| {});

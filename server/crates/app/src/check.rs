@@ -74,6 +74,24 @@ pub fn matched_paths(app: &App) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// 作品（code）を取り込んだあと：照らし合わせの行を「持っている」にする（次に照らし合わせ直すと、同じ結果になる）
+pub fn mark_owned(app: &App, code: &str, path: &str) {
+    if code.is_empty() {
+        return;
+    }
+    let mut st = app.check();
+    for r in st.results.iter_mut().flatten().filter(|r| ci_eq(&r.code, code)) {
+        r.status = "owned";
+        r.score = 1.0;
+        r.how = "RJ番号が一致";
+        r.confirmed = false;
+        r.match_name = owned::leaf(path).to_string();
+        r.match_path = path.to_string();
+        r.near_name.clear();
+        r.near_path.clear();
+    }
+}
+
 /// 照らし合わせの結果（まだなら None）
 pub fn results(app: &App) -> Option<Vec<CheckRow>> {
     app.check().results.clone()

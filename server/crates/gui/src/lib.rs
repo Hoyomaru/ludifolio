@@ -9,6 +9,7 @@ mod bookmark_page;
 mod bookmark_page_model;
 mod check;
 mod check_model;
+mod covers;
 mod dedupe;
 mod dedupe_model;
 mod job;

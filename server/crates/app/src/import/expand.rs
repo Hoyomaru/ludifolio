@@ -208,7 +208,7 @@ struct ExtractOut {
 }
 
 /// バイト列を行に分ける（.NET の ReadLine と同じく \r・\n・\r\n で区切る）。区切りごとに send を呼ぶ
-fn read_lines(mut r: impl Read, mut send: impl FnMut(String)) {
+fn read_lines(mut r: impl Read, decode: fn(&[u8]) -> String, mut send: impl FnMut(String)) {
     let mut r = BufReader::new(&mut r);
     let mut line: Vec<u8> = Vec::new();
     let mut after_cr = false;
@@ -225,7 +225,7 @@ fn read_lines(mut r: impl Read, mut send: impl FnMut(String)) {
             }
             after_cr = b == b'\r';
             if b == b'\r' || b == b'\n' {
-                send(sys::decode_oem(&line));
+                send(decode(&line));
                 line.clear();
             } else {
                 line.push(b);
@@ -233,22 +233,32 @@ fn read_lines(mut r: impl Read, mut send: impl FnMut(String)) {
         }
     }
     if !line.is_empty() {
-        send(sys::decode_oem(&line));
+        send(decode(&line));
     }
 }
 
 /// 展開のコマンドを動かす。標準出力・標準エラーの行のうち progress（大文字小文字を区別しない頭）に当たるものを数えて進める。
-/// 「やめる」が頼まれたら止めて Err(Cancelled)
-fn run_extract(exe: &str, args: &[&str], prog: &mut Prog, progress: Option<&str>) -> Result<ExtractOut, JobError> {
-    // パスワードを聞かれても答えない（標準入力は空）
+/// 「やめる」が頼まれたら止めて Err(Cancelled)。
+/// password は、聞かれたときに標準入力で答えるもの（ほかのアプリから見えるコマンドの引数には書かない）。None なら答えない。
+/// 渡すときは文字を UTF-8 でやりとりする（-sccUTF-8 を付けて呼ぶ）
+fn run_extract(exe: &str, args: &[&str], prog: &mut Prog, progress: Option<&str>, password: Option<&str>) -> Result<ExtractOut, JobError> {
     let mut child = Command::new(exe)
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(if password.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .hide_window()
         .spawn()
         .map_err(|e| JobError::User(format!("展開のコマンドを動かせません（{}）。{OTHER_TOOL}", fsx::error_text(&e))))?;
+    if let (Some(mut to), Some(p)) = (child.stdin.take(), password) {
+        // 聞く前に終わったとき（名前が違うなど）は書けないが、そのときは終わり方でわかる
+        let _ = to.write_all(format!("{p}\n").as_bytes());
+    }
+    let decode = if password.is_some() {
+        |b: &[u8]| String::from_utf8_lossy(b).into_owned()
+    } else {
+        sys::decode_oem
+    };
     let (tx, rx) = mpsc::channel::<(usize, Option<String>)>();
     let mut readers = Vec::new();
     for (k, pipe) in [
@@ -258,7 +268,7 @@ fn run_extract(exe: &str, args: &[&str], prog: &mut Prog, progress: Option<&str>
         let tx = tx.clone();
         readers.push(std::thread::spawn(move || {
             if let Some(p) = pipe {
-                read_lines(p, |l| {
+                read_lines(p, decode, |l| {
                     let _ = tx.send((k, Some(l)));
                 });
             }
@@ -290,7 +300,7 @@ fn run_extract(exe: &str, args: &[&str], prog: &mut Prog, progress: Option<&str>
                     if errs.len() > 30 {
                         errs.remove(0);
                     }
-                } else if !line.trim().is_empty() {
+                } else if !line.trim().is_empty() && !line.contains("Enter password") {
                     out_count += 1;
                 }
             }
@@ -438,19 +448,19 @@ fn expand_zip(archive: &str, dest: &str, prog: &mut Prog, password: &str) -> Res
 
 /// 7-Zip（NanaZip）で展開する。パスワードがないときは -p に違う文字を渡しておき、パスワード付きは聞かずに失敗させる
 fn expand_seven_zip(exe: &str, archive: &str, dest: &str, prog: &mut Prog, password: &str) -> Result<(), JobError> {
-    let (pass, locked) = if password.is_empty() {
-        ("-pX".to_string(), NEED_PASSWORD)
+    let (pass, answer, locked) = if password.is_empty() {
+        ("-pX", None, NEED_PASSWORD)
     } else {
-        (format!("-p{password}"), WRONG_PASSWORD)
+        ("-sccUTF-8", Some(password), WRONG_PASSWORD)
     };
-    let list = run_extract(exe, &["l", "-ba", &pass, archive], prog, None)?;
+    let list = run_extract(exe, &["l", "-ba", pass, archive], prog, None, answer)?;
     if list.code != 0 {
         return Err(JobError::User(expand_error(&list.err, locked)));
     }
     prog.set_total(list.out_count);
     fs::create_dir_all(dest).map_err(|e| JobError::User(fsx::error_text(&e)))?;
     let out = format!("-o{dest}");
-    let r = run_extract(exe, &["x", "-y", "-bb1", "-bsp0", &pass, &out, archive], prog, Some("- "))?;
+    let r = run_extract(exe, &["x", "-y", "-bb1", "-bsp0", pass, &out, archive], prog, Some("- "), answer)?;
     if r.code != 0 {
         return Err(JobError::User(expand_error(&r.err, locked)));
     }
@@ -462,13 +472,13 @@ fn expand_tar(exe: &str, archive: &str, dest: &str, prog: &mut Prog) -> Result<(
     let locked = format!(
         "パスワード付きの 7z・rar を展開するには、7-Zip か NanaZip が要ります。入れてからもう一度「取り込む」を押すか、{OTHER_TOOL}"
     );
-    let list = run_extract(exe, &["-tf", archive], prog, None)?;
+    let list = run_extract(exe, &["-tf", archive], prog, None, None)?;
     if list.code != 0 {
         return Err(JobError::User(expand_error(&list.err, &locked)));
     }
     prog.set_total(list.out_count);
     fs::create_dir_all(dest).map_err(|e| JobError::User(fsx::error_text(&e)))?;
-    let r = run_extract(exe, &["-xvf", archive, "-C", dest], prog, Some("x "))?;
+    let r = run_extract(exe, &["-xvf", archive, "-C", dest], prog, Some("x "), None)?;
     if r.code != 0 {
         return Err(JobError::User(expand_error(&r.err, &locked)));
     }
@@ -491,11 +501,59 @@ pub(super) fn expand_archive(archive: &str, dest: &str, prog: &mut Prog, seven_z
     match r {
         Ok(()) => {
             prog.finish();
+            mark_from_net(archive, dest);
             Ok(())
         }
         Err(e) => {
             remove_temp(dest);
             Err(e)
+        }
+    }
+}
+
+/// ネットから来た印を付けるファイル（起動できるもの）。dll には付けない（.NET のゲームは、印のある dll を読めずに動かないことがある）
+const RUNNABLE_EXT: [&str; 8] = ["exe", "com", "scr", "msi", "bat", "cmd", "lnk", "hta"];
+
+/// アーカイブに「ネットから来た」印（Zone.Identifier）があれば、展開した中の起動できるファイルにも付ける。
+/// エクスプローラーで展開したときと同じく、はじめて起動するときに Windows（SmartScreen）が確かめられるように。
+/// 印は代わりのストリームなので、NTFS でなければ付かない（付けられなくても、取り込みは続ける）
+fn mark_from_net(archive: &str, dest: &str) {
+    let Ok(mark) = fs::read(format!("{archive}:Zone.Identifier")) else {
+        return;
+    };
+    // 3 がインターネット、4 が制限付きサイト
+    let Some(zone) = String::from_utf8_lossy(&mark)
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("ZoneId=").and_then(|n| n.trim().parse::<u8>().ok()))
+        .filter(|z| *z >= 3)
+    else {
+        return;
+    };
+    // 落とした場所（URL）は引き継がない
+    let text = format!("[ZoneTransfer]\r\nZoneId={zone}\r\n");
+    let mut stack = vec![std::path::PathBuf::from(dest)];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let (path, Ok(t)) = (e.path(), e.file_type()) else { continue };
+            if t.is_dir() {
+                stack.push(path);
+            } else if t.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|x| RUNNABLE_EXT.iter().any(|r| x.eq_ignore_ascii_case(r)))
+            {
+                let modified = e.metadata().and_then(|m| m.modified());
+                let mut stream = path.clone().into_os_string();
+                stream.push(":Zone.Identifier");
+                // 印を書くと更新日時が今になるので、元に戻す
+                if fs::write(&stream, &text).is_ok()
+                    && let Ok(at) = modified
+                    && let Ok(f) = fs::OpenOptions::new().write(true).open(&path)
+                {
+                    let _ = f.set_modified(at);
+                }
+            }
         }
     }
 }
@@ -587,8 +645,62 @@ mod tests {
     #[test]
     fn lines_like_dotnet() {
         let mut got = Vec::new();
-        read_lines(&b"a\r\nb\rc\n\nd"[..], |l| got.push(l));
+        read_lines(&b"a\r\nb\rc\n\nd"[..], sys::decode_oem, |l| got.push(l));
         assert_eq!(got, ["a", "b", "c", "", "d"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn mark_from_net_is_carried_to_programs() {
+        let d = temp_dir("import-zone");
+        let zip = d.join("作品 v1.10.zip");
+        make_zip(&zip, &[("作品/Game.exe", "new"), ("作品/lib.dll", "d"), ("作品/readme.txt", "r")]);
+        let zone = |p: &Path| fs::read_to_string(format!("{}:Zone.Identifier", p.display())).ok();
+        let expand = |name: &str| {
+            let dest = d.join(name);
+            expand_archive(&s(&zip), &s(&dest), &mut none(), &SevenZip::Use(None), "").unwrap();
+            dest.join("作品")
+        };
+        // 印のないアーカイブなら付けない
+        assert_eq!(zone(&expand("a").join("Game.exe")), None);
+        fs::write(
+            format!("{}:Zone.Identifier", zip.display()),
+            "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.invalid/x\r\n",
+        )
+        .unwrap();
+        let out = expand("b");
+        // 起動できるものだけに付け、落とした場所は書かない。中身と日時はそのまま
+        assert_eq!(zone(&out.join("Game.exe")).as_deref(), Some("[ZoneTransfer]\r\nZoneId=3\r\n"));
+        assert_eq!((zone(&out.join("lib.dll")), zone(&out.join("readme.txt"))), (None, None));
+        assert_eq!(fs::read_to_string(out.join("Game.exe")).unwrap(), "new");
+        let at = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
+        assert_eq!(at(&out.join("Game.exe")), at(&out.join("readme.txt")));
+    }
+
+    /// 本物の 7-Zip・NanaZip でパスワード付きを展開する（入っていなければ何もしない）
+    #[cfg(windows)]
+    #[test]
+    fn real_seven_zip_takes_the_password() {
+        let Some(exe) = seven_zip_path() else { return };
+        let d = temp_dir("import-7z-password");
+        fs::write(d.join("Game.exe"), "new").unwrap();
+        let archive = s(&d.join("作品 v1.10.7z"));
+        let r = Command::new(&exe)
+            .args(["a", "-mhe=on", "-pひみつ♥ 1", &archive, &s(&d.join("Game.exe"))])
+            .stdout(Stdio::null())
+            .hide_window()
+            .status()
+            .unwrap();
+        assert!(r.success());
+        let run = |name: &str, password: &str| {
+            let dest = d.join(name);
+            let mut prog = none();
+            let r = expand_archive(&archive, &s(&dest), &mut prog, &SevenZip::Auto, password);
+            r.map(|()| (fs::read_to_string(dest.join("Game.exe")).unwrap(), prog.total))
+        };
+        assert_eq!(run("a", "ひみつ♥ 1").ok(), Some(("new".to_string(), 1)));
+        assert_eq!(user_err(run("b", "ちがう").map(|_| ())), WRONG_PASSWORD);
+        assert_eq!(user_err(run("c", "").map(|_| ())), NEED_PASSWORD);
     }
 
     #[test]

@@ -833,10 +833,10 @@ impl CheckPage {
             l.child(
                 div().mt_2().child(
                     Button::new("more")
-                        .label(format!("残りも表示（{rest} 作品）"))
+                        .label(format!("続きを表示（残り {rest} 作品）"))
                         .small()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.limit = usize::MAX;
+                            this.limit += ROW_LIMIT;
                             cx.notify();
                         })),
                 ),

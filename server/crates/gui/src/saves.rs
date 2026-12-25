@@ -12,7 +12,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ludifolio_app::tools::{RestorePreview, SaveBackupView, SavesRestored};
 
-/// 一度に描く数（残りは「残りも表示」で出す）
+/// 一度に描く数（続きは「続きを表示」で、この数ずつ出す）
 const ROW_LIMIT: usize = 50;
 
 /// 戻す前に確かめる欄
@@ -282,10 +282,10 @@ impl Render for SavesPanel {
             d.child(
                 div().child(
                     Button::new("s-more")
-                        .label(format!("残りも表示（{left}）"))
+                        .label(format!("続きを表示（残り {left} 件）"))
                         .small()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.limit = usize::MAX;
+                            this.limit += ROW_LIMIT;
                             cx.notify();
                         })),
                 ),

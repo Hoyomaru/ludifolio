@@ -236,7 +236,9 @@ fn stamp_of(path: &str) -> Option<(u64, i64)> {
     Some((m.len(), DateTime::<Local>::from(at).timestamp_millis()))
 }
 
-/// src を dst に写す（dst があれば置き換える）。大きさも確かめる
+/// src を dst に写す（dst があれば置き換える）。大きさも確かめる。
+/// 更新日時も合わせる：戻したファイルが、先に当てたパッチから見て「あとで変わったもの」にならないように
+/// （Windows では写すときに付いてくるが、ほかの OS では今になる）
 fn put_file(src: &str, dst: &str) -> Result<(), String> {
     if let Ok(m) = fs::metadata(dst)
         && m.permissions().readonly()
@@ -247,6 +249,11 @@ fn put_file(src: &str, dst: &str) -> Result<(), String> {
     fs::copy(src, dst).map_err(|e| fsx::error_text(&e))?;
     if fs::metadata(src).map(|m| m.len()).ok() != fs::metadata(dst).map(|m| m.len()).ok() {
         return Err("写したファイルの大きさが合いません".into());
+    }
+    if let Ok(t) = fs::metadata(src).and_then(|m| m.modified())
+        && fs::metadata(dst).and_then(|m| m.modified()).ok() != Some(t)
+    {
+        let _ = fs::File::options().write(true).open(dst).and_then(|f| f.set_modified(t));
     }
     Ok(())
 }

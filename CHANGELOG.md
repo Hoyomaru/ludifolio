@@ -6,6 +6,16 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.5.0] - 2026-12-26
+
+Ludifolio を新しくしたあと、拡張機能の「再読み込み」を押さなくてよくした版です。
+
+- 拡張機能の版が 4.5.0 になります。この版に上げるときだけは、これまでどおり `edge://extensions` で「Ludifolio」の「再読み込み」を押します。次の版からは、押さなくても新しくなります
+
+### 追加
+
+- Ludifolio を新しくしたあと、Ludifolio から AS や DLsite を開くと、拡張機能が自分で新しい版に切り替わり、そのページを開き直すようにしました（前は「拡張機能が古いままです」と出て、手で「再読み込み」を押す必要がありました）。別のタブで自動検索をしている間は切り替えず、そのことを知らせます（[拡張機能](docs/extension.md#入れ方更新)）
+
 ## [4.4.1] - 2026-12-26
 
 分割した rar が、中身の欠けたまま取り込まれることがある不具合を直した版です（7-Zip も NanaZip も入っていない PC だけで起きます）。
@@ -258,7 +268,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.4.1...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.5.0...HEAD
+[4.5.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.4.1...v4.5.0
 [4.4.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.4.0...v4.4.1
 [4.4.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.2...v4.3.0

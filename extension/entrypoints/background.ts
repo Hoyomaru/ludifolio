@@ -1,17 +1,22 @@
 // Ludifolio の service worker。
 // - ブックマーク係：お気に入りを実際に書き換える。entrypoints/bookmark-panel.content.ts からの「plan」（何をするか数える）と「apply」（書き換える）だけを受け付ける。
 // - AS Patch Finder：lib/apf/fetch.ts から頼まれた通信（決まった 2 つの行き先だけ）。
+// - 拡張機能が古いままのとき、自分を読み込み直して、頼まれたページを開き直す（lib/self-update.ts）。
 // WXT が組み立てて background.js（service worker）にする。受け口を付けるのは main の中（組み立てのときに、このファイルを読むため）
 import { type Browser, browser } from 'wxt/browser';
 import type { ApfFetchRequest, ApfFetchResponse } from '../lib/apf/fetch';
 import {
   type BookmarkDone, type BookmarkPayload, type BookmarkRequest, type BookmarkResponse, isTrustedSender, parsePayload, planOps,
 } from '../lib/bookmark-ops';
+import { reopenAfterUpdate, type SelfUpdateRequest, selfUpdate } from '../lib/self-update';
 
 type Sender = Browser.runtime.MessageSender;
 
 // この拡張機能の content script で、Ludifolio が開く www.dlsite.com/maniax/ のページからの頼みだけ受け付ける
 const fromDlsite = (sender: Sender) => isTrustedSender(sender, browser.runtime.id);
+
+// お気に入りを書き換えている途中の数（途中で自分を読み込み直さないため）
+let writing = 0;
 
 async function apply(payload: BookmarkPayload): Promise<BookmarkResponse> {
   const plan = planOps(await browser.bookmarks.getTree(), payload);
@@ -79,9 +84,21 @@ async function apfFetch(req: ApfFetchRequest): Promise<ApfFetchResponse> {
   }
 }
 
+// 読み込み直しを頼めるのは、Ludifolio が開くページ（AS と DLsite）で動くこの拡張機能の content script だけ。開き直すのも、そのページだけ
+function mayReload(sender: Sender, req: SelfUpdateRequest): boolean {
+  if (!apfPageOf(sender) || typeof req.want !== 'string' || typeof req.url !== 'string') return false;
+  try { return new URL(req.url).origin === new URL(sender.url as string).origin; } catch (_e) { return false; }
+}
+
 export default defineBackground(() => {
+  browser.runtime.onInstalled.addListener(() => { reopenAfterUpdate().catch((e) => console.error('[Ludifolio] ページを開き直せませんでした', e)); });
   browser.runtime.onMessage.addListener((m: unknown, sender, sendResponse) => {
-    const msg = m as ApfFetchRequest | BookmarkRequest | undefined;
+    const msg = m as ApfFetchRequest | BookmarkRequest | SelfUpdateRequest | undefined;
+    if (msg && msg.type === 'self-update') {
+      if (!sender.tab || !mayReload(sender, msg)) { sendResponse({ reloading: false }); return false; }
+      selfUpdate(msg, sender.tab, () => writing > 0).then(sendResponse, () => sendResponse({ reloading: false }));
+      return true;
+    }
     if (msg && msg.type === 'apf-fetch') {
       const page = apfPageOf(sender);
       if (!page || !apfAllowed(page, msg)) { sendResponse({ error: 'この行き先には送れません' }); return false; }
@@ -96,7 +113,8 @@ export default defineBackground(() => {
       return true;
     }
     if (msg.type === 'apply') {
-      apply(payload).then(sendResponse, (e) => sendResponse({ error: String(e) }));
+      writing++;
+      apply(payload).finally(() => { writing--; }).then(sendResponse, (e) => sendResponse({ error: String(e) }));
       return true;
     }
     return false;

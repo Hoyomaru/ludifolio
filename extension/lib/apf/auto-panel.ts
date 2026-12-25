@@ -5,7 +5,7 @@
 import { addCss, addStyle, badge, el, FETCH_TIMEOUT_MS, fmtDate, nextPageUrl } from './dom';
 import { bgFetch } from './fetch';
 import {
-  compareLocal, cutCode, diffResults, droppedCodes, errorResult, FLOOD_MAX_TIMES, floodWaitMs, hasCodeIn, isStoreCode, LIST_SEL, markActive,
+  canFinishNow, compareLocal, cutCode, diffResults, droppedCodes, errorResult, FLOOD_MAX_TIMES, floodWaitMs, hasCodeIn, isStoreCode, LIST_SEL, markActive,
   mergeChanges, orphanCodes, parseLocalVersion, parseOwnedList, parseRest, rankThreads, retryAfterSec, returnNote, returnPayload, returnTarget, ROW_SEL, saveNote, searchPageKind,
   setReturnTarget, splitRest, splitReturn, tier, titleKeyword, titleMatches,
 } from './parse';
@@ -161,6 +161,13 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
       const l = JSON.parse(localStorage.getItem(LOCK_KEY) as string);
       return !!l && l.id !== tabId && Date.now() - l.ts < LOCK_TTL_MS;
     } catch { return false; }
+  }
+  // 検索の途中か（このタブか、ほかのタブ）。途中なら理由を出して true を返す（what は「止めてから〜してください」の部分）。
+  // リストや結果の保存は全部のタブで 1 つなので、ほかのタブで検索している間に入れ替えると、そのタブの検索の対象まで変わる
+  function searching(what: string): boolean {
+    const other = !running && lockHeldByOther();
+    if (running || other) autoMsg(`${other ? '別のタブで検索中です。そのタブの検索を' : ''}止めてから${what}ください。`);
+    return running || other;
   }
   function beatLock() { try { localStorage.setItem(LOCK_KEY, JSON.stringify({ id: tabId, ts: Date.now() })); } catch {} }
   function takeLock() {
@@ -392,6 +399,16 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
     return '';
   }
 
+  // Ludifolio から開いたのに、全部が最近検索済みで「開始」を押せないとき：今ある結果を、調べ終わったものとして送る
+  // （送らないと、Ludifolio は結果を待ったままになる）
+  async function finishIfNothingLeft() {
+    if (running || !canFinishNow(auto, pending().length, Date.now())) return;
+    const text = `${auto.queue.length}件とも ${auto.staleDays}日以内に検索済みです。`;
+    autoMsg(text + 'その結果を Ludifolio に送っています…');
+    const sent = await sendToOwned(true);
+    if (!running) autoMsg(`${text}${sent}検索し直すときは、「日以内に検索した作品は飛ばす」の日数を減らしてください。`);
+  }
+
   // ---- 書き出し ----
   // 今のリストの全部の作品を、TSV_HEAD と同じ並びの行で返す（見つからなかった作品も 1 行）
   function exportRows(): string[][] {
@@ -520,7 +537,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
           const text = ta.value;
           const codes = importCodes(text);
           if (!codes.length) { autoMsg('RJ番号が見つかりませんでした。'); return; }
-          if (running) { autoMsg('止めてから入れ替えてください。'); return; }
+          if (searching('入れ替えて')) return;
           const titles = importTitles(text);
           mutateAuto(a => { Object.assign(a.titles, titles); });
           pasteOpen = false; pasteText = '';
@@ -557,7 +574,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
       el('div', { class: 'apf-row' },
         el('button', { type: 'button', onclick: saveTsv }, 'ファイルに保存（TSV）'),
         el('button', { type: 'button', onclick: () => {
-          if (running) { autoMsg('止めてから押してください。'); return; }
+          if (searching('押して')) return;
           if (!confirm(`今のリスト（${LIST_NAMES[auto.list]}）の検索結果を消して、最初から検索し直せるようにします。よろしいですか？`)) return;
           mutateAuto(a => { for (const c of a.queue) delete a.results[c]; });
           renderPanel();
@@ -567,7 +584,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
           renderPanel();
         } }, '新着・更新の印を消す') : null,
         orphans.length ? el('button', { type: 'button', onclick: () => {
-          if (running) { autoMsg('止めてから押してください。'); return; }
+          if (searching('押して')) return;
           if (!confirm(`どちらのリストにも入っていない ${orphans.length}件の検索結果・作品名・印・手元の版を消します。よろしいですか？`)) return;
           // 押すまでの間にほかのタブでリストに入った作品は消さないよう、読み直した中身で数え直す
           let gone: string[] = [];
@@ -643,7 +660,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
 
   // 選んでいるリストを切り替える（それぞれのリストの中身は残る）
   function switchList(name: ApfListName): boolean {
-    if (running) { autoMsg('止めてから切り替えてください。'); renderPanel(); return false; }
+    if (searching('切り替えて')) { renderPanel(); return false; }
     if (name !== auto.list) {
       mutateAuto(a => { a.lists[a.list] = a.queue; a.list = name; a.queue = a.lists[name] || []; });
       autoMsg(`「${LIST_NAMES[name]}」のリストにしました（${auto.queue.length}件）。`);
@@ -663,7 +680,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
   function keptMsg() { autoMsg('リンクのリストには置き換えませんでした（今のリストのままです）。'); }
   // list を省くと今のリスト
   function setQueue(codes: string[], list?: ApfListName) {
-    if (running) { autoMsg('止めてから入れ替えてください。'); return; }
+    if (searching('入れ替えて')) return;
     mutateAuto(a => {
       if (list && list !== a.list) { a.lists[a.list] = a.queue; a.list = list; }
       a.queue = codes;
@@ -737,15 +754,15 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
 
   // Ludifolio から渡されたリストに入れ替える。知らせを出して描いたら true（リストが空なら false）
   function openList(which: ApfListName, list: string, ret: { port: number; token: string } | null): boolean {
+    // 検索の途中はリストを入れ替えないので、送り先も変えない（今のリストの結果を、新しい送り先に送らない）
+    if (searching('、Ludifolio から開き直して')) { renderPanel(); return true; }
     const useReturn = () => {
       const to = ret ? Object.assign({ at: Date.now() }, ret) : null;
       mutateAuto(a => setReturnTarget(a, which, to));
       blockedToken = '';
     };
     if (which === 'owned') {
-      // %xx は分けてから戻す（parseOwnedList が版ごとに戻す）。
-      // 検索の途中はリストを入れ替えないので、送り先も変えない（今のリストの結果を、新しい送り先に送らない）
-      if (running) { autoMsg('検索の途中なので、新しいリストには入れ替えません。「一時停止」してから開き直してください。'); renderPanel(); return true; }
+      // %xx は分けてから戻す（parseOwnedList が版ごとに戻す）
       const o = parseOwnedList(list);
       // 断られたら、リストも送り先もそのまま
       if (o.codes.length && !confirmReplace('owned', o.codes)) { keptMsg(); renderPanel(); return true; }
@@ -755,18 +772,17 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
       const n = setFolderVersions(o.codes, o.versions);
       setQueue(o.codes, 'owned');
       autoMsg(`${msgText}（フォルダ名から手元の版を ${n}件 読み取りました）`);
+      finishIfNothingLeft();
       return true;
     }
     let text = list;
     try { text = decodeURIComponent(text); } catch { /* 壊れた %xx はそのまま読む */ }
     const codes = importCodes(text);
     if (!codes.length) return false;
-    // 検索の途中は setQueue が断って知らせるので、聞かない（送り先も変えない）
-    if (!running) {
-      if (!confirmReplace('wish', codes)) { keptMsg(); renderPanel(); return true; }
-      useReturn();
-    }
+    if (!confirmReplace('wish', codes)) { keptMsg(); renderPanel(); return true; }
+    useReturn();
     setQueue(codes, 'wish');
+    finishIfNothingLeft();
     return true;
   }
 

@@ -530,6 +530,33 @@ mod tests {
     }
 
     #[test]
+    fn versions_with_a_leading_zero() {
+        let c = compare_work_version;
+        assert_eq!(
+            (c("1.10", "1.9"), c("1.2", "1.2.0"), c("1.02", "1.02")),
+            (Some(1), Some(0), Some(0))
+        );
+        // 数で見ても小数で見ても同じなら比べる
+        assert_eq!(
+            (c("1.02", "1.10"), c("1.03", "1.02"), c("1.0", "1.01")),
+            (Some(-1), Some(1), Some(-1))
+        );
+        // 見方で変わるものは比べられない
+        assert_eq!((c("1.02", "1.1"), c("1.1", "1.02"), c("1.02", "1.2")), (None, None, None));
+        // 比べられない組には、最初から「消す」を付けない
+        let mut g = DedupeGroup {
+            key: "RJ01000001".into(),
+            how: "code".into(),
+            items: ["RJ01000001 架空の旅 v1.02", "RJ01000001 架空の旅 v1.1"]
+                .iter()
+                .map(|n| DedupeItem::new(&win(&format!("D:\\G\\{n}")), false))
+                .collect(),
+        };
+        set_default_keep(&mut g);
+        assert!(g.items.iter().all(|i| !i.delete));
+    }
+
+    #[test]
     fn recycle_places() {
         assert!(!recycle_available(""));
         assert!(!recycle_available("\\\\server\\share\\x"));

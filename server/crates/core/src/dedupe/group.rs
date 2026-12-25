@@ -156,7 +156,8 @@ pub fn duplicate_groups(items: Vec<DedupeItem>) -> Vec<DedupeGroup> {
 #[derive(Debug, Clone, PartialEq)]
 enum WorkVersion {
     Date(chrono::NaiveDate),
-    Num(Vec<i64>, String),
+    /// 数の並び（書いてあるままの数字）と、後ろの英字
+    Num(Vec<String>, String),
 }
 
 static VERSION_SPLIT_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"[._\-]").unwrap());
@@ -189,7 +190,8 @@ fn work_version(v: &str) -> Option<WorkVersion> {
         if n.is_empty() || !t.bytes().all(|b| b.is_ascii_alphabetic()) {
             return None;
         }
-        nums.push(n.parse::<i64>().ok()?);
+        n.parse::<i64>().ok()?;
+        nums.push(n.to_string());
         if !t.is_empty() {
             if i != parts.len() - 1 {
                 return None;
@@ -200,7 +202,9 @@ fn work_version(v: &str) -> Option<WorkVersion> {
     Some(WorkVersion::Num(nums, tail))
 }
 
-/// 1（a が新しい）/ -1 / 0（同じ）/ None（比べられない：空・読めない・日付版と番号）（Compare-WorkVersion）
+/// 1（a が新しい）/ -1 / 0（同じ）/ None（比べられない：空・読めない・日付版と番号）（Compare-WorkVersion）。
+/// 0 で始まる 2 けた以上のところ（1.02 の 02）は、数として見るか小数として見るかで答えが変わるとき（1.02 と 1.1・1.2）は
+/// 比べられないことにする（新しいほうに「消す」を付けないように）
 pub fn compare_work_version(a: &str, b: &str) -> Option<i32> {
     use std::cmp::Ordering;
     let sign = |o: Ordering| match o {
@@ -212,7 +216,13 @@ pub fn compare_work_version(a: &str, b: &str) -> Option<i32> {
         (WorkVersion::Date(x), WorkVersion::Date(y)) => Some(sign(x.cmp(&y))),
         (WorkVersion::Num(xa, ta), WorkVersion::Num(xb, tb)) => {
             for i in 0..xa.len().max(xb.len()) {
-                let (x, y) = (xa.get(i).copied().unwrap_or(0), xb.get(i).copied().unwrap_or(0));
+                let at = |v: &[String]| v.get(i).cloned().unwrap_or_else(|| "0".into());
+                let (sx, sy) = (at(&xa), at(&xb));
+                let (x, y): (i64, i64) = (sx.parse().ok()?, sy.parse().ok()?);
+                let padded = |s: &str| s.len() > 1 && s.starts_with('0');
+                if x != 0 && y != 0 && (padded(&sx) || padded(&sy)) && x.cmp(&y) != sx.cmp(&sy) {
+                    return None;
+                }
                 if x != y {
                     return Some(if x > y { 1 } else { -1 });
                 }

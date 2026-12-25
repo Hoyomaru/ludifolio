@@ -94,6 +94,14 @@ test('バージョン番号の比べ方', () => {
   assert.ok(apf.cmpVersion('1.10', '1.9') > 0);
   assert.ok(apf.cmpVersion('1.0a', '1.0') > 0);
   assert.equal(apf.cmpVersion('1.2', '1.2.0'), 0);
+  // 0 で始まるところは小数のように比べる（1.02 は 1.1・1.2 より古い）。向きを変えても、並べても同じ
+  const order = ['1.0', '1.01', '1.02', '1.09', '1.1', '1.2', '1.9', '1.10', '1.12', '2.0'];
+  for (let i = 0; i < order.length; i++) {
+    for (let j = i + 1; j < order.length; j++) {
+      assert.ok(apf.cmpVersion(order[i], order[j]) < 0, `${order[i]} < ${order[j]}`);
+      assert.ok(apf.cmpVersion(order[j], order[i]) > 0, `${order[j]} > ${order[i]}`);
+    }
+  }
 });
 
 test('最新の判定は並び順で変わらない', () => {
@@ -382,6 +390,11 @@ test('結果の送り先は、リストごとに覚えて 24 時間だけ使う'
   assert.equal(apf.returnTarget(a, 1000).token, 'owned');
   assert.equal(apf.returnTarget(a, 1000 + apf.RETURN_TTL_MS).token, 'owned');
   assert.equal(apf.returnTarget(a, 1001 + apf.RETURN_TTL_MS), null);
+  // 全部が検索済みなら、「開始」を待たずに送ってよい（送り先があって、リストが空でないとき）
+  assert.equal(apf.canFinishNow({ ...a, queue: ['RJ00000001'] }, 0, 1000), true);
+  assert.equal(apf.canFinishNow({ ...a, queue: ['RJ00000001'] }, 1, 1000), false);
+  assert.equal(apf.canFinishNow({ ...a, queue: [] }, 0, 1000), false);
+  assert.equal(apf.canFinishNow({ ...a, queue: ['RJ00000001'] }, 0, 1001 + apf.RETURN_TTL_MS), false);
   apf.setReturnTarget(a, 'owned', null);
   assert.equal(apf.returnTarget(a, 1000), null);
   assert.equal(a.returnWish.token, 'wish');

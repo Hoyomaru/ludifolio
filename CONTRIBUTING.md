@@ -11,7 +11,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `README.md` | 入口（何のツールか・ダウンロード・はじめての 5 分・リンク） |
 | `CONTRIBUTING.md` | この手引き（ファイルの役割・文字コード・テスト・版を出す・片付け） |
 | `CHANGELOG.md` | 版ごとの変わったこと。Release の説明はここから作る（下の「版を出す」） |
-| `.github/dependabot.yml`・`.github/workflows/dependabot-auto-merge.yml` | GitHub Actions の版を毎月まとめて上げる PR（Dependabot）と、その PR に auto-merge を付ける仕組み。メジャーの更新は付けずに残すので、中身を見てから手でマージする |
+| `.github/dependabot.yml`・`.github/workflows/dependabot-auto-merge.yml` | GitHub Actions と拡張機能の npm の版を毎月まとめて上げる PR（Dependabot。公開から 7 日たった版だけ）と、その PR に auto-merge を付ける仕組み。メジャーの更新は付けずに残すので、中身を見てから手でマージする |
 | `tests/` | 手元の片付け（`tools/clean.js`）のテスト（`node --test`。下の「テスト」） |
 | `extension/tests/`・`extension/vitest.config.ts` | 拡張機能のテスト（Vitest。下の「テスト」）。`as-patch-finder.test.js` は AS Patch Finder の「解析」（`lib/apf/parse.ts`）、`apf-store.test.js` は保存の写し・`mutateAuto`（`lib/apf/store.ts`）と通信を頼む所（`lib/apf/fetch.ts`）、`background.test.js` は `background.ts` の通信の受け口、`search-page.test.js` は検索結果の整理の設定（`lib/apf/search-page.ts`）、`ext-version.test.js` は版の受け渡し、`bookmark-ops.test.js` はブックマーク係の判定（`bookmark-ops.ts`）。テストは JavaScript のまま（型は確かめない） |
 | `.github/workflows/codeql.yml` | コードの安全の点検（CodeQL）。Rust は時間がかかるので週に 1 回だけ、ほかの言語は PR でも回す |
@@ -150,14 +150,16 @@ PR で変わったのが文書だけ（`docs/`・`*.md`・`LICENSE`・`.github/S
 
 1. `CHANGELOG.md` の「## [未リリース]」を「## [X.Y.Z] - 日付」に変え、上に空の「## [未リリース]」を作ります。下のリンクの行も足します。`extension/package.json` の `version` と、`server/Cargo.toml` の `[workspace.package]` の `version` が、どちらも X.Y.Z になっているかも見ます（2 つがちがうと `repo_files.rs` のテストが落ちます）。これを PR にしてマージします
 2. main で注釈付きのタグを付けて push します：`git tag -a vX.Y.Z -m vX.Y.Z` → `git push origin vX.Y.Z`
-3. `.github/workflows/release.yml` が、配る exe（`--profile dist`）を組み立てて `Ludifolio.exe` にし、拡張機能を WXT で組み立て、次の順に Release を出します
+3. `.github/workflows/release.yml` が、配る exe（`--profile dist`）を組み立てて `Ludifolio.exe` にし、拡張機能を WXT で組み立て、次の順に Release を出します。ジョブは 2 つで、組み立て（`build`）は読み取りだけの権限、Release に書くのは公開（`publish`）だけです
    - タグと組み立てた manifest の版がちがう、または CHANGELOG にその版の欄がないときは、何も作らずに止まります
    - 下書きの Release を作り、説明は CHANGELOG のその版の欄にします（`docs/…` などのリンクは、そのタグの中を指すように直します）
    - ZIP を 2 つ付けます：`Ludifolio-X.Y.Z-windows-x64.zip` と、同じ中身の `Ludifolio-windows-x64.zip`（README から `releases/latest/download/` でいつも最新を取るため）
    - 最後に公開します
 4. ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです（`Ludifolio.exe`・`extension`・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`）。`extension` は、組み立てた物（`extension/.output/chrome-mv3` の中身）です。`THIRD-PARTY-LICENSES.html` は、exe に入っている依存のクレートのライセンスの一覧で、`release.yml` が `cargo about` で作ります（git には入れない）。開発の物は、GitHub が自動で付ける「Source code」にあります。ZIP に入れる物を変えるときは、`release.yml` の `git archive` の行（拡張機能は、その下の `extension/` に入れる所）を直します
 
-付け直したいときは、Actions の画面で「Release」をタグを指定して動かします（ZIP は置き換え、説明はそのまま）。
+付け直したいときは、Actions の画面で「Release」をタグを指定して動かします（ZIP は置き換え、説明はそのまま）。`release.yml` を変えたときは、`dry_run` にチェックを付けて動かすと、組み立てだけを試せます（Release は変えません）。
+
+ワークフローの `uses:` は、版のタグでなく SHA で指定します（後ろに `# vX.Y.Z` を付ける）。タグは後から別の中身に付け替えられるためです。SHA と版は Dependabot が上げます。
 
 ## 片付け
 

@@ -3,7 +3,9 @@
 # extension は、WXT で組み立てた物（extension/.output/chrome-mv3 の中身）を入れる。元のファイル（extension/ の中）は入れない。
 # 開発の物（server・tests・tools など）は入れない。ソース一式は GitHub が自動で付ける「Source code」にある。
 # Release の説明は CHANGELOG.md のその版の欄から作る。欄がない・版が組み立てた manifest.json と違うときは止める。
-# 付け直したいときは、Actions の画面からタグを指定して動かす（同じ名前の ZIP は置き換える）
+# 付け直したいときは、Actions の画面からタグを指定して動かす（同じ名前の ZIP は置き換える）。
+# ジョブは 2 つに分ける：組み立て（build）は読み取りだけの権限で、依存のクレート・npm・外のアクションを動かす。
+# Release に書けるのは公開（publish）だけで、こちらは build が作った ZIP を付けるほかは何も動かさない
 name: Release
 
 on:
@@ -14,32 +16,37 @@ on:
       tag:
         description: 'ZIP を付ける Release のタグ（例: v3.1.0）'
         required: true
+      dry_run:
+        description: '組み立てだけを試す（Release は作らない・変えない）'
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  zip:
+  build:
     runs-on: windows-latest
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
+          persist-credentials: false
       # 配る exe は LTO をかける dist の設定で組み立てる（server/Cargo.toml。キャッシュは使わず、毎回まっさらから）
       - name: 組み立て
         working-directory: server
         run: cargo build --profile dist
       # exe に入っている依存のクレートのライセンスの一覧（設定は server/about.toml、形は server/about.hbs）。ZIP に入れる
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-about@0.9.3
       - name: ライセンスの一覧
         working-directory: server
         run: cargo about generate about.hbs -o target/THIRD-PARTY-LICENSES.html
       # 拡張機能を WXT で組み立てる（extension/.output/chrome-mv3。版は extension/package.json から入る）
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.x'
       - name: 拡張機能の組み立て
@@ -48,10 +55,8 @@ jobs:
           npm ci
           npm run build
       # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす
-      - name: ZIP にまとめて Release を出す
+      - name: ZIP と Release の説明を作る
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $ver = $env:TAG -replace '^v', ''
@@ -65,7 +70,8 @@ jobs:
           if ($start -lt 0) { Write-Host "::error::CHANGELOG.md に「## [$ver]」の欄がありません"; exit 1 }
           $notes = New-Object System.Collections.Generic.List[string]
           for ($i = $start + 1; $i -lt $lines.Count -and $lines[$i] -notmatch '^## |^\[[^\]]+\]: '; $i++) { $notes.Add($lines[$i]) }
-          $notesFile = Join-Path $env:RUNNER_TEMP 'notes.md'
+          New-Item -ItemType Directory -Force release | Out-Null
+          $notesFile = 'release/notes.md'
           # 説明の中の docs/ などへのリンクは、Release の画面ではリポジトリの外を指すので、タグの中を指すように直す
           $base = "https://github.com/$env:GITHUB_REPOSITORY/blob/$env:TAG/"
           ($notes -join "`n").Trim() -replace '\]\((?!https?:|#)', "]($base" | Set-Content $notesFile -Encoding utf8
@@ -74,7 +80,7 @@ jobs:
           $b = [IO.File]::ReadAllBytes($exe)
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
           if ($sub -ne 2) { Write-Host "::error::窓を持たない exe ではありません（サブシステム $sub）"; exit 1 }
-          $zip = Join-Path $PWD "Ludifolio-$ver-windows-x64.zip"
+          $zip = Join-Path $PWD "release/Ludifolio-$ver-windows-x64.zip"
           git archive --format=zip --prefix=ludifolio/ -o $zip HEAD -- README.md CHANGELOG.md LICENSE docs ':(exclude)docs/dev' ':(exclude)docs/_config.yml'
           if ($LASTEXITCODE) { exit 1 }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -89,15 +95,33 @@ jobs:
             }
           } finally { $z.Dispose() }
           # 同じ中身を、版の入らない名前でも付ける（README から releases/latest/download/Ludifolio-windows-x64.zip で取れる）
-          $latest = Join-Path $PWD 'Ludifolio-windows-x64.zip'
-          Copy-Item $zip $latest
-          # 下書きで作ってから ZIP を付け、最後に公開する（ZIP のない Release が見える時間をなくす）。もうあれば作らない
-          gh release view $env:TAG *> $null
-          if ($LASTEXITCODE) {
-            gh release create $env:TAG --draft --verify-tag --title $env:TAG --notes-file $notesFile
-            if ($LASTEXITCODE) { exit 1 }
-          }
-          gh release upload $env:TAG $zip $latest --clobber
-          if ($LASTEXITCODE) { exit 1 }
-          gh release edit $env:TAG --draft=false
-          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item $zip (Join-Path $PWD 'release/Ludifolio-windows-x64.zip')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      # 下書きで作ってから ZIP を付け、最後に公開する（ZIP のない Release が見える時間をなくす）。もうあれば作らない
+      - name: Release を出す
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file release/notes.md
+          gh release upload "$TAG" "release/Ludifolio-${TAG#v}-windows-x64.zip" release/Ludifolio-windows-x64.zip --clobber
+          gh release edit "$TAG" --draft=false

@@ -1,9 +1,14 @@
+# cooldown：公開されてから 7 日たった版だけを PR にする（乗っ取られた版は、たいてい数日で見つかって消される。
+# メジャー以外は自動でマージするので、出たばかりの版を取り込まない）。弱点の直し（セキュリティの更新）は待たない。
+# アクションは SHA で指定してあり（後ろの # vX.Y.Z が版）、Dependabot が SHA と版の両方を直す
 version: 2
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ["*"]
@@ -13,6 +18,8 @@ updates:
     directory: "/extension"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     groups:
       extension:
         patterns: ["*"]

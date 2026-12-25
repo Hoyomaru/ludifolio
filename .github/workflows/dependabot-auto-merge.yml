@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - id: meta
-        uses: dependabot/fetch-metadata@v3
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
       # wxt（拡張機能を組み立てる道具）は 0.x なので、小さな上げでも壊れることがある。いつも手で確かめてからマージする
       - name: メジャー以外で、wxt でなければ auto-merge を付ける
         if: steps.meta.outputs.update-type != 'version-update:semver-major' && steps.meta.outputs.dependency-names != 'wxt'

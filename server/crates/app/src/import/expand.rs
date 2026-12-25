@@ -126,6 +126,42 @@ pub fn archive_problem(path: &str) -> Option<&'static str> {
     None
 }
 
+/// 分割した rar の 1 つか：名前（.part1.rar など）か、中の頭の印（分けたものなら 1）で見る。
+/// 名前を変えたものや、前からの形（game.rar・game.r00 …）は、名前ではわからない
+fn is_split_rar(path: &str) -> bool {
+    if ci_is_match(&PART_RE, leaf(path)) {
+        return true;
+    }
+    let mut head = Vec::new();
+    fs::File::open(path).is_ok_and(|f| f.take(64).read_to_end(&mut head).is_ok()) && has_volume_mark(&head)
+}
+
+/// rar の頭（始めの 64 バイトほど）に、分割の印があるか。rar でない・頭が読めない（名前も隠したもの）なら false
+fn has_volume_mark(head: &[u8]) -> bool {
+    // RAR 4 まで：印（7 バイト）・CRC（2）・種類（0x73）・旗（2）
+    if let Some(h) = head.strip_prefix(b"Rar!\x1a\x07\x00") {
+        return h.len() >= 5 && h[2] == 0x73 && h[3] & 1 != 0;
+    }
+    // RAR 5：印（8 バイト）・CRC（4）・大きさ・種類（1）・旗・（あれば）追加の大きさ・アーカイブの旗。数は 7 ビットずつ、下の桁から
+    let Some(mut h) = head.strip_prefix(b"Rar!\x1a\x07\x01\x00").and_then(|h| h.get(4..)) else {
+        return false;
+    };
+    let mut number = || {
+        let end = h.iter().take(10).position(|b| b & 0x80 == 0)?;
+        let n = h[..=end].iter().rev().fold(0u64, |n, b| (n << 7) | u64::from(b & 0x7f));
+        h = &h[end + 1..];
+        Some(n)
+    };
+    let mut volume = || {
+        let (_size, kind, flags) = (number()?, number()?, number()?);
+        if flags & 1 != 0 {
+            number()?;
+        }
+        Some(kind == 1 && number()? & 1 != 0)
+    };
+    volume().unwrap_or(false)
+}
+
 static PASSWORD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"passphrase|encrypt|wrong password|crypto codec").unwrap());
 static SPACE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"no space|disk full|not enough space").unwrap());
 static FILENAME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"unreadable filename|failed to open").unwrap());
@@ -490,7 +526,15 @@ pub(super) fn expand_archive(archive: &str, dest: &str, prog: &mut Prog, seven_z
     if Path::new(dest).exists() {
         return Err(JobError::User(format!("展開先がもうあります: {dest}")));
     }
-    let r = match extractor(archive, seven_zip.resolve()) {
+    let how = extractor(archive, seven_zip.resolve());
+    // tar.exe は、分割した rar の 2 つ目から先を読まず、足りない分を 0 で埋めて「成功」で終わる。
+    // そのまま進むと、欠けた新しい版を置いて古い版を消してしまうので、始めずに断る
+    if matches!(how, Extractor::Tar(_) | Extractor::Nothing) && is_split_rar(archive) {
+        return Err(JobError::User(format!(
+            "分割した rar を展開するには、7-Zip か NanaZip が要ります。入れてからやり直すか、{OTHER_TOOL}"
+        )));
+    }
+    let r = match how {
         Extractor::Zip => expand_zip(archive, dest, prog, password),
         Extractor::SevenZip(exe) => expand_seven_zip(&exe, archive, dest, prog, password),
         Extractor::Tar(exe) => expand_tar(&exe, archive, dest, prog),
@@ -828,6 +872,122 @@ mod tests {
             assert!(e.contains("7-Zip か NanaZip"), "{e}");
         }
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// 作り物の rar（RAR 5・圧縮なし）。Game.exe（中身は game_exe）を 2 つに分けたもの（1 つ目, 2 つ目）と、分けないもの
+    fn make_rars() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        fn crc(b: &[u8]) -> [u8; 4] {
+            let c = b.iter().fold(!0u32, |c, &x| {
+                (0..8).fold(c ^ u32::from(x), |c, _| if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 })
+            });
+            (!c).to_le_bytes()
+        }
+        fn num(mut n: usize) -> Vec<u8> {
+            let mut o = Vec::new();
+            while n > 0x7f {
+                o.push((n & 0x7f) as u8 | 0x80);
+                n >>= 7;
+            }
+            o.push(n as u8);
+            o
+        }
+        fn block(body: &[u8]) -> Vec<u8> {
+            let h = [num(body.len()), body.to_vec()].concat();
+            [crc(&h).to_vec(), h].concat()
+        }
+        // 旗：0x08 は前の続き、0x10 は次へ続く
+        let file = |part: &[u8], check: &[u8], more: usize| {
+            let head = [
+                num(2),
+                num(2 | more),
+                num(part.len()),
+                num(4),
+                num(game_exe().len()),
+                num(0x20),
+                crc(check).to_vec(),
+                num(0),
+                num(0),
+                num(13),
+                b"work/Game.exe".to_vec(),
+            ]
+            .concat();
+            [block(&head), part.to_vec()].concat()
+        };
+        let sig = b"Rar!\x1a\x07\x01\x00".to_vec();
+        let exe = game_exe();
+        let (a, b) = exe.split_at(3000);
+        (
+            [sig.clone(), block(&[1, 0, 1]), file(a, a, 0x10), block(&[5, 0, 1])].concat(),
+            [sig.clone(), block(&[1, 0, 3, 1]), file(b, &exe, 0x08), block(&[5, 0, 0])].concat(),
+            [sig, block(&[1, 0, 0]), file(&exe, &exe, 0), block(&[5, 0, 0])].concat(),
+        )
+    }
+
+    fn game_exe() -> Vec<u8> {
+        (0..5000u32).map(|i| (i * 7 + 3) as u8).collect()
+    }
+
+    /// 分割した rar：7-Zip がなければ断る（tar.exe は、2 つ目の分を 0 で埋めたまま成功で終わる）
+    #[test]
+    fn split_rar_needs_seven_zip() {
+        let d = temp_dir("import-split-rar");
+        let (one, two, whole) = make_rars();
+        for (name, bytes) in [
+            ("作品 v1.10.part1.rar", &one),
+            ("作品 v1.10.part2.rar", &two),
+            // 名前では分割とわからないもの
+            ("renamed.rar", &one),
+            ("whole.rar", &whole),
+        ] {
+            fs::write(d.join(name), bytes).unwrap();
+        }
+        let out = d.join("out");
+        let run = |name: &str, tool: Option<String>| expand_archive(&s(&d.join(name)), &s(&out), &mut none(), &SevenZip::Use(tool), "");
+        for name in ["作品 v1.10.part1.rar", "renamed.rar"] {
+            let e = user_err(run(name, None));
+            assert!(
+                e.starts_with("分割した rar を展開するには、7-Zip か NanaZip が要ります。"),
+                "{name}: {e}"
+            );
+            assert!(!out.exists());
+        }
+        let exe = || fs::read(out.join("work").join("Game.exe")).unwrap();
+        // 分けていない rar は、今までどおり tar.exe でも展開できる
+        if tar_path().is_some() {
+            run("whole.rar", None).unwrap();
+            assert!(exe() == game_exe());
+            fs::remove_dir_all(&out).unwrap();
+        }
+        if let Some(sz) = seven_zip_path() {
+            run("作品 v1.10.part1.rar", Some(sz.clone())).unwrap();
+            assert!(exe() == game_exe());
+            fs::remove_dir_all(&out).unwrap();
+            // 2 つ目がなければ、7-Zip は失敗で終わる（途中まで展開したものは残さない）
+            fs::remove_file(d.join("作品 v1.10.part2.rar")).unwrap();
+            let e = user_err(run("作品 v1.10.part1.rar", Some(sz)));
+            println!("2 つ目がないとき：{e}");
+            assert!(!out.exists());
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn volume_marks() {
+        let (one, two, whole) = make_rars();
+        assert!(has_volume_mark(&one) && has_volume_mark(&two) && !has_volume_mark(&whole));
+        // RAR 4 まで（旗の 1 つ目が分割の印）
+        let old = |flag: u8| [b"Rar!\x1a\x07\x00".as_slice(), &[0, 0, 0x73, flag, 0, 13, 0]].concat();
+        assert!(has_volume_mark(&old(0x11)) && !has_volume_mark(&old(0x10)));
+        // rar でない・途中で切れている
+        for b in [
+            b"".as_slice(),
+            b"PK\x03\x04",
+            b"Rar!\x1a\x07\x00",
+            b"Rar!\x1a\x07\x01\x00\0\0",
+            &one[..14],
+        ] {
+            assert!(!has_volume_mark(b), "{b:?}");
+        }
     }
 
     #[test]

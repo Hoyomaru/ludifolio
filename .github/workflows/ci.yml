@@ -30,7 +30,7 @@ jobs:
       code: ${{ steps.diff.outputs.code }}
       release: ${{ steps.diff.outputs.release }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
@@ -52,8 +52,8 @@ jobs:
   js:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.x'
           cache: npm
@@ -85,9 +85,9 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.release != 'false' }}
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # 依存のクレートの組み立てをキャッシュする。保存は main だけ（PR は main のキャッシュを読むだけにして、置き場を食わない）
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: server
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -104,7 +104,7 @@ jobs:
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
           if ($sub -ne 2) { Write-Host "::error::ludifolio-bin.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
       # Release の ZIP に入れるライセンスの一覧が作れるか（server/about.toml にないライセンスの依存が入ると、ここで止まる）
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-about@0.9.3
       - name: ライセンスの一覧が作れるか
@@ -126,8 +126,8 @@ jobs:
       run:
         working-directory: server
     steps:
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: server
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -138,7 +138,7 @@ jobs:
         if: env.CODE == 'true'
         run: cargo clippy --all-targets -- -D warnings
       # cargo test はテストの exe を 1 つずつ順に回す。nextest は全部のテストを同時に回すので速い（doc test は回さない。今はない）
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         if: env.CODE == 'true'
         with:
           tool: cargo-nextest@0.9.154
@@ -171,8 +171,8 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: server
           save-if: ${{ github.ref == 'refs/heads/main' }}

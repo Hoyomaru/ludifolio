@@ -31,6 +31,8 @@ pub struct SaveBackup {
     pub saves: SaveInfo,
     /// 戻す前に退避したもの
     pub before_restore: bool,
+    /// 自分で退避したもの（backup_saves）
+    pub by_hand: bool,
     /// 戻す先の候補（今もあるフォルダだけ）
     pub target: Option<String>,
 }
@@ -41,6 +43,7 @@ struct Logged {
     /// 消したものの中の、ゲームの本体の場所（なければ前の版の記録）
     root: Option<String>,
     before_restore: bool,
+    by_hand: bool,
 }
 
 #[derive(Default)]
@@ -83,6 +86,7 @@ fn read_logs(log_dir: &Path) -> Logs {
                         kept,
                         root,
                         before_restore,
+                        by_hand: get_ci(e, "byHand").is_some_and(truthy),
                     },
                 );
             }
@@ -137,6 +141,7 @@ pub fn save_backups(save_dir: &Path, log_dir: &Path) -> Vec<SaveBackup> {
                     name,
                     saves,
                     before_restore: logged.is_some_and(|l| l.before_restore),
+                    by_hand: logged.is_some_and(|l| l.by_hand),
                     target: logged.and_then(|l| logs.now_at(&l.kept)),
                     id,
                 });
@@ -248,6 +253,62 @@ pub fn restore_plan(save_dir: &Path, log_dir: &Path, id: &str, target: &str) -> 
         from: saves.files,
         to,
         now,
+    })
+}
+
+/// 自分で退避した結果
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BackedUp {
+    /// 退避したファイルの数
+    pub files: usize,
+    pub backup_dir: String,
+}
+
+/// 作品（フォルダ target）の今のセーブを、そのまま退避する（作品の中は何も変えない）。戻すときは、ほかの退避と同じ
+pub fn backup_saves(target: &str, save_dir: &Path, log_dir: &Path) -> Result<BackedUp, JobError> {
+    let user = |m: String| JobError::User(m);
+    let target = target.trim_end_matches(SEP);
+    let scan = scan_of(target);
+    if let Some(place) = &scan.unreadable {
+        return Err(user(format!(
+            "中に開けない場所（{place}）があり、セーブを全部は確かめられないので、退避しませんでした。"
+        )));
+    }
+    let saves = save_info(&scan).ok_or_else(|| {
+        user(
+            "このフォルダの中には、セーブが見つかりませんでした（ゲームによっては、ユーザーのフォルダなど、別の場所に保存します）。".into(),
+        )
+    })?;
+    if saves.too_big {
+        return Err(user(
+            "セーブらしいものが 1 GB を超える（か多すぎる）ので、退避しませんでした。フォルダを開いて、手で写してください。".into(),
+        ));
+    }
+    let stamp = Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+    let run = save_dir.join(&stamp);
+    let name = leaf(target);
+    let backup = join(&join(&run.to_string_lossy(), &safe_file_name(name)), name);
+    let r = copy_save_files(target, &saves.files, &backup, None)
+        .map_err(|e| format!("セーブを退避できませんでした（{e}）。"))
+        .and_then(|_| {
+            // 戻す先の候補を出すための記録。done は付けない（作品を消した・動かした記録ではないので）
+            let entry = json!({ "path": target, "kept": target, "done": false, "saveBackup": backup, "saveRoot": root_prefix(target), "byHand": true });
+            fs::create_dir_all(log_dir)
+                .and_then(|()| {
+                    fsx::write_text_safely(
+                        &log_dir.join(format!("saves-{stamp}.json")),
+                        &json!({ "entries": [entry] }).to_string(),
+                    )
+                })
+                .map_err(|e| format!("記録を書けないので、退避しませんでした（{}）。", fsx::error_text(&e)))
+        });
+    if let Err(e) = r {
+        let _ = force_remove(&run.to_string_lossy());
+        return Err(user(e));
+    }
+    Ok(BackedUp {
+        files: saves.files.len(),
+        backup_dir: backup,
     })
 }
 
@@ -467,6 +528,40 @@ mod tests {
         assert_eq!(get(&c.game, "www\\save\\file1.rpgsave").as_deref(), Some("now1"));
         assert_eq!(get(&c.game, "www\\save\\file9.rpgsave").as_deref(), Some("now9"));
         assert_eq!(get(&c.game, "www\\save\\file2.rpgsave"), None);
+        let _ = fs::remove_dir_all(&c.d);
+    }
+
+    #[test]
+    fn saves_are_backed_up_by_hand_and_restored() {
+        let c = case("backup-by-hand");
+        // セーブがなければ、理由を知らせて何も作らない
+        let Err(JobError::User(m)) = backup_saves(&s(&c.game), &c.saves, &c.logs) else {
+            panic!()
+        };
+        assert!(m.contains("セーブが見つかりませんでした"), "{m}");
+        assert_eq!(save_backups(&c.saves, &c.logs).len(), 1);
+
+        put(&c.game, "www\\save\\file1.rpgsave", "now1");
+        let r = backup_saves(&s(&c.game), &c.saves, &c.logs).unwrap();
+        assert_eq!(r.files, 1);
+        // 作品の中は変わらない
+        assert_eq!(get(&c.game, "www\\save\\file1.rpgsave").as_deref(), Some("now1"));
+        // あとで名前を変えても、戻す先としてたどれる
+        let moved = c.d.join("架空の旅 v1.2");
+        fs::rename(&c.game, &moved).unwrap();
+        log(&c, "rename-9.json", json!({ "old": s(&c.game), "new": s(&moved), "done": true }));
+        let list = save_backups(&c.saves, &c.logs);
+        assert_eq!(list.len(), 2);
+        assert!(list[0].by_hand && !list[0].before_restore && !list[1].by_hand);
+        assert_eq!(list[0].target.as_deref(), Some(s(&moved).as_str()));
+
+        // 進めたあとで、退避したところへ戻せる
+        put(&moved, "www\\save\\file1.rpgsave", "後");
+        put(&moved, "www\\save\\file2.rpgsave", "後");
+        let plan = restore_plan(&c.saves, &c.logs, &list[0].id, &s(&moved)).unwrap();
+        restore_saves(&plan, &c.saves, &c.logs, NO).unwrap();
+        assert_eq!(get(&moved, "www\\save\\file1.rpgsave").as_deref(), Some("now1"));
+        assert_eq!(get(&moved, "www\\save\\file2.rpgsave"), None);
         let _ = fs::remove_dir_all(&c.d);
     }
 

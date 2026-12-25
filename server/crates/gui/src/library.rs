@@ -10,6 +10,7 @@ use crate::api::Api;
 use crate::covers::CoverCache;
 use crate::job::{self, Job, JobPage};
 use crate::library_model::{self as m, Data, Item};
+use crate::saves::{self, SavesPanel};
 use crate::ui;
 use chrono::{Local, NaiveDateTime};
 use gpui_kit::component::button::*;
@@ -62,6 +63,8 @@ pub struct LibraryPage {
     edit: Option<String>,
     /// 起動する exe を選んでいる作品（フォルダ, exe の一覧）
     choose: Option<(String, Vec<String>)>,
+    /// セーブの欄を開いている作品（フォルダ）と、その欄
+    saves: Option<(String, Entity<SavesPanel>)>,
     search: Entity<InputState>,
     memo: Entity<InputState>,
     show_select: Choice,
@@ -140,6 +143,7 @@ impl LibraryPage {
             cols: 3,
             edit: None,
             choose: None,
+            saves: None,
             search,
             memo,
             show_select,
@@ -390,6 +394,28 @@ impl LibraryPage {
         .detach();
     }
 
+    // ---------- セーブ ----------
+
+    /// 作品（フォルダ path）のセーブの欄を開く・もう一度押すと閉じる
+    fn toggle_saves(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((open, _)) = self.saves.take() {
+            // セーブを戻したかもしれないので、数を読み直す
+            self.reopen(window, cx);
+            if open == path {
+                cx.notify();
+                return;
+            }
+        }
+        let Some(it) = self.item_at(&path) else { return };
+        let work = saves::Work {
+            path: path.clone(),
+            title: it.title.clone(),
+        };
+        let api = self.api.clone();
+        self.saves = Some((path, cx.new(|cx| SavesPanel::new(api, Some(work), window, cx))));
+        cx.notify();
+    }
+
     // ---------- 印とメモ ----------
 
     fn open_editor(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -552,6 +578,17 @@ impl LibraryPage {
                     .xsmall()
                     .ghost()
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate("updates".into())))),
+            );
+        }
+        if !it.is_archive && it.exists {
+            let path = it.path.clone();
+            let open = self.saves.as_ref().is_some_and(|(p, _)| *p == it.path);
+            row = row.child(
+                Button::new(("saves", i))
+                    .label(if open { "セーブを閉じる" } else { "セーブ" })
+                    .xsmall()
+                    .ghost()
+                    .on_click(cx.listener(move |this, _, window, cx| this.toggle_saves(path.clone(), window, cx))),
             );
         }
         if !it.code.is_empty() {
@@ -998,6 +1035,24 @@ impl Render for LibraryPage {
             .child(self.tools(d, cx))
             .children(self.editor(cx))
             .children(self.chooser(cx))
+            .children(self.saves.as_ref().map(|(path, panel)| {
+                let path = path.clone();
+                div()
+                    .id("saves-panel")
+                    .flex_none()
+                    .max_h(px(320.))
+                    .overflow_y_scroll()
+                    .child(panel.clone())
+                    .child(
+                        ui::buttons().mt_1().child(
+                            Button::new("saves-close")
+                                .label("閉じる")
+                                .xsmall()
+                                .ghost()
+                                .on_click(cx.listener(move |this, _, window, cx| this.toggle_saves(path.clone(), window, cx))),
+                        ),
+                    )
+            }))
             .child(self.list(d, cx))
             .into_any_element()
     }
@@ -1174,6 +1229,29 @@ mod tests {
         });
         assert_eq!(read(cx, &page, |p| p.mark.clone()), "none");
         assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
+    }
+
+    #[gpui_kit::test]
+    fn saves_are_backed_up_from_the_library(cx: &mut TestAppContext) {
+        let (api, w, page) = page_with_games(cx, "gui-library-saves");
+        collect(cx, w, &page);
+        let house = path_of(cx, &page, HOUSE);
+        write(&Path::new(&house).join("save").join("1.sav"), "s");
+        act(cx, w, &page, |p, window, cx| p.toggle_saves(house.clone(), window, cx));
+        let panel = read(cx, &page, |p| p.saves.as_ref().unwrap().1.clone());
+        assert_eq!(panel.read_with(cx, |p, _| p.count()), Some(0));
+
+        // 退避すると、この作品の一覧に出る
+        act(cx, w, &panel, |p, window, cx| p.backup(window, cx));
+        wait_until(cx, &panel, |p| p.count() == Some(1));
+        assert_eq!(api.save_backups().unwrap()[0].target, house);
+        // ほかの作品の欄には出ない。もう一度押すと閉じる
+        let garden = path_of(cx, &page, GARDEN);
+        act(cx, w, &page, |p, window, cx| p.toggle_saves(garden.clone(), window, cx));
+        let panel = read(cx, &page, |p| p.saves.as_ref().unwrap().1.clone());
+        assert_eq!(panel.read_with(cx, |p, _| p.count()), Some(0));
+        act(cx, w, &page, |p, window, cx| p.toggle_saves(garden.clone(), window, cx));
+        assert!(read(cx, &page, |p| p.saves.is_none()));
     }
 
     #[gpui_kit::test]

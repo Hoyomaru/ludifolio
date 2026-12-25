@@ -33,7 +33,7 @@ const ROW_LIMIT: usize = 300;
 
 /// AS の欄の幅
 fn as_width(next: bool) -> f32 {
-    if next { 420. } else { 150. }
+    if next { 350. } else { 150. }
 }
 
 /// 画面の上の帯（web の banner。key が同じものは置き換える）

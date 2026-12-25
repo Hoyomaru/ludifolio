@@ -13,7 +13,7 @@ use ludifolio_app::settings::{BrowserBookmarks, Settings, SettingsPatch};
 use ludifolio_app::shell::FileKind;
 use ludifolio_app::tools::{
     Applied, CodeSet, DedupeCollected, DedupeDelete, DedupeDeleted, DedupeView, RenameCollected, RenameSearched, RenameView,
-    RestorePreview, SaveBackupView, SavesRestored, TitlesFetched,
+    RestorePreview, SaveBackupView, SavesBackedUp, SavesRestored, TitlesFetched,
 };
 use ludifolio_app::updates::{AsHandoff, NamePreview, Renamed, Undone, UpdatesView, WishArrival};
 use ludifolio_app::version_check::{Action, View};
@@ -353,6 +353,14 @@ impl Api {
         })
     }
 
+    /// 作品の今のセーブを退避する裏の処理を始める。答えは処理の id
+    pub fn start_backup_saves(&self, path: &str) -> Result<JobId<SavesBackedUp>, String> {
+        self.run("セーブを退避する", true, |app| {
+            ludifolio_app::tools::start_backup_saves(app, path)
+        })
+    }
+
+    /// 退避したセーブを戻す裏の処理を始める。答えは処理の id
     pub fn start_restore_saves(&self, id: &str, target: &str) -> Result<JobId<SavesRestored>, String> {
         self.run("退避したセーブを戻す", true, |app| {
             ludifolio_app::tools::start_restore_saves(app, id, target)

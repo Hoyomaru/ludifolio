@@ -635,6 +635,39 @@ pub fn set_owned_path(o: &mut OwnedWork, new_path: &str) {
     o.version = folder_version(&o.name);
 }
 
+/// フォルダを動かした・消したあと、持っている作品の場所を直す。moves は（元, 今）、removed は（消したもの, 残したほう。なければ空）。
+/// 場所が変わった作品の「名前を元に戻す」の記録は、もう戻せないので外す。戻り値: 変わったか
+pub fn follow_folder_changes(st: &mut WebState, moves: &[(String, String)], removed: &[(String, String)]) -> bool {
+    let mut touched: Vec<String> = Vec::new();
+    let trim = |p: &str| p.trim_end_matches(SEP).to_string();
+    for (old, new) in moves {
+        let (old, new) = (trim(old), trim(new));
+        if old.is_empty() || new.is_empty() {
+            continue;
+        }
+        for o in st.owned.iter_mut() {
+            if let Some(p) = crate::library::convert_under_path(&trim(&o.path), &old, &new) {
+                set_owned_path(o, &p);
+                touched.push(o.code.clone());
+            }
+        }
+    }
+    for (del, kept) in removed.iter().filter(|(d, _)| !d.is_empty()) {
+        st.owned.retain_mut(|o| {
+            if !rename::same_or_under(&o.path, del) {
+                return true;
+            }
+            touched.push(o.code.clone());
+            if !kept.is_empty() {
+                set_owned_path(o, &trim(kept));
+            }
+            !kept.is_empty()
+        });
+    }
+    st.logs.retain(|(k, _)| !touched.iter().any(|c| ci_eq(c, k)));
+    !touched.is_empty()
+}
+
 pub const BUSY: &str = "ほかの処理が動いています。終わるのを待ってください。";
 
 #[cfg(test)]
@@ -760,6 +793,56 @@ mod tests {
                 .any(|e| e.unwrap().file_name().to_string_lossy().contains(".broken-"))
         );
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn owned_works_follow_moves_and_deletes() {
+        use crate::testutil::win;
+        let w = |code: &str, path: &str| {
+            let mut o = OwnedWork {
+                code: code.into(),
+                ..OwnedWork::default()
+            };
+            set_owned_path(&mut o, &win(path));
+            o
+        };
+        let mut st = WebState {
+            owned: vec![
+                w("RJ01", r"C:\g\a v1.0"),
+                w("RJ02", r"C:\g\b\中"),
+                w("RJ03", r"C:\g\c v1"),
+                w("RJ04", r"C:\g\d"),
+            ],
+            ..WebState::default()
+        };
+        for c in ["RJ01", "RJ03", "RJ04"] {
+            st.set_log(c, "log".into());
+        }
+        let pair = |a: &str, b: &str| (win(a), if b.is_empty() { String::new() } else { win(b) });
+        let moves = [pair(r"C:\g\a v1.0\", r"C:\g\a v1.1"), pair(r"c:\G\B", r"C:\g\b2")];
+        let removed = [pair(r"C:\g\c v1", r"C:\g\c v2.0"), pair(r"C:\g\d", "")];
+        assert!(follow_folder_changes(&mut st, &moves, &removed));
+        let got: Vec<(&str, String, &str)> = st
+            .owned
+            .iter()
+            .map(|o| (o.code.as_str(), o.path.clone(), o.version.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("RJ01", win(r"C:\g\a v1.1"), "1.1"),
+                ("RJ02", win(r"C:\g\b2\中"), ""),
+                ("RJ03", win(r"C:\g\c v2.0"), "2.0")
+            ]
+        );
+        // 場所が変わったものの「元に戻す」は外す
+        assert!(st.logs.is_empty());
+        // 関係のない場所なら、何も変えない
+        assert!(!follow_folder_changes(
+            &mut st,
+            &[pair(r"C:\g\x", r"C:\g\y")],
+            &[pair(r"C:\g\a", "")]
+        ));
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 pub mod args;
 pub mod bookmark_tools;
+pub mod changes;
 pub mod check;
 pub mod import;
 pub mod library;

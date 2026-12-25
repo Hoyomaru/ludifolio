@@ -166,6 +166,13 @@ impl LibraryPage {
         Ok(d)
     }
 
+    /// ほかの画面から戻ったとき：読み直す（見ている場所は動かさない）。印・メモを書いている途中なら、そのままにする
+    pub fn reopen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.data.is_some() && self.edit.is_none() {
+            self.load(window, cx);
+        }
+    }
+
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.load_error = None;
         let api = self.api.clone();
@@ -179,7 +186,7 @@ impl LibraryPage {
                         this.choose = None;
                         this.build_mark_select(window, cx);
                         this.refresh_counts(window, cx);
-                        this.refresh_rows(cx);
+                        this.update_rows(cx);
                         this.watch_play(window, cx);
                     }
                     Err(e) => this.load_error = Some(e),

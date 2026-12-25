@@ -6,6 +6,7 @@
 
 mod expand;
 
+use crate::changes::{FolderChanges, after_folder_changes};
 use expand::{Prog, expand_archive, remove_temp};
 pub use expand::{SevenZip, TEMP_PREFIX, archive_problem, content_root, has_game};
 
@@ -511,28 +512,21 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
         .ok_or_else(|| ApiError::Bug("取り込みの結果がありません".into()))?;
     let r = &out.result;
     let mut notes = r.notes.clone();
-    // フォルダはもう動いたので、更新の一覧を直せなくても、残り（目録など）は続けて直す
-    notes.extend(updates::change_state(app, |st| {
-        for o in st.owned.iter_mut().filter(|o| ci_eq(o.path.trim_end_matches(SEP), &r.old_path)) {
-            updates::set_owned_path(o, &r.new_path);
-        }
-        st.logs.retain(|(k, _)| !ci_eq(k, &out.code));
-    }));
-    // ライブラリの行は新しい版へ移す（印・メモ・遊んだ時間はそのまま）。ごみ箱へ送ったアーカイブが目録にあれば外す
+    // 更新の一覧とライブラリの行は新しい版へ移す（印・メモ・遊んだ時間はそのまま）。ごみ箱へ送ったアーカイブが目録にあれば外す
     let removed: Vec<(String, String)> = if r.archive_removed {
         vec![(out.source.clone(), r.new_path.clone())]
     } else {
         Vec::new()
     };
-    crate::library::update_after_changes(
+    notes.extend(after_folder_changes(
         app,
-        &[(r.old_path.clone(), r.new_path.clone())],
-        &removed,
-        std::slice::from_ref(&r.new_path),
-    );
-    // 重なった作品の一覧から、もうないもの（入れ替えた古い版・ごみ箱へ送ったアーカイブ）を外す
-    crate::tools::prune_dedupe(app);
-    crate::check::clear_candidates(app);
+        &FolderChanges {
+            moves: &[(r.old_path.clone(), r.new_path.clone())],
+            removed: &removed,
+            rescan: std::slice::from_ref(&r.new_path),
+            also: Some(&|st| st.logs.retain(|(k, _)| !ci_eq(k, &out.code))),
+        },
+    ));
     Ok(Imported {
         new_name: out.new_name,
         new_path: r.new_path.clone(),

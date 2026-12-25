@@ -1,6 +1,7 @@
 // フォルダ名をそろえる（/api/rename/*）。フォルダを集め、番号のないものを DLsite で検索し、作品名を取って名前を変える
 
 use super::{assert_gen, assert_not_busy, new_gen, read_fake_dlsite, search_cache_path};
+use crate::changes::{FolderChanges, after_folder_changes};
 use crate::fsx;
 use crate::identify::{self, SearchCache, SearchEntry, SearchFetch};
 use crate::jobs::{JobId, JobResult, Payload};
@@ -697,12 +698,19 @@ pub fn apply_rename(app: &App, generation: &str, ids: &[i32]) -> Result<Applied,
     let is_moved = |t: &RenameRow| !t.new_path.is_empty() && Path::new(&t.new_path).exists() && !Path::new(&t.path).exists();
     // 途中で失敗しても、選ばなかった行（skip）を残さない（残すとチェックを入れられなくなる）。
     // 変わったものはライブラリの目録に伝え、一覧から外す（もう一度集め直せば、残りが出る）
-    if let Ok(r) = &r
-        && !r.moves.is_empty()
-    {
-        crate::library::update_after_changes(app, &r.moves, &[], &[]);
+    let mut notes = Vec::new();
+    if let Ok(r) = &r {
+        notes = after_folder_changes(
+            app,
+            &FolderChanges {
+                moves: &r.moves,
+                ..Default::default()
+            },
+        );
+    } else {
+        // 途中まで変わったかもしれない
+        crate::check::clear_candidates(app);
     }
-    crate::check::clear_candidates(app);
     st.targets.retain(|t| t.state != "done" && !is_moved(t));
     for t in st.targets.iter_mut().filter(|t| t.state == "skip") {
         t.state = "pending".into();
@@ -711,6 +719,7 @@ pub fn apply_rename(app: &App, generation: &str, ids: &[i32]) -> Result<Applied,
     rename::update_target_states(&mut st.targets, &titles);
     st.generation = new_gen();
     let r = r.map_err(|e| ApiError::Bug(format!("名前を変えた記録を書けません: {}", fsx::error_text(&e))))?;
+    notes.splice(0..0, r.notes);
     let failed = r
         .failed
         .iter()
@@ -723,16 +732,14 @@ pub fn apply_rename(app: &App, generation: &str, ids: &[i32]) -> Result<Applied,
         done: r.done,
         log: r.log,
         failed,
-        notes: r.notes,
+        notes,
     })
 }
 
 /// フォルダ名を変えた記録（log）で元に戻す（フォルダ名をそろえる画面から）
 pub fn undo_rename(app: &App, log: &str) -> Result<crate::updates::Undone, ApiError> {
     assert_not_busy(app)?;
-    let r = crate::updates::undo_rename(app, log)?;
-    crate::check::clear_candidates(app);
-    Ok(r)
+    crate::updates::undo_rename(app, log)
 }
 
 pub(super) fn register_finishers(app: &mut App) {

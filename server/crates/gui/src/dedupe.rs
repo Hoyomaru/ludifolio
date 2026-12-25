@@ -827,8 +827,12 @@ mod tests {
 
         // It: 確かめている間に一覧が変わったら（世代が変わる）、id が同じでも消さずに知らせる
         let before = read(cx, &page, |p| p.data.as_ref().unwrap().generation.clone());
+        let moved = [(games.join(OLD), games.join("動かした先"))].map(|(a, b)| {
+            std::fs::rename(&a, &b).unwrap();
+            (a.to_string_lossy().into_owned(), b.to_string_lossy().into_owned())
+        });
         act(cx, w, &page, |p, window, cx| {
-            ludifolio_app::tools::prune_dedupe(p.api.app());
+            ludifolio_app::tools::follow_in_dedupe(p.api.app(), &moved);
             p.load(window, cx);
         });
         wait_until(cx, &page, |p| p.data.as_ref().unwrap().generation != before);
@@ -836,7 +840,7 @@ mod tests {
         wait_until(cx, &page, |p| p.job.is_none() && p.status.is_some());
         let (text, ok) = read(cx, &page, |p| p.status.clone()).unwrap();
         assert!(!ok && text.contains("一覧が古くなっています"), "{text}");
-        assert!(games.join(OLD).exists());
+        assert!(games.join("動かした先").exists());
     }
 
     #[gpui_kit::test]

@@ -1,6 +1,7 @@
 // 重なった作品（/api/dedupe/*）。同じ作品のフォルダや圧縮ファイルを組にして、選んだものを消す（セーブは退避・写す）
 
 use super::{assert_gen, assert_not_busy, new_gen};
+use crate::changes::{FolderChanges, after_folder_changes, is_moved};
 use crate::dedupe::{self, DedupeGroup, DedupeItem};
 use crate::fsx;
 use crate::identify;
@@ -288,10 +289,28 @@ fn drop_gone(st: &mut DedupeState) {
     st.generation = new_gen();
 }
 
-/// 新しい版を取り込んだあと：重なった作品の一覧から、もうないものを外す
-pub fn prune_dedupe(app: &App) {
+/// フォルダを動かした・消したあと（changes.rs から呼ぶ）：動いたものは新しい場所にし、もうないものは一覧から外す
+pub fn follow_in_dedupe(app: &App, moves: &[(String, String)]) {
     let mut st = app.dedupe();
-    if st.collected {
+    if !st.collected {
+        return;
+    }
+    let mut changed = false;
+    for it in st.groups.iter_mut().flat_map(|g| g.items.iter_mut()) {
+        let Some((_, new)) = moves.iter().find(|(old, new)| {
+            crate::rename::same_or_under(&it.path, old) && crate::rename::same_or_under(old, &it.path) && is_moved(old, new)
+        }) else {
+            continue;
+        };
+        *it = DedupeItem {
+            size: it.size,
+            keep: it.keep,
+            saves: it.saves.take(),
+            ..DedupeItem::new(new, it.is_archive && Path::new(new).is_file())
+        };
+        changed = true;
+    }
+    if changed || st.groups.iter().any(|g| g.items.iter().any(|it| !Path::new(&it.path).exists())) {
         drop_gone(&mut st);
     }
 }
@@ -307,12 +326,18 @@ fn finish_dedupe_delete(app: &App, _: Value, payload: Option<Payload>) -> Result
             it.delete = false;
         }
     }
-    crate::check::clear_candidates(app);
-    // ライブラリの目録からも外し、記録を残したほうへまとめる。セーブを写した残すほうは数え直す
+    let mut r = *r;
+    // ライブラリの目録と更新の一覧からも外し、記録を残したほうへまとめる。セーブを写した残すほうは数え直す
     if !r.removed.is_empty() {
-        crate::library::update_after_changes(app, &[], &r.removed, &r.saves_added);
+        r.notes.extend(after_folder_changes(
+            app,
+            &FolderChanges {
+                removed: &r.removed,
+                rescan: &r.saves_added,
+                ..Default::default()
+            },
+        ));
     }
-    let r = *r;
     Ok(DedupeDeleted {
         done: r.done,
         freed: r.freed,

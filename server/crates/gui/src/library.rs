@@ -6,6 +6,7 @@
 // - 表とカードのどちらで並べるかは、開いている間だけ覚える
 // - ほかの画面へのリンク（更新・重なり）は、GPUI のその画面を開く
 
+use crate::add_work::{AddPanel, Added};
 use crate::api::Api;
 use crate::covers::CoverCache;
 use crate::job::{self, Job, JobPage};
@@ -65,6 +66,8 @@ pub struct LibraryPage {
     choose: Option<(String, Vec<String>)>,
     /// セーブの欄を開いている作品（フォルダ）と、その欄
     saves: Option<(String, Entity<SavesPanel>)>,
+    /// 「作品を取り込む」の欄（開いているとき）
+    add: Option<(Entity<AddPanel>, Subscription)>,
     search: Entity<InputState>,
     memo: Entity<InputState>,
     show_select: Choice,
@@ -144,6 +147,7 @@ impl LibraryPage {
             edit: None,
             choose: None,
             saves: None,
+            add: None,
             search,
             memo,
             show_select,
@@ -392,6 +396,22 @@ impl LibraryPage {
             }
         })
         .detach();
+    }
+
+    // ---------- 取り込む ----------
+
+    /// 「作品を取り込む」の欄を開く・閉じる
+    fn toggle_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.add = match self.add.take() {
+            Some(_) => None,
+            None => {
+                let api = self.api.clone();
+                let panel = cx.new(|cx| AddPanel::new(api, window, cx));
+                let sub = cx.subscribe_in(&panel, window, |this, _, _: &Added, window, cx| this.reopen(window, cx));
+                Some((panel, sub))
+            }
+        };
+        cx.notify();
     }
 
     // ---------- セーブ ----------
@@ -865,6 +885,15 @@ impl LibraryPage {
             .gap_2()
             .child(ui::page_head("ライブラリ", meta))
             .child(div().flex_1())
+            .child(
+                Button::new("add-work")
+                    .label(if self.add.is_some() {
+                        "取り込みを閉じる"
+                    } else {
+                        "作品を取り込む…"
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_add(window, cx))),
+            )
             .when(d.scanned_at.is_some(), |h| {
                 h.child(
                     Button::new("get-covers")
@@ -1009,6 +1038,14 @@ impl Render for LibraryPage {
         };
         let root = root
             .child(self.head(d, cx))
+            .children(self.add.as_ref().map(|(panel, _)| {
+                div()
+                    .id("add-panel")
+                    .flex_none()
+                    .max_h(px(420.))
+                    .overflow_y_scroll()
+                    .child(panel.clone())
+            }))
             .children(self.job.as_ref().map(|j| job::bar(j, cx)))
             .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)));
         if d.scanned_at.is_none() {

@@ -58,6 +58,18 @@ fn try_update_after_changes(app: &App, moves: &[(String, String)], removed: &[(S
     Ok(())
 }
 
+/// 今置いた作品を目録に足す（同じ場所の行があれば入れ替える）。目録がまだなければ何もしない（はじめて集めるときに入る）
+pub fn add_item(app: &App, item: Item) -> Result<(), String> {
+    let path = &app.paths.library;
+    if !path.exists() {
+        return Ok(());
+    }
+    let mut cat = read_catalog(path)?;
+    cat.items.retain(|i| !ci_eq(i.path.trim_end_matches(SEP), &item.path));
+    cat.items.push(item);
+    save_catalog(path, &cat).map_err(|e| format!("library.json を書けません: {}", fsx::error_text(&e)))
+}
+
 /// 作品を集め直した結果（裏の処理 library-collect の結果）
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -279,6 +291,24 @@ pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
     Ok(Launch::Started { exe: t.rel })
 }
 
+/// テスト用（-FakeDLsite）の作品情報。ふだんは None（お店から取る）
+pub(crate) fn fake_covers(app: &App) -> Result<Option<String>, ApiError> {
+    if !app.args.fake_dlsite {
+        return Ok(None);
+    }
+    let v = read_json(&app.paths.data_dir.join("fake-dlsite.json")).map_err(ApiError::Bug)?;
+    let info = v.as_object().and_then(|o| get_ci(o, "info")).filter(|i| truthy(i));
+    Ok(Some(info.map_or_else(|| "{}".to_string(), Value::to_string)))
+}
+
+/// 表紙の取り方と、続けて取るときに空ける間（ミリ秒）
+pub(crate) fn cover_fetch(fake: Option<String>) -> (Box<dyn CoverFetch>, u64) {
+    match fake {
+        Some(info) => (Box::new(covers::FakeFetch { info }), 0),
+        None => (Box::new(covers::NetFetch), 800),
+    }
+}
+
 /// お店から表紙を取る裏の処理を始める。答えは処理の id（結果は取った数 CoverResult）
 pub fn start_covers(app: &App) -> Result<JobId<CoverResult>, ApiError> {
     let cat = read_catalog(&app.paths.library)?;
@@ -295,23 +325,14 @@ pub fn start_covers(app: &App) -> Result<JobId<CoverResult>, ApiError> {
             "表紙を取れる作品（RJ番号か、Steam などお店の番号のわかる作品）がありません。先に「集め直す」を押してください。".into(),
         ));
     }
-    let fake: Option<String> = if app.args.fake_dlsite {
-        let v = read_json(&app.paths.data_dir.join("fake-dlsite.json")).map_err(ApiError::Bug)?;
-        let info = v.as_object().and_then(|o| get_ci(o, "info")).filter(|i| truthy(i));
-        Some(info.map_or_else(|| "{}".to_string(), Value::to_string))
-    } else {
-        None
-    };
+    let fake = fake_covers(app)?;
     let dir = app.paths.covers.clone();
     app.jobs
         .start_for(
             "library-covers",
             Box::new(move |ctx| {
                 ctx.message("お店から表紙を取っています…");
-                let (fetch, gap): (Box<dyn CoverFetch>, u64) = match fake {
-                    Some(info) => (Box::new(covers::FakeFetch { info }), 0),
-                    None => (Box::new(covers::NetFetch), 800),
-                };
+                let (fetch, gap) = cover_fetch(fake);
                 let r = covers::update_covers(&codes, &dir, fetch.as_ref(), gap, Some(ctx))
                     .map_err(|e| JobError::Bug(format!("covers\\index.json を書けません: {}", fsx::error_text(&e))))?;
                 ctx.check_cancel()?;

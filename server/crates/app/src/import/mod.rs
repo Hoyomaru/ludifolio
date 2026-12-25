@@ -5,10 +5,12 @@
 // 「重なった作品」の一覧から消えたものを外すのは段 6
 
 mod expand;
+mod new_work;
 
 use crate::changes::{FolderChanges, after_folder_changes};
 use expand::{Prog, expand_archive, remove_temp};
 pub use expand::{SevenZip, TEMP_PREFIX, archive_problem, content_root, has_game};
+pub use new_work::*;
 
 use crate::dedupe::{self, DedupeGroup, DedupeItem, Remover, SaveInfo};
 use crate::fsx;
@@ -196,6 +198,65 @@ pub struct ImportOptions<'a> {
     pub password: Password,
 }
 
+/// ゲームフォルダに置くもの
+struct Place<'a> {
+    /// 落としたアーカイブか、展開したフォルダ
+    source: &'a str,
+    is_archive: bool,
+    /// 置く先のフォルダ
+    dir: &'a str,
+    seven_zip: &'a SevenZip,
+    password: &'a str,
+    /// ゲームが見つからなかったときの文
+    no_game: &'a str,
+}
+
+/// アーカイブは dir の中の作業用のフォルダに展開してから、フォルダはそのまま、dir の「name が返す名前」に移す。戻り値は置いた場所。
+/// name には、中身のあるフォルダ（展開したものの、ゲームのある所）を渡す。失敗した・やめたときは、何も置かない
+fn place(p: &Place, name: &dyn Fn(&str) -> String, prog: &mut Prog) -> Result<String, JobError> {
+    let exists = |n: &str| JobError::User(format!("同じ名前のものがもうあります: {n}"));
+    if !p.is_archive {
+        let new_name = name(p.source);
+        let new = join(p.dir, &new_name);
+        // もうその名前でそこにあるなら、それを使う
+        if ci_eq(p.source, &new) {
+            return Ok(new);
+        }
+        if Path::new(&new).exists() {
+            return Err(exists(&new_name));
+        }
+        prog.say("フォルダを移しています…");
+        sys::move_no_replace(Path::new(p.source), Path::new(&new)).map_err(|e| {
+            JobError::User(format!(
+                "展開したフォルダを移せませんでした（{}）。そのフォルダを開いているアプリを閉じてください。",
+                fsx::error_text(&e)
+            ))
+        })?;
+        return Ok(new);
+    }
+    let tmp = join(p.dir, &format!("{TEMP_PREFIX}{}", Local::now().format("%Y%m%d-%H%M%S-%3f")));
+    prog.say("展開しています…");
+    expand_archive(p.source, &tmp, prog, p.seven_zip, p.password)?;
+    let placed = (|| {
+        let content = content_root(&tmp);
+        if !has_game(&content) {
+            return Err(JobError::User(p.no_game.into()));
+        }
+        if prog.cancelled() {
+            return Err(JobError::Cancelled);
+        }
+        let new_name = name(&content);
+        let new = join(p.dir, &new_name);
+        if Path::new(&new).exists() {
+            return Err(exists(&new_name));
+        }
+        sys::move_no_replace(Path::new(&content), Path::new(&new)).map_err(|e| JobError::User(fsx::error_text(&e)))?;
+        Ok(new)
+    })();
+    remove_temp(&tmp);
+    placed
+}
+
 /// 取り込む。新しい版を置く前の失敗・やめたときは、古い版に触らずに Err。置いたあとの失敗（古い版を消せないなど）は notes で知らせる
 pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>) -> Result<ImportResult, JobError> {
     let (old, new) = (plan.old_path.as_str(), plan.new_path.as_str());
@@ -238,36 +299,18 @@ pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>)
     }
 
     // ---- 1. 新しい版を古い版の横に置く ----
-    if plan.source_is_archive {
-        let tmp = join(&parent(old), &format!("{TEMP_PREFIX}{}", Local::now().format("%Y%m%d-%H%M%S-%3f")));
-        prog.say("展開しています…");
-        expand_archive(&plan.source, &tmp, &mut prog, &o.seven_zip, o.password.as_str())?;
-        let placed = (|| {
-            let content = content_root(&tmp);
-            if !has_game(&content) {
-                return Err(JobError::User(
-                    "アーカイブの中にゲームが見つかりませんでした（.exe・www などがありません）。パッチだけのアーカイブかもしれません。古い版はそのままです。".into(),
-                ));
-            }
-            if prog.cancelled() {
-                return Err(JobError::Cancelled);
-            }
-            if Path::new(new).exists() {
-                return Err(JobError::User(format!("同じ名前のものがもうあります: {}", plan.new_name)));
-            }
-            sys::move_no_replace(Path::new(&content), Path::new(new)).map_err(|e| JobError::User(fsx::error_text(&e)))
-        })();
-        remove_temp(&tmp);
-        placed?;
-    } else if !in_place {
-        prog.say("フォルダを移しています…");
-        sys::move_no_replace(Path::new(&plan.source), Path::new(new)).map_err(|e| {
-            JobError::User(format!(
-                "展開したフォルダを移せませんでした（{}）。そのフォルダを開いているアプリを閉じてください。",
-                fsx::error_text(&e)
-            ))
-        })?;
-    }
+    place(
+        &Place {
+            source: &plan.source,
+            is_archive: plan.source_is_archive,
+            dir: &parent(old),
+            seven_zip: &o.seven_zip,
+            password: o.password.as_str(),
+            no_game: "アーカイブの中にゲームが見つかりませんでした（.exe・www などがありません）。パッチだけのアーカイブかもしれません。古い版はそのままです。",
+        },
+        &|_| plan.new_name.clone(),
+        &mut prog,
+    )?;
     // ここから先は「やめる」を見ない（新しい版はもう置いたので、終わりまで進める）
 
     // ---- 2. セーブと古い版 ----
@@ -577,6 +620,7 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
 
 pub fn register_finishers(app: &mut App) {
     app.finisher("new-version", finish_new_version);
+    new_work::register_finishers(app);
 }
 
 #[cfg(test)]

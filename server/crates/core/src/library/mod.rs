@@ -143,6 +143,24 @@ pub fn library_items(cands: &Candidates, game_dirs: &[String], owned: &[updates:
         .collect()
 }
 
+impl Item {
+    /// 今置いたフォルダを目録の行にする（番号と版は名前から。大きさとセーブはまだ）
+    pub fn of_folder(path: &str) -> Item {
+        let path = path.trim_end_matches(SEP).to_string();
+        let name = leaf(&path).to_string();
+        Item {
+            code: work_code(&name),
+            version: folder_version(&name),
+            modified: std::fs::metadata(&path).and_then(|m| m.modified()).ok().map(to_local),
+            is_archive: false,
+            size: -1,
+            saves: None,
+            name,
+            path,
+        }
+    }
+}
+
 /// GetFileNameWithoutExtension
 fn name_without_ext(path: &str) -> String {
     let l = leaf(path);

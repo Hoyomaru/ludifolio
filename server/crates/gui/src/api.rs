@@ -5,7 +5,9 @@
 
 use ludifolio_app::bookmark_tools::{BackupsView, BulkAdd, BulkPreview, MovePreview, Restored};
 use ludifolio_app::check::{CheckView, Checked, WriteResult};
-use ludifolio_app::import::{ImportChoice, Imported, NewVersion, NewVersionPreview};
+use ludifolio_app::import::{
+    ImportChoice, Imported, NewVersion, NewVersionPreview, NewWork, NewWorkChoice, NewWorkGuess, NewWorkPreview, StoreTitle, WorkAdded,
+};
 use ludifolio_app::jobs::{JobId, JobView};
 use ludifolio_app::library::{Collected, CoverResult, Launch, LibraryView};
 use ludifolio_app::server::{self, ApiError, App, BrokenCopy};
@@ -107,6 +109,32 @@ impl Api {
     pub fn playing(&self) -> Result<Vec<String>, String> {
         self.run("遊んでいる作品を読む", false, |app| {
             Ok(ludifolio_app::library::playing(app))
+        })
+    }
+
+    /// 取り込むアーカイブ（か展開したフォルダ）の名前から、番号・作品名・版を読む
+    pub fn guess_new_work(&self, source: &str) -> Result<NewWorkGuess, String> {
+        self.run("名前を読む", false, |app| ludifolio_app::import::guess_new_work(app, source))
+    }
+
+    /// 新しい作品の取り込みの下見（何も変えない）
+    pub fn preview_new_work(&self, w: &NewWork) -> Result<NewWorkPreview, String> {
+        self.run("取り込みの下見", false, |app| {
+            ludifolio_app::import::preview_new_work(app, w)
+        })
+    }
+
+    /// 番号から、お店の作品名を取る裏の処理を始める。答えは処理の id
+    pub fn start_new_work_title(&self, code: &str) -> Result<JobId<StoreTitle>, String> {
+        self.run("作品名を取る", true, |app| {
+            ludifolio_app::import::start_new_work_title(app, code)
+        })
+    }
+
+    /// 新しい作品を取り込む裏の処理を始める。答えは処理の id
+    pub fn start_new_work(&self, w: &NewWork, choice: NewWorkChoice) -> Result<JobId<WorkAdded>, String> {
+        self.run("作品を取り込む", true, |app| {
+            ludifolio_app::import::start_new_work(app, w, choice)
         })
     }
 

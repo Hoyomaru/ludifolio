@@ -25,8 +25,8 @@ data\error.log の中身を下に貼る（作品名は消した）。
 ### 小さな機能を足す
 
 ```
-ライブラリの一覧で、印（★）の付いた作品だけを出す絞り込みを足したい。
-今の絞り込みと同じ並びに置いて。docs/library.md と CHANGELOG の未リリースも直して PR にして。
+ライブラリの一覧で、最後に起動した日の新しい順に並べ替えられるようにしたい。
+今の並べ替えと同じ所に足して。docs/library.md と CHANGELOG の未リリースも直して PR にして。
 ```
 
 ### 文書を直す
@@ -39,15 +39,15 @@ README は増やさないで。文書だけの PR にして。
 ### 版を出す
 
 ```
-今の未リリースで v3.2.0 を出して（.agents/skills/release の手順で）。
+今の未リリースで vX.Y.Z を出して（.agents/skills/release の手順で）。
 CHANGELOG の欄は、使う人に向けた言葉に直してからにして。
 ```
 
 ### 画面の画像を撮り直す
 
 ```
-docs/images/main-3.1.png を今の画面で撮り直して（.agents/skills/screenshot の手順で）。
-作品はすべて作り物にして、ほかの窓が写らないように。名前は main-3.2.png にして、README と docs のリンクも直して。
+README のライブラリの画像（docs/images/main-*.png）を今の画面で撮り直して（.agents/skills/screenshot の手順で）。
+作品はすべて作り物にして、ほかの窓が写らないように。名前に今の版を入れて、README と docs のリンクも直して。
 ```
 
 ### 調べるだけ

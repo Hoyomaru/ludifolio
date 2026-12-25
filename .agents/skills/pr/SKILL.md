@@ -7,10 +7,10 @@ description: ludifolio で変更を PR にしてマージまで運ぶ手順。�
 
 1. main から作業のブランチを切る（main へ直接 push しない。ルールセットで止まる）
    - 名前は `領域/短い説明`（例：`docs/pages`、`ci/docs-skip-and-licenses`）
-2. 変える。ファイルを足したら `CONTRIBUTING.md` の「ファイル」の表も直す。使う人に見える変更は `CHANGELOG.md` の「未リリース」に書く
+2. 変える。ファイルを足したら `CONTRIBUTING.md` の「ファイル」の表も、画面のボタンや動きを変えたら `docs/` のページも直す。使う人に見える変更は `CHANGELOG.md` の「未リリース」に書く
 3. push の前に確かめる
    - いつも：`node --test "tests/*.test.js"` と、`extension` で `npm test`
-   - 拡張機能の JS を変えたら：`npx --yes @biomejs/biome@2.6.10 lint`・`extension` で `npm run typecheck`・`npm run build`
+   - 拡張機能（TypeScript）や `tools/` の JS を変えたら：`npx --yes @biomejs/biome@2.6.10 lint`・`extension` で `npm run typecheck`・`npm run build`
    - `server/` を変えたら：`server/` で `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings`・`cargo test`（`cargo nextest run` でもよい。速い）
    - 文書だけなら：`server/` で `cargo test -p ludifolio-core --test repo_files`（もうないファイルを案内していないか）
 4. PR を作る

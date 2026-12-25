@@ -13,8 +13,8 @@ body:
     id: version
     attributes:
       label: Ludifolio の版
-      description: Release の ZIP の名前か、Edge の `edge://extensions` の「Ludifolio」の版（例：3.1.0）
-      placeholder: 3.1.0
+      description: Ludifolio の左のメニューのいちばん下に出ています（例：4.4.0）。開けないときは、Release の ZIP の名前か、Edge の `edge://extensions` の「Ludifolio」の版
+      placeholder: 4.4.0
     validations:
       required: true
   - type: dropdown

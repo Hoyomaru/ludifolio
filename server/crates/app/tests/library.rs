@@ -260,7 +260,8 @@ fn every_list_follows_rename_and_delete() {
     let owned_path = || srv.read(|app| Ok(updates::read_now(app).unwrap().owned[0].path.clone()));
     srv.job(updates::start_check);
     srv.job(tools::start_dedupe_collect);
-    assert_eq!(owned_path(), s(&old));
+    // 同じ番号の 2 つのどちらになるかは、フォルダの並び（OS による）で決まる
+    let kept = if owned_path() == s(&old) { &new } else { &old };
 
     // It: フォルダ名の版を直すと、重なった作品の組も新しい場所になる（組から外れない）
     let r = srv.write(|app| updates::rename_version(app, "RJ01000030", "v1.03"));
@@ -279,7 +280,7 @@ fn every_list_follows_rename_and_delete() {
     };
     assert_eq!(srv.job(|app| tools::start_dedupe_delete(app, &x)).done, 1);
     assert!(!moved.exists());
-    assert_eq!(owned_path(), s(&new));
+    assert_eq!(owned_path(), s(kept));
     assert!(srv.read(|app| Ok(updates::read_now(app).unwrap().logs.is_empty())));
 }
 

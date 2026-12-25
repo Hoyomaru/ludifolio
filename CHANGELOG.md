@@ -6,6 +6,12 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.3.0] - 2026-12-25
+
+次に手に入れる作品を選びやすくし、セーブをいつでも退避できるようにした版です。重い所も直しました。
+
+- 拡張機能の版が 4.3.0 になります（中身は 4.2.2 と同じです）。更新するときは、`edge://extensions` で「Ludifolio」の「再読み込み」を押します
+
 ### 追加
 
 - ライブラリの「セーブ」から、今のセーブをいつでも退避し、あとで戻せるようにしました。翻訳パッチを当てる前や、分かれ道の前に使えます。前は、重なった作品を消すときと、新しい版を取り込むときだけ退避していました（[ライブラリ](docs/library.md)）
@@ -228,7 +234,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.2...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.3.0...HEAD
+[4.3.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.2...v4.3.0
 [4.2.2]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.1...v4.2.2
 [4.2.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.0...v4.2.1
 [4.2.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.1.1...v4.2.0

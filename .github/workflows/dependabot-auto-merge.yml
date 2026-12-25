@@ -1,10 +1,11 @@
 # Dependabot の PR に auto-merge を付ける。必須のチェック（CI）が通るとマージされ、落ちれば止まったまま残る。
 # メジャーの更新（書き方が変わることがある）は付けずに残し、手で中身を見てからマージする。
-# pull_request_target で動くのは、Dependabot の PR からの pull_request では書き込みの権限がもらえないため。
+# pull_request で動かす（GitHub の手引きの例と同じ）。Dependabot の PR でも、下の permissions で書き込みの権限をもらえる。
+# pull_request_target は使わない。公開リポジトリでは 2026-12-02 から GitHub が初めから止めていて、起動の時点で失敗する（startup_failure）。
 # PR のコードは取り出さず、動かさない（PR の情報を読んで gh を呼ぶだけ）。
 name: Dependabot の自動マージ
 
-on: pull_request_target
+on: pull_request
 
 permissions:
   contents: write

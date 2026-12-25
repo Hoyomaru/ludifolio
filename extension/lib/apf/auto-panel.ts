@@ -530,7 +530,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
     ta.value = pasteText;
     const paste = el('div', { style: pasteOpen ? '' : 'display:none' },
       el('div', {}, 'RJ番号を貼り付けてください（ほかの文字が混ざっていてもOK）。検索対象がこのリストに置き換わります。前回までの検索結果は残ります。' +
-        '「RJ番号 [タブ] 作品名」の行なら作品名も読み込み、RJ番号で見つからないときに作品名でも検索します（Ludifolio の「ASで検索」がこの形でコピーします）。'),
+        '「RJ番号 [タブ] 作品名」の行なら作品名も読み込み、RJ番号で見つからないときに作品名でも検索します（Ludifolio の「持っていない作品を AS で検索」がこの形でコピーします）。'),
       ta,
       el('div', { class: 'apf-row' },
         el('button', { type: 'button', onclick: () => {

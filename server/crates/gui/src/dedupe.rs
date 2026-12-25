@@ -150,7 +150,7 @@ impl DedupePage {
             Some(_) => None,
             None => {
                 let api = self.api.clone();
-                Some(cx.new(|cx| SavesPanel::new(api, window, cx)))
+                Some(cx.new(|cx| SavesPanel::new(api, None, window, cx)))
             }
         };
         cx.notify();

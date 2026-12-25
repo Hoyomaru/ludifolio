@@ -1,4 +1,5 @@
-// 「重なった作品」の画面の中の「退避したセーブを戻す」の欄：消す前・取り込む前に退避したセーブの一覧を出し、選んだものをゲームのフォルダへ戻す。
+// 退避したセーブの欄：消す前・取り込む前・自分で退避したセーブの一覧を出し、選んだものをゲームのフォルダへ戻す。
+// 「重なった作品」の画面では全部を、ライブラリでは 1 作品の分だけを出し、今のセーブを退避するボタンも付ける。
 // 戻す先に今あるセーブは、先に退避してから入れ替える（その退避も一覧に出るので、同じように戻せる）
 
 use crate::api::Api;
@@ -10,7 +11,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use ludifolio_app::tools::{RestorePreview, SaveBackupView, SavesRestored};
+use ludifolio_app::tools::{RestorePreview, SaveBackupView, SavesBackedUp, SavesRestored};
 
 /// 一度に描く数（続きは「続きを表示」で、この数ずつ出す）
 const ROW_LIMIT: usize = 50;
@@ -21,8 +22,16 @@ struct Asking {
     preview: RestorePreview,
 }
 
+/// 1 作品の分だけを出すときの、その作品
+#[derive(Clone)]
+pub struct Work {
+    pub path: String,
+    pub title: String,
+}
+
 pub struct SavesPanel {
     api: Api,
+    work: Option<Work>,
     rows: Option<Vec<SaveBackupView>>,
     limit: usize,
     asking: Option<Asking>,
@@ -63,6 +72,30 @@ fn ask_lines(p: &RestorePreview) -> Vec<String> {
     out
 }
 
+fn backed_up_text(r: &SavesBackedUp) -> String {
+    format!(
+        "「{}」の今のセーブを退避しました（{} 個）。この一覧の「戻す…」で、いつでもここまで戻せます。",
+        r.name, r.files
+    )
+}
+
+/// 行の見出し（どうして退避したか）
+fn row_title(r: &SaveBackupView, work: bool) -> String {
+    let why = if r.before_restore {
+        "戻す前のセーブ"
+    } else if r.by_hand {
+        "自分で退避したセーブ"
+    } else {
+        "消す前のセーブ"
+    };
+    match (work, r.before_restore || r.by_hand) {
+        // 1 作品の分だけなら、名前はどれも同じ作品
+        (true, _) => why.to_string(),
+        (false, true) => format!("{why}：{}", r.name),
+        (false, false) => r.name.clone(),
+    }
+}
+
 fn done_text(r: &SavesRestored) -> String {
     let mut t = format!("「{}」にセーブを戻しました（{} 個）。", r.name, r.files);
     if !r.backup_dir.is_empty() {
@@ -72,9 +105,10 @@ fn done_text(r: &SavesRestored) -> String {
 }
 
 impl SavesPanel {
-    pub fn new(api: Api, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(api: Api, work: Option<Work>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut p = SavesPanel {
             api,
+            work,
             rows: None,
             limit: ROW_LIMIT,
             asking: None,
@@ -108,7 +142,39 @@ impl SavesPanel {
     }
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.post(|api| api.save_backups(), window, cx, |this, v, _, _| this.rows = Some(v));
+        self.post(
+            |api| api.save_backups(),
+            window,
+            cx,
+            |this, mut v, _, _| {
+                if let Some(w) = &this.work {
+                    let key = |p: &str| p.trim_end_matches(['\\', '/']).to_lowercase();
+                    v.retain(|r| key(&r.target) == key(&w.path));
+                }
+                this.rows = Some(v);
+            },
+        );
+    }
+
+    /// 今のセーブを退避する（1 作品の欄だけ）
+    pub fn backup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(w) = self.work.clone() else { return };
+        self.status = None;
+        self.asking = None;
+        job::start_with(
+            self,
+            move |api: &Api| api.start_backup_saves(&w.path),
+            "セーブを退避しています…",
+            window,
+            cx,
+            |this, r: Result<SavesBackedUp, String>, window, cx| {
+                this.status = Some(match r {
+                    Ok(r) => (backed_up_text(&r), true),
+                    Err(e) => (e, false),
+                });
+                this.load(window, cx);
+            },
+        );
     }
 
     /// 下見して、確かめる欄を出す
@@ -156,6 +222,12 @@ impl SavesPanel {
         );
     }
 
+    /// 出している退避の数（読み終えていなければ None）
+    #[cfg(test)]
+    pub fn count(&self) -> Option<usize> {
+        self.rows.as_ref().map(Vec::len)
+    }
+
     // ---------- 描く ----------
 
     fn row(&self, ix: usize, r: &SaveBackupView, cx: &mut Context<Self>) -> Div {
@@ -173,11 +245,7 @@ impl SavesPanel {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(div().child(if r.before_restore {
-                        format!("戻す前のセーブ：{}", r.name)
-                    } else {
-                        r.name.clone()
-                    }))
+                    .child(div().child(row_title(r, self.work.is_some())))
                     .child(ui::faint(format!(
                         "退避 {}　・　{} 個 {}　・　最後に書いたのは {}",
                         when(&r.at),
@@ -185,11 +253,13 @@ impl SavesPanel {
                         size_text(r.bytes as i64),
                         when(&r.latest)
                     )))
-                    .child(ui::faint(if target.is_empty() {
-                        "戻す先：わかりません（フォルダを選んでください）".to_string()
-                    } else {
-                        format!("戻す先：{target}")
-                    })),
+                    .when(self.work.is_none(), |d| {
+                        d.child(ui::faint(if target.is_empty() {
+                            "戻す先：わかりません（フォルダを選んでください）".to_string()
+                        } else {
+                            format!("戻す先：{target}")
+                        }))
+                    }),
             )
             .child(
                 ui::buttons()
@@ -261,10 +331,26 @@ impl Render for SavesPanel {
             .rounded_lg()
             .border_1()
             .border_color(ui::line_strong())
-            .child(ui::label("退避したセーブを戻す"))
-            .child(ui::faint(
-                "重なった作品を消す前・新しい版を取り込む前に退避したセーブです。戻す先に今あるセーブは、先に退避してから入れ替えます。",
-            ))
+            .map(|d| match &self.work {
+                Some(w) => d
+                    .child(ui::label(format!("「{}」のセーブ", w.title)))
+                    .child(ui::faint(
+                        "翻訳パッチを当てる前や、分かれ道の前に退避しておくと、いつでもそこまで戻せます。戻すときは、今あるセーブを先に退避してから入れ替えます。",
+                    ))
+                    .child(
+                        ui::buttons().child(
+                            Button::new("s-backup")
+                                .label("今のセーブを退避する")
+                                .small()
+                                .primary()
+                                .disabled(self.job.is_some())
+                                .on_click(cx.listener(|this, _, window, cx| this.backup(window, cx))),
+                        ),
+                    ),
+                None => d.child(ui::label("退避したセーブを戻す")).child(ui::faint(
+                    "重なった作品を消す前・新しい版を取り込む前と、ライブラリの「セーブ」で退避したセーブです。戻す先に今あるセーブは、先に退避してから入れ替えます。",
+                )),
+            })
             .children(self.job.as_ref().map(|j| job::bar(j, cx)))
             .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)))
             .children(self.asking.as_ref().map(|a| self.ask_box(a, cx)));
@@ -272,7 +358,11 @@ impl Render for SavesPanel {
             return root.child(ui::faint("読み込んでいます…"));
         };
         if rows.is_empty() {
-            return root.child(ui::help("退避したセーブはありません。"));
+            return root.child(ui::help(if self.work.is_some() {
+                "この作品の退避したセーブは、まだありません。"
+            } else {
+                "退避したセーブはありません。"
+            }));
         }
         for (ix, r) in rows.iter().take(self.limit).enumerate() {
             root = root.child(self.row(ix, r, cx));
@@ -321,7 +411,7 @@ mod tests {
             .join("架空の冒険")
             .join("架空の冒険 v1.0");
         write(&backup.join("save").join("1.sav"), "old");
-        let (w, page) = open(cx, |window, cx| SavesPanel::new(api(&data), window, cx));
+        let (w, page) = open(cx, |window, cx| SavesPanel::new(api(&data), None, window, cx));
 
         // It: 記録がなければ、戻す先は選んでもらう
         let id = read(cx, &page, |p| {

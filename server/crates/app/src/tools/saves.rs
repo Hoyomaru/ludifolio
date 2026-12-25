@@ -1,12 +1,16 @@
-// 道具の操作のうち、退避したセーブを戻す。中身（一覧・計画・入れ替え）は crates/core の dedupe/restore.rs
+// 道具の操作のうち、今のセーブを退避する・退避したセーブを戻す。中身（一覧・計画・入れ替え）は crates/core の dedupe/restore.rs
 
 use super::assert_not_busy;
 use crate::dedupe::{self, RestorePlan, Restored};
+use crate::fsx;
 use crate::jobs::{JobId, JobResult, Payload};
 use crate::owned::leaf;
 use crate::server::{ApiError, App};
+use crate::settings;
+use ludifolio_core::pathsep::SEP;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::path::Path;
 
 /// 退避したセーブの 1 つ
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -22,6 +26,8 @@ pub struct SaveBackupView {
     pub latest: String,
     /// 戻す前に退避したもの
     pub before_restore: bool,
+    /// 自分で退避したもの
+    pub by_hand: bool,
     /// 戻す先の候補（わからなければ空）
     pub target: String,
 }
@@ -37,10 +43,53 @@ pub fn save_backups_view(app: &App) -> Vec<SaveBackupView> {
             bytes: b.saves.bytes,
             latest: b.saves.latest_text(),
             before_restore: b.before_restore,
+            by_hand: b.by_hand,
             target: b.target.unwrap_or_default(),
             id: b.id,
         })
         .collect()
+}
+
+/// 今のセーブを退避した結果（裏の処理 backup-saves の結果）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavesBackedUp {
+    /// 作品のフォルダの名前
+    pub name: String,
+    pub files: usize,
+    pub backup_dir: String,
+}
+
+impl JobResult for SavesBackedUp {}
+
+/// 作品（ゲームフォルダの中のフォルダ path）の今のセーブを退避する裏の処理を始める。答えは処理の id
+pub fn start_backup_saves(app: &App, path: &str) -> Result<JobId<SavesBackedUp>, ApiError> {
+    assert_not_busy(app)?;
+    let s = settings::current(app)?;
+    if !fsx::path_under_dirs(path, &s.game_dirs) || !Path::new(path).is_dir() {
+        return Err(ApiError::User(
+            "ゲームフォルダの中のフォルダの作品だけ、セーブを退避できます。".into(),
+        ));
+    }
+    let path = path.to_string();
+    // 書いている途中のセーブを写さないように
+    app.assert_not_playing(std::slice::from_ref(&path), "セーブを退避してください")?;
+    let (save_dir, log_dir) = (app.paths.save_backups.clone(), app.paths.rename_logs.clone());
+    app.jobs
+        .start_for(
+            "backup-saves",
+            Box::new(move |ctx| {
+                ctx.message("セーブを退避しています…");
+                let r = dedupe::backup_saves(&path, &save_dir, &log_dir)?;
+                Ok(SavesBackedUp {
+                    name: leaf(path.trim_end_matches(SEP)).to_string(),
+                    files: r.files,
+                    backup_dir: r.backup_dir,
+                }
+                .into_value())
+            }),
+        )
+        .map_err(ApiError::User)
 }
 
 /// 戻す前の下見（変えない）

@@ -562,8 +562,21 @@ pub fn op_open(app: &App, id: &str, step: i64) -> Result<String, ApiError> {
     Ok(url)
 }
 
-/// 「済んだ」：Edge がブックマークを書き出すのを待つ（最大 10 秒）。答えはファイルが書き換わったか
-pub fn op_done(app: &App, id: &str, step: i64) -> Result<bool, ApiError> {
+/// Edge の書き出しを待つもの（op_wait で作る）
+pub struct OpWait {
+    file: PathBuf,
+    before: SystemTime,
+}
+
+impl OpWait {
+    /// Edge がブックマークを書き出すのを待つ（最大 10 秒）。答えはファイルが書き換わったか。App の順番の外で呼ぶ
+    pub fn wait(&self) -> bool {
+        bookmark_file::wait_file_changed(&self.file, self.before, Duration::from_secs(10))
+    }
+}
+
+/// 「済んだ」：step 回目の書き出しを待つものを返す（待つのは OpWait::wait）
+pub fn op_wait(app: &App, id: &str, step: i64) -> Result<OpWait, ApiError> {
     let i = op_step(app, id, step)?;
     let (file, before) = {
         let st = app.check();
@@ -573,7 +586,7 @@ pub fn op_done(app: &App, id: &str, step: i64) -> Result<bool, ApiError> {
     let Some(before) = before else {
         return Err(ApiError::User("先に Edge で開いてください。".into()));
     };
-    Ok(bookmark_file::wait_file_changed(&file, before, Duration::from_secs(10)))
+    Ok(OpWait { file, before })
 }
 
 pub fn register_finishers(app: &mut App) {

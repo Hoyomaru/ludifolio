@@ -6,6 +6,10 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.2.2] - 2026-12-25
+
+別の作品やセーブを取り違えることがある不具合と、画面が止まる・終わらない不具合をまとめて直した版です。
+
 - 拡張機能の版が 4.2.2 になります。更新するときは、`edge://extensions` で「Ludifolio」の「再読み込み」を押します
 
 ### 修正
@@ -201,7 +205,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.1...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.2...HEAD
+[4.2.2]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.1...v4.2.2
 [4.2.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.2.0...v4.2.1
 [4.2.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.1.1...v4.2.0
 [4.1.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.1.0...v4.1.1

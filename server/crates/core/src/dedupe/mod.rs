@@ -5,9 +5,11 @@
 // 退避したセーブを戻すは restore.rs にある。
 // ここには、ごみ箱・消し方と、消す（組の型・消した記録）を置く。
 
+mod cleanup;
 mod group;
 mod restore;
 mod saves;
+pub use cleanup::*;
 pub use group::*;
 pub use restore::*;
 pub use saves::*;
@@ -205,6 +207,32 @@ fn write_dedupe_log(path: &Path, entries: &[Value]) -> std::io::Result<()> {
     fsx::write_text_safely(path, &text)
 }
 
+/// 消す前に、もう一度セーブを数える。Err は消してはいけない理由（中に開けない場所がある・セーブが多すぎる）
+fn saves_before_delete(path: &str, is_archive: bool) -> Result<Option<SaveInfo>, String> {
+    let scan = if is_archive { Scan::default() } else { scan_of(path) };
+    if let Some(place) = &scan.unreadable {
+        return Err(format!(
+            "中に開けない場所（{place}）があり、セーブがあるか確かめられないので、消しませんでした"
+        ));
+    }
+    let saves = save_info(&scan);
+    if saves.as_ref().is_some_and(|s| s.too_big) {
+        return Err("セーブらしいものが 1 GB を超える（か多すぎる）ので、消しませんでした。中を確かめてから手で消してください".into());
+    }
+    Ok(saves)
+}
+
+/// セーブの退避先：run\組の名前\消すものの名前（もうあれば「 (2)」などを付ける）
+fn backup_place(run: &str, group: &str, path: &str) -> String {
+    let mut dest = join(&join(run, &safe_file_name(group)), leaf(path));
+    let mut n = 2;
+    while Path::new(&dest).exists() {
+        dest = format!("{} ({n})", NUMBERED_RE.replace(&dest, ""));
+        n += 1;
+    }
+    dest
+}
+
 #[derive(Clone)]
 struct Todo<'a> {
     item: &'a DedupeItem,
@@ -279,22 +307,13 @@ pub fn dedupe_delete(
                 ));
                 continue;
             }
-            let scan = if d.is_archive { Scan::default() } else { scan_of(&d.path) };
-            if let Some(place) = &scan.unreadable {
-                out.failed.push((
-                    name,
-                    format!("中に開けない場所（{place}）があり、セーブがあるか確かめられないので、消しませんでした"),
-                ));
-                continue;
-            }
-            let saves = save_info(&scan);
-            if saves.as_ref().is_some_and(|s| s.too_big) {
-                out.failed.push((
-                    name,
-                    "セーブらしいものが 1 GB を超える（か多すぎる）ので、消しませんでした。中を確かめてから手で消してください".into(),
-                ));
-                continue;
-            }
+            let saves = match saves_before_delete(&d.path, d.is_archive) {
+                Ok(s) => s,
+                Err(why) => {
+                    out.failed.push((name, why));
+                    continue;
+                }
+            };
             if saves.is_some() && save_run.is_none() {
                 out.failed.push((name, "セーブを退避する場所がないので、消しませんでした".into()));
                 continue;
@@ -375,12 +394,7 @@ pub fn dedupe_delete(
             // セーブを写す前にも見る（写すと、残すほうのフォルダができてしまう）
             kept_exists()?;
             if let (Some(saves), Some(run)) = (&t.saves, &save_run) {
-                let mut dest = join(&join(run, &safe_file_name(&t.group_key)), leaf(&it.path));
-                let mut n = 2;
-                while Path::new(&dest).exists() {
-                    dest = format!("{} ({n})", NUMBERED_RE.replace(&dest, ""));
-                    n += 1;
-                }
+                let dest = backup_place(run, &t.group_key, &it.path);
                 copy_save_files(&it.path, &saves.files, &dest, None)
                     .map_err(|e| format!("セーブを退避できなかったので、消しませんでした（{e}）"))?;
                 entries[i]["saveBackup"] = json!(dest);

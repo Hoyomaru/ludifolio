@@ -14,8 +14,8 @@ use ludifolio_app::server::{self, ApiError, App, BrokenCopy};
 use ludifolio_app::settings::{BrowserBookmarks, Settings, SettingsPatch};
 use ludifolio_app::shell::FileKind;
 use ludifolio_app::tools::{
-    Applied, CodeSet, DedupeCollected, DedupeDelete, DedupeDeleted, DedupeView, RenameCollected, RenameSearched, RenameView,
-    RestorePreview, SaveBackupView, SavesBackedUp, SavesRestored, TitlesFetched,
+    Applied, CodeSet, DedupeCollected, DedupeDelete, DedupeDeleted, DedupeView, RemovePreview, RenameCollected, RenameSearched, RenameView,
+    RestorePreview, SaveBackupView, SavesBackedUp, SavesRestored, TitlesFetched, WorksRemoved,
 };
 use ludifolio_app::updates::{AsHandoff, NamePreview, Renamed, Undone, UpdatesView, WishArrival};
 use ludifolio_app::version_check::{Action, View};
@@ -413,6 +413,22 @@ impl Api {
     /// 裏の処理に「やめる」を頼む（終わっていれば何もしない）
     pub fn job_cancel(&self, id: &str) -> Result<bool, String> {
         self.run("裏の処理をやめる", false, |app| ludifolio_app::server::job_cancel(app, id))
+    }
+
+    // ---------- 片付ける ----------
+
+    /// 選んだ作品を片付けたら何が起きるか（何も変えない）
+    pub fn preview_remove_works(&self, paths: &[String]) -> Result<RemovePreview, String> {
+        self.run("片付けの下見", false, |app| {
+            ludifolio_app::tools::preview_remove_works(app, paths)
+        })
+    }
+
+    /// 選んだ作品を片付ける裏の処理を始める（hard：ごみ箱が使えないものも消す）。答えは処理の id
+    pub fn start_remove_works(&self, paths: &[String], hard: bool) -> Result<JobId<WorksRemoved>, String> {
+        self.run("作品を片付ける", true, |app| {
+            ludifolio_app::tools::start_remove_works(app, paths, hard)
+        })
     }
 
     // ---------- 保存の置き場 ----------

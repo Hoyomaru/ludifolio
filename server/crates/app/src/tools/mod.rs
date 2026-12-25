@@ -1,13 +1,15 @@
 // 道具の操作のうち、フォルダ名をそろえる（/api/rename/*。rename.rs）・重なった作品（/api/dedupe/*。dedupe.rs）・
-// セーブの退避先を開く・退避したセーブを戻す（saves.rs）
+// セーブの退避先を開く・退避したセーブを戻す（saves.rs）・ライブラリで選んだ作品を片付ける（cleanup.rs）
 // （owned-web-tools.ps1 の前半）。一覧はサーバーのメモリに持つ（起動し直したら集め直す）。
 // 一覧の世代（gen）は、集め直す・名前を変える・消すたびに変わる。古い一覧のまま（行の番号がずれたまま）操作されないよう、画面はこれを送り返す。
 // ここには 2 つの画面が共に使うもの（一覧の世代・ほかの処理が動いていないか・テスト用の DLsite）を置く
 
+mod cleanup;
 mod dedupe;
 mod rename;
 mod saves;
 
+pub use cleanup::*;
 pub use dedupe::*;
 pub use rename::*;
 pub use saves::*;
@@ -93,4 +95,5 @@ pub fn register_finishers(app: &mut App) {
     rename::register_finishers(app);
     dedupe::register_finishers(app);
     saves::register_finishers(app);
+    cleanup::register_finishers(app);
 }

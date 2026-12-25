@@ -15,12 +15,15 @@ use crate::saves::{self, SavesPanel};
 use crate::ui;
 use chrono::{Local, NaiveDateTime};
 use gpui_kit::component::button::*;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::*;
-use gpui_kit::component::{IndexPath, Sizable};
+use gpui_kit::component::{Disableable, IndexPath, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ludifolio_app::library::Launch;
+use ludifolio_app::tools::RemovePreview;
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -68,6 +71,10 @@ pub struct LibraryPage {
     saves: Option<(String, Entity<SavesPanel>)>,
     /// 「作品を取り込む」の欄（開いているとき）
     add: Option<(Entity<AddPanel>, Subscription)>,
+    /// 片付ける作品を選んでいるとき：選んだもの（フォルダ）
+    picked: Option<BTreeSet<String>>,
+    /// 片付ける前に確かめる欄
+    asking: Option<RemovePreview>,
     search: Entity<InputState>,
     memo: Entity<InputState>,
     show_select: Choice,
@@ -148,6 +155,8 @@ impl LibraryPage {
             choose: None,
             saves: None,
             add: None,
+            picked: None,
+            asking: None,
             search,
             memo,
             show_select,
@@ -396,6 +405,190 @@ impl LibraryPage {
             }
         })
         .detach();
+    }
+
+    // ---------- 片付ける ----------
+
+    /// 片付ける作品を選び始める・やめる
+    fn toggle_pick(&mut self, cx: &mut Context<Self>) {
+        self.picked = match self.picked {
+            Some(_) => None,
+            None => Some(BTreeSet::new()),
+        };
+        self.asking = None;
+        cx.notify();
+    }
+
+    fn pick(&mut self, path: String, on: bool, cx: &mut Context<Self>) {
+        if let Some(p) = self.picked.as_mut() {
+            if on {
+                p.insert(path);
+            } else {
+                p.remove(&path);
+            }
+        }
+        // 選び直したら、前の確かめは使わない
+        self.asking = None;
+        cx.notify();
+    }
+
+    /// 今の絞り込みで出ている作品を、全部選ぶ（もう全部選んであれば、全部外す）
+    fn pick_shown(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = &self.data else { return };
+        let shown: Vec<String> = self
+            .rows
+            .iter()
+            .map(|&i| &d.items[i])
+            .filter(|it| it.exists)
+            .map(|it| it.path.clone())
+            .collect();
+        if let Some(p) = self.picked.as_mut() {
+            if shown.iter().all(|x| p.contains(x)) {
+                shown.iter().for_each(|x| {
+                    p.remove(x);
+                });
+            } else {
+                p.extend(shown);
+            }
+        }
+        self.asking = None;
+        cx.notify();
+    }
+
+    /// 片付ける前に、何が起きるかを出す
+    fn ask_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths: Vec<String> = self.picked.iter().flatten().cloned().collect();
+        let api = self.api.clone();
+        self.status = None;
+        cx.spawn_in(window, async move |this, cx| {
+            let ask = paths.clone();
+            let r = cx.background_executor().spawn(async move { api.preview_remove_works(&ask) }).await;
+            let _ = this.update(cx, |this, cx| {
+                // 待っている間に選び直していたら、出さない
+                if !this.picked.iter().flatten().eq(paths.iter()) {
+                    return;
+                }
+                match r {
+                    Ok(p) => this.asking = Some(p),
+                    Err(e) => this.status = Some((e, false)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 確かめた作品を片付ける
+    fn remove(&mut self, hard: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.asking.take() else { return };
+        self.status = None;
+        job::start_with(
+            self,
+            move |api: &Api| api.start_remove_works(&p.paths, hard),
+            "片付けています…",
+            window,
+            cx,
+            |this, r, window, cx| match r {
+                Ok(r) => {
+                    this.status = Some(m::removed_text(&r));
+                    this.picked = None;
+                    this.load(window, cx);
+                }
+                Err(e) => this.status = Some((e, false)),
+            },
+        );
+    }
+
+    /// 下の帯：選んだ数と「片付ける…」、または確かめる欄
+    fn remove_dock(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let picked = self.picked.as_ref()?;
+        if let Some(p) = &self.asking {
+            let (title, lines) = m::remove_ask(p);
+            let soft = p.paths.len() - p.hard.len();
+            return Some(
+                ui::confirm_box(title, &lines).child(
+                    ui::buttons()
+                        .when(p.hard.is_empty(), |d| {
+                            d.child(
+                                Button::new("r-ok")
+                                    .label("片付ける")
+                                    .small()
+                                    .primary()
+                                    .on_click(cx.listener(|this, _, window, cx| this.remove(false, window, cx))),
+                            )
+                        })
+                        .when(!p.hard.is_empty(), |d| {
+                            d.when(soft > 0, |d| {
+                                d.child(
+                                    Button::new("r-soft")
+                                        .label("ごみ箱へ送れるものだけ片付ける")
+                                        .small()
+                                        .primary()
+                                        .on_click(cx.listener(|this, _, window, cx| this.remove(false, window, cx))),
+                                )
+                            })
+                            .child(
+                                Button::new("r-hard")
+                                    .label("元に戻せないものも消す")
+                                    .small()
+                                    .on_click(cx.listener(|this, _, window, cx| this.remove(true, window, cx))),
+                            )
+                        })
+                        .child(
+                            Button::new("r-no")
+                                .label("やめる")
+                                .small()
+                                .ghost()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.asking = None;
+                                    cx.notify();
+                                })),
+                        ),
+                ),
+            );
+        }
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .p_3()
+                .rounded_md()
+                .border_1()
+                .border_color(ui::border())
+                .bg(ui::subtle())
+                .child(div().flex_1().child(if picked.is_empty() {
+                    "片付ける作品にチェックを入れてください。セーブは退避してから、ごみ箱へ送ります。".to_string()
+                } else {
+                    format!("選んだ {} 作品", picked.len())
+                }))
+                .child(
+                    Button::new("r-shown")
+                        .label("出ている作品を全部選ぶ・外す")
+                        .small()
+                        .on_click(cx.listener(|this, _, _, cx| this.pick_shown(cx))),
+                )
+                .child(
+                    Button::new("r-ask")
+                        .label("片付ける…")
+                        .small()
+                        .primary()
+                        .disabled(picked.is_empty() || self.job.is_some())
+                        .on_click(cx.listener(|this, _, window, cx| this.ask_remove(window, cx))),
+                ),
+        )
+    }
+
+    /// 片付ける作品を選んでいるときの、行のチェック
+    fn pick_box(&self, i: usize, it: &Item, cx: &mut Context<Self>) -> Option<Checkbox> {
+        let picked = self.picked.as_ref()?;
+        let path = it.path.clone();
+        Some(
+            Checkbox::new(("pick", i))
+                .checked(picked.contains(&it.path))
+                .disabled(!it.exists)
+                .on_click(cx.listener(move |this, on: &bool, _, cx| this.pick(path.clone(), *on, cx))),
+        )
     }
 
     // ---------- 取り込む ----------
@@ -661,7 +854,7 @@ impl LibraryPage {
 
     // ---------- 表 ----------
 
-    fn table_head() -> Div {
+    fn table_head(picking: bool) -> Div {
         div()
             .flex()
             .items_center()
@@ -673,6 +866,7 @@ impl LibraryPage {
             .text_size(px(12.))
             .text_color(ui::muted())
             .font_weight(FontWeight::SEMIBOLD)
+            .when(picking, |d| d.child(div().w(px(16.)).flex_none()))
             .child(div().w(px(64.)).flex_none())
             .child(div().flex_1().child("作品"))
             .child(div().w(px(130.)).flex_none().child("AS・印"))
@@ -706,6 +900,7 @@ impl LibraryPage {
             .border_b_1()
             .border_color(ui::line())
             .when(!it.exists, |d| d.opacity(0.6))
+            .children(self.pick_box(i, it, cx))
             .child(self.cover(it, px(64.).into(), px(48.).into(), 18.))
             .child(
                 div()
@@ -762,7 +957,13 @@ impl LibraryPage {
                     .gap_1()
                     .p_3()
                     .min_h_0()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).line_clamp(2).child(it.title.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .children(self.pick_box(i, it, cx))
+                            .child(div().font_weight(FontWeight::SEMIBOLD).line_clamp(2).child(it.title.clone())),
+                    )
                     .child(Self::small_faint(m::sub_line(it)))
                     .child(div().flex().flex_wrap().gap_1().children(self.badges(it)))
                     .child(Self::small_faint(format!("{size}{saves}")))
@@ -901,6 +1102,15 @@ impl LibraryPage {
                         .on_click(cx.listener(|this, _, window, cx| this.get_covers(window, cx))),
                 )
                 .child(
+                    Button::new("clean-up")
+                        .label(if self.picked.is_some() {
+                            "片付けをやめる"
+                        } else {
+                            "片付ける…"
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_pick(cx))),
+                )
+                .child(
                     Button::new("collect-again")
                         .label("集め直す")
                         .on_click(cx.listener(|this, _, window, cx| this.collect(window, cx))),
@@ -977,7 +1187,7 @@ impl LibraryPage {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(Self::table_head())
+                .child(Self::table_head(self.picked.is_some()))
                 .child(
                     uniform_list(
                         "library-rows",
@@ -1091,6 +1301,7 @@ impl Render for LibraryPage {
                     )
             }))
             .child(self.list(d, cx))
+            .children(self.remove_dock(cx))
             .into_any_element()
     }
 }
@@ -1126,7 +1337,10 @@ mod tests {
         write(&games.join(GARDEN).join("Config.exe"), "x");
         let data = t.join("data");
         std::fs::create_dir_all(&data).unwrap();
-        let api = api_with(&data, |a| a.fake_launch = true);
+        let api = api_with(&data, |a| {
+            a.fake_launch = true;
+            a.no_recycle = true;
+        });
         api.update_settings(&SettingsPatch {
             game_dirs: Some(vec![games.to_string_lossy().into_owned()]),
             ..Default::default()
@@ -1266,6 +1480,35 @@ mod tests {
         });
         assert_eq!(read(cx, &page, |p| p.mark.clone()), "none");
         assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
+    }
+
+    #[gpui_kit::test]
+    fn finished_works_are_removed_after_asking(cx: &mut TestAppContext) {
+        let (api, w, page) = page_with_games(cx, "gui-library-clean-up");
+        collect(cx, w, &page);
+        let (house, garden) = (path_of(cx, &page, HOUSE), path_of(cx, &page, GARDEN));
+        write(&Path::new(&house).join("save").join("1.sav"), "s");
+
+        // 選んで「片付ける…」を押すと、確かめる欄が出る。選び直すと消える
+        act(cx, w, &page, |p, _, cx| p.toggle_pick(cx));
+        act(cx, w, &page, |p, _, cx| p.pick_shown(cx));
+        assert_eq!(read(cx, &page, |p| p.picked.as_ref().unwrap().len()), 2);
+        act(cx, w, &page, |p, window, cx| p.ask_remove(window, cx));
+        assert_eq!(read(cx, &page, |p| p.asking.as_ref().map(|a| a.paths.len())), Some(2));
+        act(cx, w, &page, |p, _, cx| p.pick(garden.clone(), false, cx));
+        assert!(read(cx, &page, |p| p.asking.is_none()));
+
+        // 確かめてから消す。セーブは退避され、一覧から外れる
+        act(cx, w, &page, |p, window, cx| p.ask_remove(window, cx));
+        act(cx, w, &page, |p, window, cx| p.remove(false, window, cx));
+        wait_until(cx, &page, |p| {
+            p.job.is_none() && p.data.as_ref().is_some_and(|d| d.items.len() == 1)
+        });
+        let (text, _) = read(cx, &page, |p| p.status.clone()).unwrap();
+        assert!(text.starts_with("1 作品を片付けました"), "{text}");
+        assert!(read(cx, &page, |p| p.picked.is_none()));
+        assert!(!Path::new(&house).exists() && Path::new(&garden).exists());
+        assert_eq!(api.save_backups().unwrap().len(), 1);
     }
 
     #[gpui_kit::test]

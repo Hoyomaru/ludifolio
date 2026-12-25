@@ -128,6 +128,8 @@ fn drop_plan_if_done(app: &App, id: &str, r: &WriteResult) {
 
 struct BulkOutput {
     file: String,
+    /// 下見をしたときの追加先（動いている間に設定を変えても、下見のとおりに足す）
+    folder: String,
     items: Vec<Wish>,
     added: usize,
     skipped: usize,
@@ -244,6 +246,7 @@ pub fn start_bulk_preview(app: &App, b: &BulkAdd) -> Result<JobId<BulkPreview>, 
                 let no_title = plan.added.iter().filter(|n| ci_is_match(&BARE_CODE_RE, n)).count();
                 ctx.keep(BulkOutput {
                     file,
+                    folder,
                     items,
                     added: plan.added.len(),
                     skipped: plan.skipped,
@@ -264,19 +267,18 @@ fn finish_bulk_preview(app: &App, _: Value, payload: Option<Payload>) -> Result<
     let out = payload
         .and_then(|p| p.0.downcast::<BulkOutput>().ok())
         .ok_or_else(|| ApiError::Bug("まとめて追加の下見の結果がありません".into()))?;
-    let s = settings::current(app)?;
     let plan_id = new_plan_id();
     app.plans().0.insert(
         ci_key(&plan_id),
         Plan {
             file: out.file,
-            folder: s.bookmark_folder.clone(),
+            folder: out.folder.clone(),
             what: PlanWhat::Add(out.items),
         },
     );
     Ok(BulkPreview {
         plan_id,
-        folder: s.bookmark_folder,
+        folder: out.folder,
         added: out.added,
         skipped_in_folder: out.skipped,
         owned: out.owned,

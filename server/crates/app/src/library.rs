@@ -77,7 +77,6 @@ pub fn start_collect(app: &App) -> Result<JobId<Collected>, ApiError> {
     if s.game_dirs.is_empty() {
         return Err(ApiError::User("設定で「ゲームフォルダ」を足してください。".into()));
     }
-    let reuse = crate::check::cached_candidates(app, &s);
     let links_path = app.paths.links.clone();
     let backup_dir = app.paths.backups.clone();
     app.jobs
@@ -86,13 +85,8 @@ pub fn start_collect(app: &App) -> Result<JobId<Collected>, ApiError> {
             Box::new(move |ctx| {
                 ctx.message("ゲームフォルダを調べています…");
                 let missing: Vec<String> = s.game_dirs.iter().filter(|d| !Path::new(d).exists()).cloned().collect();
-                let (cands, bad) = match reuse {
-                    Some(c) => (c, Vec::new()),
-                    None => {
-                        let (c, bad) = crate::owned::game_candidates(&s.game_dirs, s.depth)?;
-                        (std::sync::Arc::new(c), bad)
-                    }
-                };
+                // 照らし合わせで集めた候補は使い回さない（そのあとに足したフォルダが出ないため）
+                let (cands, bad) = crate::owned::game_candidates(&s.game_dirs, s.depth)?;
                 ctx.check_cancel()?;
                 ctx.message("作品を見分けています…");
                 // ブックマークで「持っている」になった作品の番号（名前に番号のない作品に付ける）。読めなくても、名前の番号で作る
@@ -217,6 +211,11 @@ fn write_fake_launch(app: &App, file: &str) -> std::io::Result<()> {
     f.write_all(format!("{file}\r\n").as_bytes())
 }
 
+/// いま遊んでいる作品のフォルダ（一覧を読み直さずに「遊んでいます」の印だけを合わせるため）
+pub fn playing(app: &App) -> Vec<String> {
+    app.play().sessions.values().map(|s| s.path.clone()).collect()
+}
+
 /// 起動した結果
 #[derive(Debug, Clone, PartialEq)]
 pub enum Launch {
@@ -270,7 +269,7 @@ pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
     // 遊んでいる間を見張り始める（その間は消す・名前を変えるなどを断る）。起動したプロセスが分からなくても、作品のフォルダの中の exe で見る
     if track {
         let (pid, created) = proc_info.unwrap_or((0, None));
-        playtime::add_session(&mut app.play().sessions, &key, &path, pid, created, Local::now());
+        playtime::add_session(&mut app.play().sessions, &path, pid, created, Local::now());
     }
     if !chosen.is_empty() && !ci_eq(&t.rel, &saved) {
         set_exe(&mut notes, &key, &t.rel);

@@ -8,6 +8,7 @@
 
 use crate::pathsep::SEP;
 use crate::rename::strip_prefix_ci;
+use crate::title::ci_key;
 use chrono::{DateTime, Local, TimeDelta};
 use platform::sys::ProcInfo;
 use std::collections::HashMap;
@@ -28,15 +29,19 @@ pub struct Known {
 /// 遊んでいる 1 作品
 #[derive(Debug, Clone)]
 pub struct PlaySession {
-    pub key: String,
     /// 作品のフォルダ（末尾の \ は外す）
     pub path: String,
     pub misses: u32,
     pub known: HashMap<u32, Known>,
 }
 
-/// 作品の鍵 → 遊んでいるもの（鍵は作品の鍵そのもの。RJ番号は大文字、パスは小文字なので、そのまま比べる）
+/// 作品のフォルダ（folder_key）→ 遊んでいるもの。同じ番号のフォルダが 2 つあっても、起動したほうだけを見張る
 pub type Sessions = HashMap<String, PlaySession>;
+
+/// 見張りの鍵：作品のフォルダ（末尾の \ を外し、大文字小文字をそろえる）
+pub fn folder_key(path: &str) -> String {
+    ci_key(path.trim_end_matches(SEP))
+}
 
 /// 作られた時刻が同じか（どちらか分からなければ同じとみなす。取り方で 1 秒未満ずれることがある）
 fn same_created(a: Option<DateTime<Local>>, b: Option<DateTime<Local>>) -> bool {
@@ -46,11 +51,10 @@ fn same_created(a: Option<DateTime<Local>>, b: Option<DateTime<Local>>) -> bool 
     }
 }
 
-/// 起動したものを見張り始める。同じ作品を見張っている途中なら、そのプロセスも見る。
+/// 起動したものを見張り始める。同じフォルダを見張っている途中なら、そのプロセスも見る。
 /// process_id が 0（起動したプロセスが分からない）なら、作品のフォルダの中の exe だけで見る
-pub fn add_session(s: &mut Sessions, key: &str, path: &str, process_id: u32, created: Option<DateTime<Local>>, now: DateTime<Local>) {
-    let ses = s.entry(key.to_string()).or_insert_with(|| PlaySession {
-        key: key.to_string(),
+pub fn add_session(s: &mut Sessions, path: &str, process_id: u32, created: Option<DateTime<Local>>, now: DateTime<Local>) {
+    let ses = s.entry(folder_key(path)).or_insert_with(|| PlaySession {
         path: path.trim_end_matches(SEP).to_string(),
         misses: 0,
         known: HashMap::new(),
@@ -167,13 +171,13 @@ mod tests {
 
     fn new_sessions(pid: u32) -> Sessions {
         let mut s = Sessions::new();
-        add_session(&mut s, "RJ01000001", &win(&format!("{WORK}\\")), pid, Some(at(0)), at(0));
+        add_session(&mut s, &win(&format!("{WORK}\\")), pid, Some(at(0)), at(0));
         s
     }
 
     #[test]
     fn launcher_and_children() {
-        let alive = |s: &Sessions| s.contains_key("RJ01000001");
+        let alive = |s: &Sessions| s.contains_key(&folder_key(&win(WORK)));
         // 起動したものが動いている間は続く
         let mut s = new_sessions(100);
         let launcher = proc(100, 1, r"C:\x\launcher.exe", 0);
@@ -229,7 +233,7 @@ mod tests {
         assert!(update_sessions(&mut s, &[]).is_empty());
         let ended = update_sessions(&mut s, &[]);
         assert_eq!(ended.len(), 1);
-        assert_eq!(ended[0].key, "RJ01000001");
+        assert_eq!(ended[0].path, win(WORK));
         assert!(s.is_empty());
     }
 

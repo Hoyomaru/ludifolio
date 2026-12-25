@@ -570,6 +570,11 @@ fn check_api() {
     run(true);
     assert_eq!(part.rows, view().rows);
 
+    // It: 照らし合わせたあとに足した作品も、ライブラリの「集め直す」で入る（照らし合わせの候補を使い回さない）
+    let before = srv.job(ludifolio_app::library::start_collect).count;
+    write(&games.join("[RJ01000090] あとから足した話").join("Game.exe"), "x");
+    assert_eq!(srv.job(ludifolio_app::library::start_collect).count, before + 1);
+
     // It: 気になるリストに作品がなければ、理由つきで失敗
     let folder = |f: &str| {
         let p = SettingsPatch {

@@ -4,7 +4,7 @@ use super::{assert_gen, assert_not_busy, new_gen, read_fake_dlsite, search_cache
 use crate::fsx;
 use crate::identify::{self, SearchCache, SearchEntry, SearchFetch};
 use crate::jobs::{JobId, JobResult, Payload};
-use crate::owned::{self, Candidates};
+use crate::owned;
 use crate::rename::{self, RenameRow, TitleMap, title_of};
 use crate::server::{ApiError, App};
 use crate::settings;
@@ -15,7 +15,6 @@ use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::Arc;
 
 /// フォルダ名をそろえる一覧
 #[derive(Default)]
@@ -333,20 +332,14 @@ pub fn start_rename_collect(app: &App) -> Result<JobId<RenameCollected>, ApiErro
         return Err(ApiError::User("設定で「ゲームフォルダ」を足してください。".into()));
     }
     let exclude = crate::check::matched_paths(app);
-    let reuse = crate::check::cached_candidates(app, &s);
     let (links_path, backup_dir, log_dir) = (app.paths.links.clone(), app.paths.backups.clone(), app.paths.rename_logs.clone());
     let id = app
         .jobs
         .start_for(
             "rename-collect",
             Box::new(move |ctx| {
-                let cands: Arc<Candidates> = match reuse {
-                    Some(c) => c,
-                    None => {
-                        ctx.message("ゲームフォルダを調べています…");
-                        Arc::new(owned::game_candidates(&s.game_dirs, s.depth)?.0)
-                    }
-                };
+                ctx.message("ゲームフォルダを調べています…");
+                let cands = owned::game_candidates(&s.game_dirs, s.depth)?.0;
                 ctx.check_cancel()?;
                 ctx.message("名前を変えるフォルダを集めています…");
                 let links = owned::read_links(&links_path)?;

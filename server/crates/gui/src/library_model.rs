@@ -403,15 +403,13 @@ pub fn any_playing(items: &[Item]) -> bool {
     items.iter().any(|it| it.playing)
 }
 
-/// 読み直した一覧（fresh）の「遊んでいる」だけを、今の一覧に写す（印・メモなどは画面の値のまま）。
-/// 戻り値: 読み直したほうに、遊んでいる最中のものがあるか
-pub fn merge_play(items: &mut [Item], fresh: &[Item]) -> bool {
+/// 遊んでいる作品のフォルダ（playing）を、今の一覧の「遊んでいる」に写す（ほかの値と並びはそのまま）
+pub fn set_playing(items: &mut [Item], playing: &[String]) {
+    let key = |p: &str| p.trim_end_matches(['\\', '/']).to_lowercase();
+    let playing: Vec<String> = playing.iter().map(|p| key(p)).collect();
     for it in items.iter_mut() {
-        if let Some(f) = fresh.iter().find(|f| f.key == it.key) {
-            it.playing = f.playing;
-        }
+        it.playing = !playing.is_empty() && playing.contains(&key(&it.path));
     }
-    any_playing(fresh)
 }
 
 /// メモを保存したときの形（改行は空白にして、前後の空白を外す。サーバーと同じ）
@@ -723,19 +721,18 @@ mod tests {
     }
 
     #[test]
-    fn merges_play_only() {
-        let mut items = vec![Item {
-            key: "a".into(),
-            memo: "画面の値".into(),
+    fn sets_playing_by_folder() {
+        let at = |path: &str, playing: bool| Item {
+            key: "RJ01000001".into(),
+            path: path.into(),
+            playing,
             ..item()
-        }];
-        let fresh = vec![Item {
-            key: "a".into(),
-            memo: "古い".into(),
-            playing: true,
-            ..item()
-        }];
-        assert!(merge_play(&mut items, &fresh));
-        assert_eq!((items[0].playing, items[0].memo.as_str()), (true, "画面の値"));
+        };
+        // 同じ番号でも、遊んでいるフォルダだけに付く。終わったものは外れる
+        let mut items = vec![at("C:/g/v1", true), at("C:/g/v2", false)];
+        set_playing(&mut items, &["c:/G/V2".to_string()]);
+        assert_eq!(items.iter().map(|i| i.playing).collect::<Vec<_>>(), [false, true]);
+        set_playing(&mut items, &[]);
+        assert!(!any_playing(&items));
     }
 }

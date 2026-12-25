@@ -5,14 +5,13 @@ use crate::dedupe::{self, DedupeGroup, DedupeItem};
 use crate::fsx;
 use crate::identify;
 use crate::jobs::{JobError, JobId, JobResult, Payload};
-use crate::owned::{self, Candidates};
+use crate::owned;
 use crate::server::{ApiError, App};
 use crate::settings;
 use crate::title::{ci_eq, upper_invariant};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
-use std::sync::Arc;
 
 /// 重なった作品の一覧（品の id は「組の番号-品の番号」）
 #[derive(Default)]
@@ -37,19 +36,13 @@ pub fn start_dedupe_collect(app: &App) -> Result<JobId<DedupeCollected>, ApiErro
     if s.game_dirs.is_empty() {
         return Err(ApiError::User("設定で「ゲームフォルダ」を足してください。".into()));
     }
-    let reuse = crate::check::cached_candidates(app, &s);
     let id = app
         .jobs
         .start_for(
             "dedupe-collect",
             Box::new(move |ctx| {
-                let cands: Arc<Candidates> = match reuse {
-                    Some(c) => c,
-                    None => {
-                        ctx.message("ゲームフォルダを調べています…");
-                        Arc::new(owned::game_candidates(&s.game_dirs, s.depth)?.0)
-                    }
-                };
+                ctx.message("ゲームフォルダを調べています…");
+                let cands = owned::game_candidates(&s.game_dirs, s.depth)?.0;
                 ctx.check_cancel()?;
                 ctx.message("重なった作品を探しています…");
                 let units = dedupe::remove_linked_units(identify::work_units(&cands.list, &s.game_dirs), &s.game_dirs);

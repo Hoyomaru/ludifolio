@@ -36,6 +36,7 @@ const PERSONAL = [
   'bookmark-backups/',
   'rename-logs/',
   'save-backups/',
+  'patch-backups/',
   'covers/',
   'server/target/',
 ];

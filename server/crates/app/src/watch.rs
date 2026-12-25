@@ -94,4 +94,6 @@ pub fn finish(app: &App) {
     }
     let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
     updates::save_pending_logged(app, true);
+    // 当てずに終えたパッチの、展開したものを片付ける
+    crate::import::discard_patch(app);
 }

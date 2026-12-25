@@ -6,7 +6,8 @@
 use ludifolio_app::bookmark_tools::{BackupsView, BulkAdd, BulkPreview, MovePreview, Restored};
 use ludifolio_app::check::{CheckView, Checked, WriteResult};
 use ludifolio_app::import::{
-    ImportChoice, Imported, NewVersion, NewVersionPreview, NewWork, NewWorkChoice, NewWorkGuess, NewWorkPreview, StoreTitle, WorkAdded,
+    ImportChoice, Imported, NewVersion, NewVersionPreview, NewWork, NewWorkChoice, NewWorkGuess, NewWorkPreview, Password, PatchDone,
+    PatchLook, PatchReverted, PatchView, StoreTitle, WorkAdded,
 };
 use ludifolio_app::jobs::{JobId, JobView};
 use ludifolio_app::library::{Collected, CoverResult, Launch, LibraryView};
@@ -413,6 +414,41 @@ impl Api {
     /// 裏の処理に「やめる」を頼む（終わっていれば何もしない）
     pub fn job_cancel(&self, id: &str) -> Result<bool, String> {
         self.run("裏の処理をやめる", false, |app| ludifolio_app::server::job_cancel(app, id))
+    }
+
+    // ---------- パッチ ----------
+
+    /// 作品（フォルダ path）に当ててあるパッチ
+    pub fn patches(&self, path: &str) -> Result<Vec<PatchView>, String> {
+        self.run("当てたパッチを読む", false, |app| {
+            Ok(ludifolio_app::import::patches_view(app, path))
+        })
+    }
+
+    /// パッチを当てたらどうなるかを調べる裏の処理を始める（作品には触らない）。答えは処理の id
+    pub fn start_patch_look(&self, path: &str, source: &str, password: Password) -> Result<JobId<PatchLook>, String> {
+        self.run("パッチを調べる", true, |app| {
+            ludifolio_app::import::start_patch_look(app, path, source, password)
+        })
+    }
+
+    /// 調べたパッチ（id）を当てずにやめる
+    pub fn cancel_patch(&self, id: &str) -> Result<(), String> {
+        self.run("パッチをやめる", false, |app| ludifolio_app::import::cancel_patch(app, id))
+    }
+
+    /// 調べたパッチ（id）を当てる裏の処理を始める。答えは処理の id
+    pub fn start_patch_apply(&self, id: &str) -> Result<JobId<PatchDone>, String> {
+        self.run("パッチを当てる", true, |app| {
+            ludifolio_app::import::start_patch_apply(app, id)
+        })
+    }
+
+    /// 当てたパッチ（id）を元に戻す裏の処理を始める。答えは処理の id
+    pub fn start_patch_undo(&self, path: &str, id: &str) -> Result<JobId<PatchReverted>, String> {
+        self.run("パッチを元に戻す", true, |app| {
+            ludifolio_app::import::start_patch_undo(app, path, id)
+        })
     }
 
     // ---------- 片付ける ----------

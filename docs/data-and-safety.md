@@ -1,6 +1,6 @@
 # 保存されるもの・安全のこと
 
-設定（`settings.json`）、確かめた対応（`links.json`）、ブックマークのバックアップ（`bookmark-backups`）、フォルダ名を変えた記録（`rename-logs`）、重なった作品を消す前に退避したセーブ（`save-backups`）、DLsite の検索結果（`dlsite-search-cache.json`）、前回の AS の結果と集めた持っている作品（`as-results.json`）、ライブラリの目録（`library.json`）と印・メモ・起動する exe（`library-notes.json`）と表紙（`covers`）、起動できなかったときの理由（`error.log`）、新しい版のお知らせの状態（`update-check.json`。確かめてよいか・最後に確かめた時と版・前に動いた版）、デスクトップにショートカットを置いたかの印（`first-run.done`）は、Ludifolio のフォルダ（`Ludifolio.exe` のあるフォルダ）の中の `data` フォルダにまとめて保存されます。`data` は `.gitignore` でリポジトリの対象から外しています。
+設定（`settings.json`）、確かめた対応（`links.json`）、ブックマークのバックアップ（`bookmark-backups`）、フォルダ名を変えた記録（`rename-logs`）、退避したセーブ（`save-backups`）、パッチで上書きした元のファイル（`patch-backups`）、DLsite の検索結果（`dlsite-search-cache.json`）、前回の AS の結果と集めた持っている作品（`as-results.json`）、ライブラリの目録（`library.json`）と印・メモ・起動する exe（`library-notes.json`）と表紙（`covers`）、起動できなかったときの理由（`error.log`）、新しい版のお知らせの状態（`update-check.json`。確かめてよいか・最後に確かめた時と版・前に動いた版）、デスクトップにショートカットを置いたかの印（`first-run.done`）は、Ludifolio のフォルダ（`Ludifolio.exe` のあるフォルダ）の中の `data` フォルダにまとめて保存されます。`data` は `.gitignore` でリポジトリの対象から外しています。
 
 3.x までは、ファイルの名前や置き場がちがいました。そのデータが残っているときは、空の状態で始めずに、知らせて止まります（[3.x 以前から更新するとき](install.md#3x-以前から更新するとき)）。
 

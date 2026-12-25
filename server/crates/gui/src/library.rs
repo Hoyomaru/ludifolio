@@ -11,6 +11,7 @@ use crate::api::Api;
 use crate::covers::CoverCache;
 use crate::job::{self, Job, JobPage};
 use crate::library_model::{self as m, Data, Item};
+use crate::patch::PatchPanel;
 use crate::saves::{self, SavesPanel};
 use crate::ui;
 use chrono::{Local, NaiveDateTime};
@@ -69,6 +70,8 @@ pub struct LibraryPage {
     choose: Option<(String, Vec<String>)>,
     /// セーブの欄を開いている作品（フォルダ）と、その欄
     saves: Option<(String, Entity<SavesPanel>)>,
+    /// パッチの欄を開いている作品（フォルダ）と、その欄
+    patch: Option<(String, Entity<PatchPanel>)>,
     /// 「作品を取り込む」の欄（開いているとき）
     add: Option<(Entity<AddPanel>, Subscription)>,
     /// 片付ける作品を選んでいるとき：選んだもの（フォルダ）
@@ -154,6 +157,7 @@ impl LibraryPage {
             edit: None,
             choose: None,
             saves: None,
+            patch: None,
             add: None,
             picked: None,
             asking: None,
@@ -629,6 +633,26 @@ impl LibraryPage {
         cx.notify();
     }
 
+    /// 作品（フォルダ path）のパッチの欄を開く・もう一度押すと閉じる
+    fn toggle_patch(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((open, _)) = self.patch.take() {
+            // パッチで大きさが変わったかもしれないので、読み直す
+            self.reopen(window, cx);
+            if open == path {
+                cx.notify();
+                return;
+            }
+        }
+        let Some(it) = self.item_at(&path) else { return };
+        let work = saves::Work {
+            path: path.clone(),
+            title: it.title.clone(),
+        };
+        let api = self.api.clone();
+        self.patch = Some((path, cx.new(|cx| PatchPanel::new(api, work, window, cx))));
+        cx.notify();
+    }
+
     // ---------- 印とメモ ----------
 
     fn open_editor(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -802,6 +826,15 @@ impl LibraryPage {
                     .xsmall()
                     .ghost()
                     .on_click(cx.listener(move |this, _, window, cx| this.toggle_saves(path.clone(), window, cx))),
+            );
+            let path = it.path.clone();
+            let open = self.patch.as_ref().is_some_and(|(p, _)| *p == it.path);
+            row = row.child(
+                Button::new(("patch", i))
+                    .label(if open { "パッチを閉じる" } else { "パッチ" })
+                    .xsmall()
+                    .ghost()
+                    .on_click(cx.listener(move |this, _, window, cx| this.toggle_patch(path.clone(), window, cx))),
             );
         }
         if !it.code.is_empty() {
@@ -1282,6 +1315,24 @@ impl Render for LibraryPage {
             .child(self.tools(d, cx))
             .children(self.editor(cx))
             .children(self.chooser(cx))
+            .children(self.patch.as_ref().map(|(path, panel)| {
+                let path = path.clone();
+                div()
+                    .id("patch-panel")
+                    .flex_none()
+                    .max_h(px(360.))
+                    .overflow_y_scroll()
+                    .child(panel.clone())
+                    .child(
+                        ui::buttons().mt_1().child(
+                            Button::new("patch-close")
+                                .label("閉じる")
+                                .xsmall()
+                                .ghost()
+                                .on_click(cx.listener(move |this, _, window, cx| this.toggle_patch(path.clone(), window, cx))),
+                        ),
+                    )
+            }))
             .children(self.saves.as_ref().map(|(path, panel)| {
                 let path = path.clone();
                 div()

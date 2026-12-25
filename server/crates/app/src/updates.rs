@@ -11,6 +11,7 @@
 pub use ludifolio_core::updates::*;
 
 use crate::bookmark_file::escape_data_string;
+use crate::changes::{FolderChanges, after_folder_changes};
 use crate::fsx;
 use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::owned::{self, leaf, split_ext};
@@ -52,11 +53,22 @@ pub fn save_now(app: &App, s: &WebState) -> std::io::Result<()> {
     Ok(())
 }
 
-/// フォルダを動かしたあとで、状態を読み直して直す。直せなければ、その知らせを返す（動かした操作は失敗にしない）
-pub fn change_state(app: &App, change: impl FnOnce(&mut WebState)) -> Option<String> {
+/// フォルダを動かした・消したあとで、状態を読み直して直す（changes.rs から呼ぶ）。変わらなければ書かない。
+/// 直せなければ、その知らせを返す（動かした操作は失敗にしない）
+pub(crate) fn follow_changes(
+    app: &App,
+    moves: &[(String, String)],
+    removed: &[(String, String)],
+    also: Option<&dyn Fn(&mut WebState)>,
+) -> Option<String> {
     let r = read_now(app).map_err(std::io::Error::from).and_then(|mut st| {
-        change(&mut st);
-        save_now(app, &st)
+        let mut changed = follow_folder_changes(&mut st, moves, removed);
+        if let Some(f) = also {
+            let before = st.clone();
+            f(&mut st);
+            changed |= st != before;
+        }
+        if changed { save_now(app, &st) } else { Ok(()) }
     });
     r.err().map(|e| state_not_updated(&e))
 }
@@ -490,15 +502,19 @@ pub fn rename_version(app: &App, code: &str, version: &str) -> Result<Renamed, A
         let why = r.failed.first().map_or("名前を変えられませんでした".to_string(), |f| f.1.clone());
         return Err(ApiError::User(why));
     }
-    crate::library::update_after_changes(app, &[(path.clone(), new_path.clone())], &[], &[]);
     let code = p.st.owned[p.index].code.clone();
+    let mut notes = r.notes;
+    notes.extend(after_folder_changes(
+        app,
+        &FolderChanges {
+            moves: &[(path.clone(), new_path.clone())],
+            also: Some(&|st| st.set_log(&code, r.log.clone())),
+            ..Default::default()
+        },
+    ));
+    // 画面に返す行（書けなくても、今の名前で出す）
     set_owned_path(&mut p.st.owned[p.index], &new_path);
     p.st.set_log(&code, r.log.clone());
-    crate::check::clear_candidates(app);
-    let mut notes = r.notes;
-    if let Err(e) = save_now(app, &p.st) {
-        notes.push(state_not_updated(&e));
-    }
     let row = update_dtos(&p.st)
         .map_err(ApiError::User)?
         .into_iter()
@@ -539,27 +555,34 @@ pub fn undo_rename(app: &App, log: &str) -> Result<Undone, ApiError> {
     }
     let entries = rename::read_log_entries(Path::new(log)).map_err(ApiError::Bug)?;
     // フォルダを動かす前に読む（読めないなら、何も変えないうちに止まる）
-    let mut st = read_now(app)?;
+    read_now(app)?;
     let r = rename::undo_folder_rename(Path::new(log), Some(&app.paths.links)).map_err(ApiError::Bug)?;
-    crate::library::update_after_changes(app, &r.moves, &[], &[]);
+    // 今戻したものと、前に手で戻してあったもの
+    let mut moves = r.moves;
     for e in &entries {
         let f = |k: &str| e.as_object().and_then(|o| get_ci(o, k)).map(ps_string).unwrap_or_default();
         let (old, new) = (f("old"), f("new"));
         if old.is_empty() || !Path::new(&old).exists() || (!new.is_empty() && Path::new(&new).exists()) {
             continue;
         }
-        for o in st.owned.iter_mut().filter(|o| ci_eq(&o.path, &new)) {
-            set_owned_path(o, &old);
+        if !new.is_empty() && !moves.iter().any(|(a, _)| ci_eq(a, &new)) {
+            moves.push((new, old));
         }
     }
-    if r.done > 0 {
-        st.logs.retain(|(_, v)| !ci_eq(v, log));
-        crate::check::clear_candidates(app);
-    }
+    let done = r.done > 0;
     let mut notes = r.notes;
-    if let Err(e) = save_now(app, &st) {
-        notes.push(state_not_updated(&e));
-    }
+    notes.extend(after_folder_changes(
+        app,
+        &FolderChanges {
+            moves: &moves,
+            also: Some(&|st| {
+                if done {
+                    st.logs.retain(|(_, v)| !ci_eq(v, log));
+                }
+            }),
+            ..Default::default()
+        },
+    ));
     let skipped = r.skipped.into_iter().map(|(name, reason)| Skipped { name, reason }).collect();
     Ok(Undone {
         done: r.done,

@@ -239,6 +239,50 @@ fn library_catalog_follows_rename_and_delete() {
     assert!(srv.read_data("error.log").contains("ライブラリの目録を直せませんでした"));
 }
 
+/// 名前を変えた・重なった作品を消したことが、更新の一覧と重なった作品の一覧にも伝わる
+#[test]
+fn every_list_follows_rename_and_delete() {
+    use ludifolio_app::updates;
+    let t = temp_dir("follow-all");
+    let data = t.join("follow-all");
+    let games = t.join("ゲーム-follow");
+    let old = games.join("架空の冒険2 v1.02 [RJ01000030]");
+    let new = games.join("架空の冒険2 v1.10 [RJ01000030]");
+    for d in [&old, &new] {
+        write(&d.join("Game.exe"), "x");
+    }
+    new_updates_data(&data, &[&games]);
+    write_fake_dlsite(&data, &json!({ "search": {}, "titles": { "RJ01000030": "架空の冒険2" } }));
+    let srv = Srv::start(&data, |a| {
+        a.fake_dlsite = true;
+        a.no_recycle = true;
+    });
+    let owned_path = || srv.read(|app| Ok(updates::read_now(app).unwrap().owned[0].path.clone()));
+    srv.job(updates::start_check);
+    srv.job(tools::start_dedupe_collect);
+    assert_eq!(owned_path(), s(&old));
+
+    // It: フォルダ名の版を直すと、重なった作品の組も新しい場所になる（組から外れない）
+    let r = srv.write(|app| updates::rename_version(app, "RJ01000030", "v1.03"));
+    let moved = games.join(&r.new_name);
+    let d = srv.read(|app| Ok(tools::dedupe_view(app, "")));
+    assert_eq!(d.groups.len(), 1);
+    let item = d.groups[0].items.iter().find(|i| i.path == s(&moved)).expect("新しい場所の品");
+    assert_eq!(owned_path(), s(&moved));
+
+    // It: 重なった作品で消すと、更新の一覧は残したほうの場所になり、消した名前の「元に戻す」は出ない
+    let x = DedupeDelete {
+        generation: d.generation.clone(),
+        deletes: vec![item.id.clone()],
+        hard: true,
+        saves_backup_only: false,
+    };
+    assert_eq!(srv.job(|app| tools::start_dedupe_delete(app, &x)).done, 1);
+    assert!(!moved.exists());
+    assert_eq!(owned_path(), s(&new));
+    assert!(srv.read(|app| Ok(updates::read_now(app).unwrap().logs.is_empty())));
+}
+
 #[test]
 fn library_notes_launch_and_finished_job() {
     let t = temp_dir("typed-library");

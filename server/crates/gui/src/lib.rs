@@ -290,11 +290,12 @@ impl Shell {
         }
     }
 
-    /// 画面を出す。更新・照らし合わせ・フォルダ名・重なった作品・ブックマークは開くたびに読み直す（ライブラリで集め直したあとなど）。
+    /// 画面を出す。どの画面も開くたびに読み直す（ほかの画面で集め直した・名前を変えた・消したあとなど）。
     /// 重なった作品はメニューから開くと全部の組を出す（いま開いていても）
     fn show(&mut self, route: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         if self.page != route || route == "dedupe" {
             match route {
+                "library" => self.library.update(cx, |p, cx| p.reopen(window, cx)),
                 "updates" => self.updates.update(cx, |p, cx| p.load(window, cx)),
                 "check" => self.check.update(cx, |p, cx| p.load(true, window, cx)),
                 "rename" => self.rename.update(cx, |p, cx| p.load(true, window, cx)),

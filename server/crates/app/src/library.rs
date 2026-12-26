@@ -188,6 +188,7 @@ pub fn view(app: &App) -> Result<LibraryView, ApiError> {
     let notes = read_notes(&app.paths.library_notes)?;
     // 表紙は見た目だけなので、読めなくても一覧は出す（書くのは「表紙を取る」だけで、そちらは読めなければ止まる）
     let covers = covers::read_cover_index(&app.paths.covers).unwrap_or_default();
+    app.watch_running(&work_folders(&cat));
     let items = library_dtos(&cat.items, info.as_ref(), &notes, &covers, &app.play().sessions);
     Ok(LibraryView {
         scanned_at: cat.scanned_at,
@@ -223,9 +224,15 @@ fn write_fake_launch(app: &App, file: &str) -> std::io::Result<()> {
     f.write_all(format!("{file}\r\n").as_bytes())
 }
 
-/// いま遊んでいる作品のフォルダ（一覧を読み直さずに「遊んでいます」の印だけを合わせるため）
-pub fn playing(app: &App) -> Vec<String> {
-    app.play().sessions.values().map(|s| s.path.clone()).collect()
+/// 目録の、フォルダの作品の場所
+fn work_folders(cat: &Catalog) -> Vec<String> {
+    cat.items.iter().filter(|i| !i.is_archive).map(|i| i.path.clone()).collect()
+}
+
+/// いま遊んでいる作品のフォルダ（一覧を読み直さずに「遊んでいます」の印だけを合わせるため）。ほかから起動したものも入れる
+pub fn playing(app: &App) -> Result<Vec<String>, ApiError> {
+    app.watch_running(&work_folders(&read_catalog(&app.paths.library)?));
+    Ok(app.play().sessions.values().map(|s| s.path.clone()).collect())
 }
 
 /// 起動した結果

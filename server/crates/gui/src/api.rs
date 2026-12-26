@@ -109,9 +109,7 @@ impl Api {
 
     /// いま遊んでいる作品のフォルダ
     pub fn playing(&self) -> Result<Vec<String>, String> {
-        self.run("遊んでいる作品を読む", false, |app| {
-            Ok(ludifolio_app::library::playing(app))
-        })
+        self.run("遊んでいる作品を読む", false, ludifolio_app::library::playing)
     }
 
     /// 取り込むアーカイブ（か展開したフォルダ）の名前から、番号・作品名・版を読む

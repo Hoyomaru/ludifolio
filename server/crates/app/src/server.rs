@@ -7,7 +7,7 @@ use crate::args::Args;
 use crate::fsx;
 use crate::jobs::{JobHost, JobState, JobView, Payload};
 use crate::web;
-use chrono::NaiveDateTime;
+use chrono::{Local, NaiveDateTime};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -215,9 +215,33 @@ impl App {
         guard(&self.play)
     }
 
-    /// 遊んでいる作品のフォルダに触る操作を断る（Assert-NotPlaying）。what は「〜してください」の部分
+    /// 遊んでいる作品のフォルダに触る操作を断る（Assert-NotPlaying）。what は「〜してください」の部分。
+    /// 「起動」で起動したものは見張りの一覧で、ほか（Playnite など）から起動したものは、今動いている exe の場所で見つける
     pub fn assert_not_playing(&self, paths: &[String], what: &str) -> Result<(), ApiError> {
-        crate::playtime::assert_not_playing(&self.play().sessions, paths, what).map_err(ApiError::User)
+        crate::playtime::assert_not_playing(&self.play().sessions, paths, what).map_err(ApiError::User)?;
+        match crate::playtime::works_running(paths, &self.processes()).first() {
+            Some(p) => Err(ApiError::User(crate::playtime::playing_text(p, what))),
+            None => Ok(()),
+        }
+    }
+
+    /// works（作品のフォルダ）のうち、ほか（Playnite など）から起動して動いているものも、遊んでいるものとして見張り始める
+    pub fn watch_running(&self, works: &[String]) {
+        let running = crate::playtime::works_running(works, &self.processes());
+        let mut ps = self.play();
+        for p in running {
+            crate::playtime::add_session(&mut ps.sessions, &p, 0, None, Local::now());
+        }
+    }
+
+    /// 今動いているプロセス。取れなければ記録に書いて空（Windows のほかでは取れないので、書かない）
+    fn processes(&self) -> Vec<platform::sys::ProcInfo> {
+        platform::sys::process_snapshot().unwrap_or_else(|e| {
+            if cfg!(windows) {
+                self.log(&format!("動いているゲームを確かめられませんでした\n{e}"));
+            }
+            Vec::new()
+        })
     }
 
     /// 遊んでいるゲームを確かめ、終わったものを外す（owned-web.ps1 の Invoke-PlayTick から、時間の記録を外したもの）。

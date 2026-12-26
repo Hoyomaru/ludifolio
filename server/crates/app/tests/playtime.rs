@@ -78,6 +78,30 @@ fn playing_is_watched() {
 }
 
 #[test]
+#[cfg(windows)]
+fn games_started_elsewhere_are_watched() {
+    use ludifolio_core::testutil::RunningGame;
+    let d = new_play_data("outside");
+    let srv = start_play(&d, 0, |_| {});
+    let work = s(&d.work);
+    let backup = |app: &server::App| tools::start_backup_saves(app, &work);
+    assert!(!play_row(&srv).playing);
+
+    // It: Ludifolio の「起動」を通さずに起動したゲームも、動いている間は断る（一覧を読み直していなくても）
+    let game = RunningGame::start(&d.work.join("Game.exe"));
+    let e = srv.refused(backup);
+    assert!(e.contains("遊んでいる途中"), "{e}");
+
+    // It: 一覧でも「遊んでいる」になる。印だけを尋ねても同じ
+    assert_eq!(srv.read(library::playing), std::slice::from_ref(&work));
+    assert!(play_row(&srv).playing);
+
+    // It: 終わったら「遊んでいる」でなくなる
+    drop(game);
+    assert!(wait_until(30, || !play_row(&srv).playing));
+}
+
+#[test]
 #[cfg_attr(not(windows), ignore = "遊んでいる作り物を cmd と ping で起動し、Windows のプロセスの一覧で見張る")]
 fn quit_while_playing_ends_soon() {
     let d = new_play_data("b");

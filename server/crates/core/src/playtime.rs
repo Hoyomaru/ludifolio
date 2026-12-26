@@ -4,14 +4,15 @@
 //   ・起動したプロセス
 //   ・起動から 60 秒以内に生まれたその子・孫（Game.exe → nw.exe のように、ランチャーがすぐ終わるゲーム）
 //   ・作品のフォルダの中の exe（親が分からなくても）
-// 60 秒を過ぎて生まれたフォルダの外の子（ゲームから開いたブラウザなど）は数えない。番号の使い回しは、作られた時刻で見分ける
+// 60 秒を過ぎて生まれたフォルダの外の子（ゲームから開いたブラウザなど）は数えない。番号の使い回しは、作られた時刻で見分ける。
+// ほかから起動したゲーム（Playnite・エクスプローラーなど）は、作品のフォルダの中の exe が動いているかで見つける（works_running）
 
 use crate::pathsep::SEP;
 use crate::rename::strip_prefix_ci;
 use crate::title::ci_key;
 use chrono::{DateTime, Local, TimeDelta};
 use platform::sys::ProcInfo;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// 起動からこの秒数までに生まれた子・孫を追う
 pub const HANDOFF_SECONDS: i64 = 60;
@@ -126,6 +127,31 @@ pub fn update_sessions(s: &mut Sessions, procs: &[ProcInfo]) -> Vec<PlaySession>
     ended
 }
 
+/// works（作品のフォルダ）のうち、中の exe が動いているもの。だれが起動したかは問わない
+pub fn works_running(works: &[String], procs: &[ProcInfo]) -> Vec<String> {
+    // 作品もプロセスも多いので、exe の場所から上へたどって探す（総当たりにしない）
+    let mut running = HashSet::new();
+    for p in procs {
+        let path = ci_key(&p.path);
+        let mut dir = path.as_str();
+        while let Some(i) = dir.rfind(SEP) {
+            dir = &dir[..i];
+            running.insert(dir.to_string());
+        }
+    }
+    works
+        .iter()
+        .filter(|w| !w.trim_end_matches(SEP).is_empty() && running.contains(&folder_key(w)))
+        .cloned()
+        .collect()
+}
+
+/// 遊んでいる途中なので断る文。what は「〜してください」の部分
+pub fn playing_text(path: &str, what: &str) -> String {
+    let leaf = path.trim_end_matches(SEP).rsplit(SEP).next().unwrap_or(path);
+    format!("「{leaf}」を遊んでいる途中です。ゲームを終えてから{what}。")
+}
+
 /// 遊んでいる作品のフォルダ（同じか、その中か、それを含む）に触る操作を断る（owned-web-routes.ps1 の Assert-NotPlaying）。
 /// what は「〜してください」の部分
 pub fn assert_not_playing(s: &Sessions, paths: &[String], what: &str) -> Result<(), String> {
@@ -136,8 +162,7 @@ pub fn assert_not_playing(s: &Sessions, paths: &[String], what: &str) -> Result<
         }
         for p in paths.iter().filter(|p| !p.is_empty()) {
             if same_or_under(&ses.path, p) || same_or_under(p, &ses.path) {
-                let leaf = p.trim_end_matches(SEP).rsplit(SEP).next().unwrap_or(p);
-                return Err(format!("「{leaf}」を遊んでいる途中です。ゲームを終えてから{what}。"));
+                return Err(playing_text(p, what));
             }
         }
     }
@@ -235,6 +260,23 @@ mod tests {
         assert_eq!(ended.len(), 1);
         assert_eq!(ended[0].path, win(WORK));
         assert!(s.is_empty());
+    }
+
+    #[test]
+    fn finds_games_started_elsewhere() {
+        let works = [win(r"C:\ゲーム\作品"), win(r"C:\ゲーム\作品2\"), win(r"C:\ゲーム\作品3")];
+        let running = |path: &str| works_running(&works, &[proc(1, 0, &win(path), 0)]);
+        // 直下でも、深い所でも、大文字小文字がちがっても見つける
+        assert_eq!(running(r"C:\ゲーム\作品\Game.exe"), [works[0].clone()]);
+        assert_eq!(running(r"c:\ゲーム\作品2\bin\x64\GAME.EXE"), [works[1].clone()]);
+        // 名前の頭が同じだけの別の作品・作品の外・場所のわからないものは見ない
+        assert_eq!(running(r"C:\ゲーム\作品20\Game.exe"), Vec::<String>::new());
+        assert_eq!(running(r"C:\ゲーム\launcher.exe"), Vec::<String>::new());
+        assert_eq!(works_running(&works, &[proc(1, 0, "", 0)]), Vec::<String>::new());
+        assert_eq!(
+            works_running(&[String::new()], &[proc(1, 0, &win(r"C:\x\a.exe"), 0)]),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

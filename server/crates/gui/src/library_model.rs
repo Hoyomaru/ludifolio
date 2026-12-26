@@ -48,6 +48,8 @@ pub struct Item {
     pub title: String,
     pub code: String,
     pub version: String,
+    /// 版を作品の中から読んだときの、読んだ所（フォルダ名からなら空）
+    pub version_from: String,
     pub is_archive: bool,
     pub exists: bool,
     /// 大きさ（分からなければ -1）
@@ -86,6 +88,7 @@ impl Item {
             title: v.title.clone(),
             code: v.code.clone(),
             version: v.version.clone(),
+            version_from: v.version_from.clone(),
             is_archive: v.is_archive,
             exists: v.exists,
             size: v.size,
@@ -217,11 +220,16 @@ pub fn count_text(shown: usize, all: usize) -> String {
     }
 }
 
-/// 番号・版・（作品名と違えば）フォルダ名
+/// 番号・版（作品の中から読んだものは、どこからかも）・（作品名と違えば）フォルダ名
 pub fn sub_line(it: &Item) -> String {
+    let ver = ver_text(&it.version);
     let parts = [
         it.code.clone(),
-        ver_text(&it.version),
+        if it.version_from.is_empty() {
+            ver
+        } else {
+            format!("{ver}（{}から）", it.version_from)
+        },
         if it.title != it.name { it.name.clone() } else { String::new() },
     ];
     parts.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ・ ")
@@ -310,6 +318,8 @@ pub const SHOWS: &[(&str, &str)] = &[
     ("saves", "セーブあり"),
     ("outside", "セーブが AppData に"),
     ("nocode", "番号なし"),
+    ("inside", "版を中から読んだ"),
+    ("nover", "版がわからない"),
     ("archive", "アーカイブ"),
     ("missing", "見つからない"),
 ];
@@ -322,6 +332,8 @@ fn show_test(show: &str, it: &Item) -> bool {
         "asnone" => as_state(it).key == "none",
         "asunchecked" => as_state(it).key == "unchecked",
         "nocode" => it.code.is_empty(),
+        "inside" => !it.version_from.is_empty(),
+        "nover" => it.version.is_empty(),
         "saves" => it.saves.is_some(),
         "outside" => it.outside,
         "archive" => it.is_archive,
@@ -616,6 +628,7 @@ mod tests {
             title: "架空の作品".into(),
             code: "RJ01000001".into(),
             version: "1.02".into(),
+            version_from: String::new(),
             is_archive: false,
             exists: true,
             size: 2048,
@@ -693,6 +706,11 @@ mod tests {
             }
         );
         assert_eq!(sub_line(it), "RJ01000001 ・ v1.02 ・ a");
+        let inside = Item {
+            version_from: "説明書".into(),
+            ..it.clone()
+        };
+        assert_eq!(sub_line(&inside), "RJ01000001 ・ v1.02（説明書から） ・ a");
         // 表紙の置き場の外は表紙にしない
         let b = &d.items[1];
         assert_eq!((b.cover.as_ref(), b.modified, b.saves.as_ref(), b.size), (None, None, None, -1));
@@ -797,6 +815,8 @@ mod tests {
                 key: "a".into(),
                 title: "ＢＥＴＡ".into(),
                 code: "RJ02".into(),
+                version: "1.0".into(),
+                version_from: "説明書".into(),
                 mark: "later".into(),
                 size: 10,
                 exists: true,
@@ -827,6 +847,7 @@ mod tests {
         let n = counts(&items);
         let get = |k: &str| n[SHOWS.iter().position(|(x, _)| *x == k).unwrap()];
         assert_eq!((get("all"), get("asunchecked"), get("archive")), (3, 2, 1));
+        assert_eq!((get("inside"), get("nover")), (1, 2));
         let mut rows = vec![0, 1, 2];
         sort(&items, &mut rows, "title");
         assert_eq!(rows, vec![1, 0, 2]);

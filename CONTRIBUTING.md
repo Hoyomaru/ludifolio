@@ -51,7 +51,7 @@ Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした
 
 | 画面 | `gui/src/` | `app/src/` | `core/src/` |
 |---|---|---|---|
-| ライブラリ | `library.rs`・`library_model.rs`・`covers.rs`（表紙をメモリーに持つ数） | `library.rs` | `library/` |
+| ライブラリ | `library.rs`・`library_model.rs`・`covers.rs`（表紙をメモリーに持つ数） | `library.rs` | `library/`・`identify/version.rs`（作品の中から読む版） |
 | 　届いたもの | `arrivals.rs`（取り込みは下の欄と「更新」に渡す） | `arrivals.rs` | `arrivals.rs` |
 | 　作品を取り込む | `add_work.rs` | `import/new_work.rs`・`import/expand.rs`（展開） | `rename.rs`（名前） |
 | 　パッチ | `patch.rs` | `import/patch.rs` | `patching.rs` |
@@ -184,6 +184,12 @@ AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくる�
 - 画面と文書のお店の一覧：`server/crates/app/src/tools/rename.rs` のエラーの文、`server/crates/gui/src/rename/` の案内、`docs/folder-names.md` の「DLsite 以外で買った作品」（ほかのページは、ここへリンクしています）
 
 作品名や表紙の取り方は、実際のページを取って形を確かめてから決めます。テストのページは作り物にし、確かめるために本物の番号を使ったテストはコミットしません。
+
+## 作品の版
+
+- `updates::folder_version`：フォルダ名の版。名前を変える・消すものを決める所（フォルダ名をそろえる・重なった作品・新しい版の取り込み）は、これだけを使う
+- `identify::inside_version`：フォルダ名に版がない作品の、中から読んだ版と読んだ所。まちがうことがあるので、画面に出すときは、どこから読んだかも出す
+- 目録の行（`library::Item`）の `best_version` は、フォルダ名の版、なければ中から読んだもの。ライブラリ・届いたもの・Playnite に渡す写しで使う
 
 ## テスト
 

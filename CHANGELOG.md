@@ -6,12 +6,20 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.11.0] - 2026-12-26
+
+「更新」で、版の番号では比べられなかった作品も、日付で比べられるようにした版です。
+
+- 拡張機能の版が 4.11.0 になります。4.5.0 以降から更新するときは、次に Ludifolio から AS や DLsite を開いたときに自動で新しくなります
+- 更新したら、「更新」の「AS で更新を調べる」をもう一度押してください（前に調べた結果には、手元の日付と DLsite の更新が入っていません）。初めての 1 回は、DLsite の更新情報を 1 件に 1 秒ほどかけて取ります
+- Playnite のプラグインは変わっていません。`Ludifolio.pext` を入れ直さなくてかまいません
+
 ### 追加
 
 - 「更新」で、版の番号では比べられない作品も、手元のファイルの日付で比べるようにしました。前は、AS のスレッドに版の番号がなかったり、手元の版がわからなかったりすると、何も出ませんでした（[版の番号で比べられないとき](docs/update.md#版の番号で比べられないとき)）
   - AS のスレッドの版が `Ver.23.11.13` のような日付なら、その日付と比べて、「新しい版かもしれないもの」に並べます
   - 版が書いていなければ、DLsite の作品ページの更新情報と比べて、「DLsite に、もっと新しい版が出ているもの」に並べます。スレッドがその更新のあとに投稿されているかも出します
-  - 同じ版だったら「同じ版だった」を押すと、もっと新しいものが出るまで並びません。更新したら、「AS で更新を調べる」をもう一度押してください
+  - 同じ版だったら「同じ版だった」を押すと、もっと新しいものが出るまで並びません
 
 ### 修正
 
@@ -360,7 +368,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.10.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.11.0...HEAD
+[4.11.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.10.0...v4.11.0
 [4.10.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.9.0...v4.10.0
 [4.9.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.8.0...v4.9.0
 [4.8.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.7.0...v4.8.0

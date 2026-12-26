@@ -6,11 +6,18 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.8.0] - 2026-12-26
+
+Playnite で、作品をもっと見やすく、Ludifolio とも行き来しやすくした版です。
+
+- 拡張機能の版が 4.8.0 になります（中身は 4.5.0 と同じです）。4.5.0 以降から更新するときは、次に Ludifolio から AS や DLsite を開いたときに自動で新しくなります
+- Playnite のプラグインも新しくなります。Playnite を使っているときは、ZIP の `playnite` の中の `Ludifolio.pext` を入れ直してください（下の 3 つはどれも、入れ直すと使えます）
+
 ### 追加
 
-- Playnite に、DLsite の作品のサークル・ジャンル・発売日・短い説明・背景の画像も出せるようにしました。「設定」の「Playnite に出す作品情報も取る」に印を付けて、ライブラリの「表紙を取る」を押すと取ります。Playnite で空の欄にだけ入れるので、自分で直したものは変わりません。使うには、ZIP の `playnite` の中の `Ludifolio.pext` を入れ直してください（[Playnite で見る・遊ぶ](docs/playnite.md#サークルジャンル発売日説明背景も出す)）
-- Playnite を開いたままでも、Ludifolio で取り込んだ・版を入れ替えた・名前を変えた・消したことが、10 秒ほどで Playnite に出るようにしました。前は「ゲームライブラリを更新」を押すまで出ませんでした（これも `Ludifolio.pext` の入れ直しが要ります）
-- Playnite の作品の右クリックに「Ludifolio で開く」を足しました。Ludifolio のライブラリがその作品だけを出すので、パッチ・セーブ・片付け・更新にすぐ進めます（これも `Ludifolio.pext` の入れ直しが要ります）
+- Playnite に、DLsite の作品のサークル・ジャンル・発売日・短い説明・背景の画像も出せるようにしました。「設定」の「Playnite に出す作品情報も取る」に印を付けて、ライブラリの「表紙を取る」を押すと取ります。Playnite で空の欄にだけ入れるので、自分で直したものは変わりません（[Playnite で見る・遊ぶ](docs/playnite.md#サークルジャンル発売日説明背景も出す)）
+- Playnite を開いたままでも、Ludifolio で取り込んだ・版を入れ替えた・名前を変えた・消したことが、10 秒ほどで Playnite に出るようにしました。前は「ゲームライブラリを更新」を押すまで出ませんでした
+- Playnite の作品の右クリックに「Ludifolio で開く」を足しました。Ludifolio のライブラリがその作品だけを出すので、パッチ・セーブ・片付け・更新にすぐ進めます
 
 ## [4.7.0] - 2026-12-26
 
@@ -313,7 +320,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.7.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.8.0...HEAD
+[4.8.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.7.0...v4.8.0
 [4.7.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.6.1...v4.7.0
 [4.6.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.6.0...v4.6.1
 [4.6.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.5.0...v4.6.0

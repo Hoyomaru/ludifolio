@@ -334,8 +334,13 @@ pub fn settle(found: Vec<Found>, before: &Watches, now: SystemTime) -> (Vec<Foun
 
 /// 分割の続きがまだあるはずか
 fn more_to_come(f: &Found) -> bool {
-    let mark = f.is_rar.then(|| f.files.last().and_then(|p| tail_of(p))).flatten();
-    mark.and_then(|t| rar_continues(&t)).unwrap_or(f.maybe_more)
+    let mark = f.is_rar.then(|| f.files.last().and_then(|p| rar_has_next(p))).flatten();
+    mark.unwrap_or(f.maybe_more)
+}
+
+/// 分割した rar の 1 つ（path）の終わりの印から、次の分割があるか。読めない（名前も隠したものなど）なら None
+pub fn rar_has_next(path: &str) -> Option<bool> {
+    rar_continues(&tail_of(path)?)
 }
 
 /// ファイルの終わりの 64 バイト
@@ -350,9 +355,9 @@ fn tail_of(path: &str) -> Option<Vec<u8>> {
 
 /// rar の終わりの見出しから、次の分割があるか。読めない（名前も隠したものなど）なら None
 fn rar_continues(tail: &[u8]) -> Option<bool> {
-    // RAR 5：CRC（4）・大きさ（3）・種類（5）・旗（4：知らなければ飛ばす）・終わりの旗（1 なら次がある）
-    if let [.., 3, 5, 4, end] = tail {
-        return Some(end & 1 != 0);
+    // RAR 5：CRC（4）・大きさ（3）・種類（5）・旗（ふつうは 4：知らなければ飛ばす）・終わりの旗（1 なら次がある）
+    if let [.., 3, 5, 0 | 4, end @ (0 | 1)] = tail {
+        return Some(*end == 1);
     }
     // RAR 4 まで：CRC（2）・種類（0x7b）・旗（2。1 なら次がある）・大きさ（2）・あれば CRC（4）と番号（2）。
     // 旗に 4 があれば、うしろに 0 が 7 つ付く
@@ -773,6 +778,7 @@ mod tests {
     fn rar_end_marks() {
         assert_eq!(rar_continues(&rar5(9, true)), Some(true));
         assert_eq!(rar_continues(&rar5(9, false)), Some(false));
+        assert_eq!(rar_continues(&[1, 2, 3, 4, 3, 5, 0, 1]), Some(true));
         // RAR 4：分割でないもの・続きのある分割（CRC と番号付き）・そのうしろに 0 が 7 つ付くもの
         assert_eq!(rar_continues(&[9, 9, 9, 0xc4, 0x3d, 0x7b, 0, 0x40, 7, 0]), Some(false));
         let mut v = vec![9, 9, 1, 2, 0x7b, 0x0b, 0x40, 13, 0, 1, 2, 3, 4, 0, 0];

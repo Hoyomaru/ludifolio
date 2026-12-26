@@ -3,7 +3,7 @@
 // ネットに送るのは作品の番号だけ（作品名を取る・表紙を取るとき）
 
 use super::expand::Prog;
-use super::{Password, Place, SevenZip, archive_problem, has_game, path_root, place};
+use super::{Password, Place, SevenZip, archive_files, archive_problem, has_game, path_root, place, recycle_archive};
 use crate::covers;
 use crate::dedupe;
 use crate::fsx;
@@ -227,6 +227,8 @@ pub struct NewWorkPreview {
     pub source_name: String,
     pub source_is_archive: bool,
     pub source_can_recycle: bool,
+    /// アーカイブのファイルの数（分割した rar なら全部。フォルダなら 0）
+    pub source_files: usize,
     /// 入れた番号（URL を入れたときも番号）
     pub code: String,
     /// 同じ番号の、もう持っているもの
@@ -241,6 +243,7 @@ pub fn preview_new_work(app: &App, w: &NewWork) -> Result<NewWorkPreview, ApiErr
         source_name: leaf(&p.source).to_string(),
         source_is_archive: p.is_archive,
         source_can_recycle: p.is_archive && dedupe::recycle_available(&p.source),
+        source_files: if p.is_archive { archive_files(&p.source).len() } else { 0 },
         new_name: p.new_name,
         code: p.code,
     })
@@ -358,17 +361,14 @@ pub fn start_new_work(app: &App, w: &NewWork, choice: NewWorkChoice) -> Result<J
                             .notes
                             .push("落としたアーカイブはごみ箱が使えない場所にあるので、残しました。".into());
                     } else {
-                        let r = if no_recycle {
-                            dedupe::no_recycle_remove(&p.source, true, true)
+                        let remover: &dedupe::Remover = if no_recycle {
+                            &dedupe::no_recycle_remove
                         } else {
-                            dedupe::default_remove(&p.source, true, true)
+                            &dedupe::default_remove
                         };
-                        match r {
-                            Ok(()) => added.archive_removed = true,
-                            Err(e) => added
-                                .notes
-                                .push(format!("落としたアーカイブをごみ箱へ送れませんでした（{e}）。")),
-                        }
+                        let (_, note) = recycle_archive(&p.source, remover);
+                        added.archive_removed = note.is_none();
+                        added.notes.extend(note);
                     }
                 }
                 ctx.message("大きさとセーブを数えています…");

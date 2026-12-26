@@ -9,7 +9,7 @@ mod new_work;
 mod patch;
 
 use crate::changes::{FolderChanges, after_folder_changes};
-use expand::{Prog, expand_archive, remove_temp};
+use expand::{Prog, archive_files, expand_archive, remove_temp};
 pub use expand::{SevenZip, TEMP_PREFIX, archive_problem, content_root, has_game};
 pub use new_work::*;
 pub use patch::*;
@@ -180,7 +180,10 @@ pub struct ImportResult {
     pub save_backup_dir: String,
     /// 消した記録（なければ空）
     pub log: String,
+    /// 落としたアーカイブを（分割した rar なら全部）ごみ箱へ送った
     pub archive_removed: bool,
+    /// ごみ箱へ送ったアーカイブのファイル
+    pub archive_files_removed: Vec<String>,
     pub notes: Vec<String>,
 }
 
@@ -258,6 +261,29 @@ fn place(p: &Place, name: &dyn Fn(&str) -> String, prog: &mut Prog) -> Result<St
     })();
     remove_temp(&tmp);
     placed
+}
+
+/// 落としたアーカイブを（分割した rar なら、続きも全部）ごみ箱へ送る。戻り値: 送ったファイルと、送れなかったときの知らせ。
+/// 1 つでも送れなければ、そこで止める（取り消したのに、残りの数だけ聞き返さないように）
+fn recycle_archive(archive: &str, remover: &Remover) -> (Vec<String>, Option<String>) {
+    let files = archive_files(archive);
+    let mut done = Vec::new();
+    for f in &files {
+        if let Err(e) = remover(f, true, true) {
+            let note = if done.is_empty() {
+                format!("落としたアーカイブをごみ箱へ送れませんでした（{e}）。")
+            } else {
+                format!(
+                    "分割したアーカイブ {} 個のうち、{} から後ろをごみ箱へ送れませんでした（{e}）。残りは手で消してください。",
+                    files.len(),
+                    leaf(f)
+                )
+            };
+            return (done, Some(note));
+        }
+        done.push(f.clone());
+    }
+    (done, None)
 }
 
 /// 取り込む。新しい版を置く前の失敗・やめたときは、古い版に触らずに Err。置いたあとの失敗（古い版を消せないなど）は notes で知らせる
@@ -383,10 +409,10 @@ pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>)
             out.notes
                 .push("落としたアーカイブはごみ箱が使えない場所にあるので、残しました。".into());
         } else {
-            match (o.remover)(&plan.source, true, true) {
-                Ok(()) => out.archive_removed = true,
-                Err(e) => out.notes.push(format!("落としたアーカイブをごみ箱へ送れませんでした（{e}）。")),
-            }
+            let (files, note) = recycle_archive(&plan.source, o.remover);
+            out.archive_removed = note.is_none();
+            out.archive_files_removed = files;
+            out.notes.extend(note);
         }
     }
     out.old_recycled = out.old_removed && plan.old_can_recycle;
@@ -449,6 +475,8 @@ pub struct NewVersionPreview {
     pub source_is_archive: bool,
     pub old_can_recycle: bool,
     pub source_can_recycle: bool,
+    /// アーカイブのファイルの数（分割した rar なら全部。フォルダなら 0）
+    pub source_files: usize,
     /// 古い版のセーブ（なければ None）
     pub old_saves: Option<OldSaves>,
 }
@@ -491,6 +519,7 @@ pub fn preview_new_version(app: &App, nv: &NewVersion) -> Result<NewVersionPrevi
         source_is_archive: p.source_is_archive,
         old_can_recycle: p.old_can_recycle,
         source_can_recycle: p.source_can_recycle,
+        source_files: if p.source_is_archive { archive_files(&p.source).len() } else { 0 },
         old_saves: p.old_saves.as_ref().map(|s| OldSaves {
             count: s.count as i64,
             latest: s.latest_text(),
@@ -613,11 +642,7 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
     let r = &out.result;
     let mut notes = r.notes.clone();
     // 更新の一覧とライブラリの行は新しい版へ移す（印・メモ・遊んだ時間はそのまま）。ごみ箱へ送ったアーカイブが目録にあれば外す
-    let removed: Vec<(String, String)> = if r.archive_removed {
-        vec![(out.source.clone(), r.new_path.clone())]
-    } else {
-        Vec::new()
-    };
+    let removed: Vec<(String, String)> = r.archive_files_removed.iter().map(|f| (f.clone(), r.new_path.clone())).collect();
     notes.extend(after_folder_changes(
         app,
         &FolderChanges {
@@ -821,6 +846,70 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().starts_with(TEMP_PREFIX))
             .collect();
         assert!(left.is_empty());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// 分割した rar は、うまくいったら全部ごみ箱へ送る（展開には 7-Zip か NanaZip が要るので、なければ何もしない）
+    #[test]
+    fn import_split_rar_recycles_every_volume() {
+        let (d, games, o, dirs) = setup("import-split-recycle");
+        let dl = d.join("dl");
+        fs::create_dir_all(&dl).unwrap();
+        let (one, two, _) = expand::tests::make_rars();
+        let (first, second, other) = (
+            dl.join("新しい版.part1.rar"),
+            dl.join("新しい版.part2.rar"),
+            dl.join("別の作品.part2.rar"),
+        );
+        fs::write(&first, one).unwrap();
+        for p in [&second, &other] {
+            fs::write(p, &two).unwrap();
+        }
+        let links = d.join("links.json");
+        let plan = import_plan(&o, &s(&first), "1.10", &dirs).unwrap();
+        let mut op = opts(&d, false, true, &links);
+        // 7-Zip がなければ断り、アーカイブには触らない
+        assert!(user_err(invoke_import(&plan, &op, None).map(|_| ())).contains("7-Zip か NanaZip"));
+        assert!(first.exists() && second.exists());
+        op.seven_zip = SevenZip::Auto;
+        if !expand::has_seven_zip() {
+            return;
+        }
+        let r = invoke_import(&plan, &op, None).unwrap();
+        assert!(r.archive_removed && r.notes.is_empty(), "{:?}", r.notes);
+        assert_eq!(r.archive_files_removed, [s(&first), s(&second)]);
+        assert!(!first.exists() && !second.exists() && other.exists());
+        assert!(games.join("RJ01000080 かくうのげーむ v1.10").join("Game.exe").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// 途中で送れなくなったら、そこで止めて知らせる
+    #[test]
+    fn recycling_stops_at_the_first_failure() {
+        let d = temp_dir("import-recycle-fail");
+        let (one, two, _) = expand::tests::make_rars();
+        let names = ["a.part1.rar", "a.part2.rar", "a.part3.rar"];
+        for (n, b) in names.iter().zip([&one, &one, &two]) {
+            fs::write(d.join(n), b).unwrap();
+        }
+        let first = s(&d.join(names[0]));
+        let refuse = |bad: &'static str| {
+            move |p: &str, _: bool, _: bool| {
+                if p.ends_with(bad) {
+                    Err("使用中".to_string())
+                } else {
+                    fs::remove_file(p).map_err(|e| e.to_string())
+                }
+            }
+        };
+        let (done, note) = recycle_archive(&first, &refuse("part1.rar"));
+        assert!(done.is_empty() && note.unwrap().starts_with("落としたアーカイブをごみ箱へ送れませんでした（使用中）"));
+        assert!(names.iter().all(|n| d.join(n).exists()));
+        let (done, note) = recycle_archive(&first, &refuse("part2.rar"));
+        assert_eq!(done, [first]);
+        let note = note.unwrap();
+        assert!(note.contains("3 個のうち、a.part2.rar から後ろ"), "{note}");
+        assert!(!d.join(names[0]).exists() && d.join(names[2]).exists());
         let _ = fs::remove_dir_all(&d);
     }
 

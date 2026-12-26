@@ -375,6 +375,29 @@ fn updates_compare_by_file_dates() {
     let maybe = |same| ("RJ01000091".to_string(), false, Some((43, false, same)));
     assert_eq!(rows(), [maybe(false), near.clone()]);
 
+    // It: AS に版が書いていないものは、拡張機能が送る DLsite の更新日と比べる
+    let mut head2 = head();
+    for h in ["投稿日", "DLsite の更新日", "DLsite の版"] {
+        head2.as_array_mut().unwrap().push(json!(h));
+    }
+    let mut dl = row("RJ01000091", "", "", "");
+    for c in ["2024-02-10", "2024-02-03", "1.05"] {
+        dl.as_array_mut().unwrap().push(json!(c));
+    }
+    srv.api(
+        "POST",
+        "/api/as-results",
+        Some(&json!({ "head": head2, "rows": [dl], "done": true })),
+    );
+    let r = srv.read(updates::view).rows.remove(0);
+    let d = r.by_date.unwrap();
+    assert_eq!(
+        (r.suggested.as_str(), d.days, d.dlsite, d.posted_after()),
+        ("v1.05", 125, true, true)
+    );
+    assert_eq!((d.dlsite_ver.as_str(), d.posted.as_str()), ("1.05", "2024-02-10"));
+    send(&as_rows);
+
     // It: 同じ版だと確かめると後ろへ移り、起動し直しても残る。取り消せる
     srv.write(|app| updates::mark_same(app, "RJ01000091", true));
     assert_eq!(rows(), [near.clone(), maybe(true)]);

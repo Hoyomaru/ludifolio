@@ -1,5 +1,5 @@
 // DLsite の更新情報（取得と保存）。
-// バージョン番号と日付版が混ざっていて比べられない作品だけ取りに行く（1件500バイトほど）。結果は7日間使い回す
+// 比べるのに要る作品だけ取りに行く（parse.ts の needsRevisions。1件500バイトほど）。結果は7日間使い回す
 import { bgGetJson } from './fetch';
 import { parseRevisions, type RevisionItem } from './parse';
 import { type ApfData, REV_KEY } from './store';

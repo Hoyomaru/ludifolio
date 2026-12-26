@@ -53,7 +53,10 @@ pub struct Item {
     /// 大きさ（分からなければ -1）
     pub size: i64,
     pub modified: Option<NaiveDateTime>,
+    /// ゲームのフォルダの中と外（AppData）を合わせたもの
     pub saves: Option<Saves>,
+    /// ゲームのフォルダの外にセーブがある
+    pub outside: bool,
     pub as_info: Option<AsInfo>,
     /// 表紙の URL（/covers/…）
     pub cover: Option<String>,
@@ -87,10 +90,18 @@ impl Item {
             exists: v.exists,
             size: v.size,
             modified: date_of(&v.modified),
-            saves: v.saves.as_ref().map(|s| Saves {
-                count: s.count,
-                latest: date_of(&s.latest),
-            }),
+            saves: [&v.saves, &v.outside_saves]
+                .into_iter()
+                .flatten()
+                .map(|s| Saves {
+                    count: s.count,
+                    latest: date_of(&s.latest),
+                })
+                .reduce(|a, b| Saves {
+                    count: a.count + b.count,
+                    latest: a.latest.max(b.latest),
+                }),
+            outside: v.outside_saves.is_some(),
             as_info: v.as_info.as_ref().map(|a| AsInfo {
                 found: a.found,
                 kind: a.kind.clone(),
@@ -297,6 +308,7 @@ pub const SHOWS: &[(&str, &str)] = &[
     ("asnone", "AS になし"),
     ("asunchecked", "AS 未検索"),
     ("saves", "セーブあり"),
+    ("outside", "セーブが AppData に"),
     ("nocode", "番号なし"),
     ("archive", "アーカイブ"),
     ("missing", "見つからない"),
@@ -311,6 +323,7 @@ fn show_test(show: &str, it: &Item) -> bool {
         "asunchecked" => as_state(it).key == "unchecked",
         "nocode" => it.code.is_empty(),
         "saves" => it.saves.is_some(),
+        "outside" => it.outside,
         "archive" => it.is_archive,
         "missing" => !it.exists,
         _ => true,
@@ -612,6 +625,11 @@ mod tests {
                 bytes: 10,
                 latest: Some("2026-11-30T09:00:00".into()),
             }),
+            outside_saves: Some(SavesView {
+                count: 2,
+                bytes: 5,
+                latest: Some("2026-12-01T09:00:00".into()),
+            }),
             as_info: Some(AsView {
                 found: true,
                 kind: String::new(),
@@ -631,6 +649,7 @@ mod tests {
             key: "D:\\G\\b".into(),
             modified: None,
             saves: None,
+            outside_saves: None,
             as_info: None,
             cover: Some("C:\\x.jpg".into()),
             size: -1,
@@ -659,10 +678,11 @@ mod tests {
         assert_eq!(
             it.saves,
             Some(Saves {
-                count: 3,
-                latest: Some(at("2026-11-30T09:00:00"))
+                count: 5,
+                latest: Some(at("2026-12-01T09:00:00"))
             })
         );
+        assert!(it.outside && !d.items[1].outside);
         assert!(it.playing);
         assert_eq!(
             as_state(it),

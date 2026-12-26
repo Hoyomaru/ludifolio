@@ -1530,7 +1530,7 @@ impl Render for LibraryPage {
                 div()
                     .id("saves-panel")
                     .flex_none()
-                    .max_h(px(320.))
+                    .max_h(px(380.))
                     .overflow_y_scroll()
                     .child(panel.clone())
                     .child(

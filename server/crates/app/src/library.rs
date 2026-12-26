@@ -47,7 +47,7 @@ fn try_update_after_changes(app: &App, moves: &[(String, String)], removed: &[(S
         .collect();
     let scanned = !scan.is_empty();
     if scanned {
-        set_scans(&mut scan);
+        set_scans(&mut scan, &app.paths.user_dirs);
     }
     // 記録が先（ディスクはもう新しい名前なので、目録を書けなくても、集め直せば記録の鍵と合う）
     if moved || removed {
@@ -92,6 +92,7 @@ pub fn start_collect(app: &App) -> Result<JobId<Collected>, ApiError> {
     }
     let links_path = app.paths.links.clone();
     let backup_dir = app.paths.backups.clone();
+    let user_dirs = app.paths.user_dirs.clone();
     app.jobs
         .start_for(
             "library-collect",
@@ -115,7 +116,7 @@ pub fn start_collect(app: &App) -> Result<JobId<Collected>, ApiError> {
                     ctx.check_cancel()?;
                     let n = chunk.len();
                     let mut refs: Vec<&mut Item> = chunk.iter_mut().collect();
-                    set_scans(&mut refs);
+                    set_scans(&mut refs, &user_dirs);
                     done += n as i64;
                     ctx.progress(done, total);
                 }

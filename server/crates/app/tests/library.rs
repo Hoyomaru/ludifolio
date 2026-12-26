@@ -8,6 +8,60 @@ use ludifolio_app::library::{self, ItemView, Launch};
 use ludifolio_app::tools::{self, DedupeDelete};
 use serde_json::json;
 
+/// Unity の作品は、ゲームのフォルダの外（AppData）にセーブを置く。一覧に出し、一緒に退避して、一緒に戻す
+#[test]
+fn saves_outside_the_game_folder() {
+    let t = temp_dir("lib-outside");
+    let data = t.join("data");
+    let games = t.join("ゲーム-外");
+    let work = |n: &str| games.join(n);
+    for (n, product) in [
+        ("[RJ01000070] 架空の庭 v1.0", "庭"),
+        ("[RJ01000070] 架空の庭 v1.1", "庭"),
+        ("[RJ01000071] 架空の川", "庭"),
+        ("[RJ01000072] 架空の空", "空"),
+    ] {
+        write(&work(n).join("Game.exe"), "x");
+        write(&work(n).join("Game_Data").join("app.info"), &format!("架空の会社\n{product}"));
+    }
+    let place = data.join("user").join("LocalLow").join("架空の会社").join("庭");
+    write(&place.join("slot1.json"), "1234");
+    new_updates_data(&data, &[&games]);
+    let srv = Srv::start(&data, |a| a.no_recycle = true);
+    srv.job(library::start_collect);
+    let row = |n: &str| -> ItemView { srv.read(library::view).items.into_iter().find(|i| i.name == n).unwrap() };
+
+    // It: 一覧に出る（フォルダの中のセーブとは分ける。まだ遊んでいない作品には出ない）
+    let garden = row("[RJ01000070] 架空の庭 v1.1");
+    assert_eq!(
+        (garden.saves, garden.outside_saves.map(|s| (s.count, s.bytes))),
+        (None, Some((1, 4)))
+    );
+    assert_eq!(row("[RJ01000072] 架空の空").outside_saves, None);
+
+    // It: 場所と、今あるセーブを見せる
+    let garden = s(&work("[RJ01000070] 架空の庭 v1.1"));
+    let v = srv.read(|app| Ok(tools::outside_view(app, &garden))).unwrap();
+    assert_eq!((v.engine, v.count, v.dir), ("Unity", 1, s(&place)));
+
+    // It: 退避して、進めたあとで戻す
+    let r = srv.job(|app| tools::start_backup_saves(app, &garden));
+    assert_eq!((r.files, r.outside), (1, 1));
+    write(&place.join("slot1.json"), "あと");
+    let id = srv.read(|app| Ok(tools::save_backups_view(app)))[0].id.clone();
+    let p = srv.write(|app| tools::preview_restore_saves(app, &id, &garden));
+    assert_eq!((p.count, p.now_count, p.outside.clone(), p.outside_left), (1, 1, s(&place), false));
+    // 同じ場所を使う、番号のちがう作品だけを知らせる（同じ作品の前の版は知らせない）
+    assert_eq!(p.shared, ["[RJ01000071] 架空の川"]);
+    srv.job(|app| tools::start_restore_saves(app, &id, &garden));
+    assert_eq!(std::fs::read_to_string(place.join("slot1.json")).unwrap(), "1234");
+
+    // It: 作品を片付けても、フォルダの外のセーブは消さない
+    let r = srv.job(|app| tools::start_remove_works(app, std::slice::from_ref(&garden), true));
+    assert_eq!((r.done, r.saves_backed_up), (1, 0));
+    assert!(!std::path::Path::new(&garden).exists() && place.join("slot1.json").is_file());
+}
+
 #[test]
 fn library_api() {
     let t = temp_dir("lib");

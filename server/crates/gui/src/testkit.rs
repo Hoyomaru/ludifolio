@@ -38,7 +38,8 @@ pub fn api_with(data: &Path, change: impl FnOnce(&mut Args)) -> Api {
         ..Args::default()
     };
     change(&mut a);
-    let paths = Paths::new(repo_root(), data.to_path_buf());
+    let mut paths = Paths::new(repo_root(), data.to_path_buf());
+    paths.user_dirs = ludifolio_core::dedupe::UserDirs::under(&data.join("user"));
     Api::new(Arc::new(App::new(
         a,
         paths,

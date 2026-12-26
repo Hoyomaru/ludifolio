@@ -2,15 +2,17 @@
 // 名前から番号と比べる名前を読む・組を作る・残すものを決める・セーブ探し（OwnedScan）・セーブを写す・ごみ箱が使えるか・
 // 消し方・消した記録（Invoke-DedupeDelete）。画面の道順は tools.rs
 // ゲームの印・セーブ探し・セーブを写すは saves.rs、名前を読む・組を作る・残すものを決めるは group.rs、
-// 退避したセーブを戻すは restore.rs にある。
+// ゲームのフォルダの外（AppData）のセーブの場所は outside.rs、退避したセーブを戻すは restore.rs にある。
 // ここには、ごみ箱・消し方と、消す（組の型・消した記録）を置く。
 
 mod cleanup;
 mod group;
+mod outside;
 mod restore;
 mod saves;
 pub use cleanup::*;
 pub use group::*;
+pub use outside::*;
 pub use restore::*;
 pub use saves::*;
 

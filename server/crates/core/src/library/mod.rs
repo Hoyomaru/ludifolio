@@ -850,7 +850,7 @@ mod tests {
         playtime::add_session(&mut s, r"C:\g\[RJ01000060] 館", 0, None, Local::now());
         // 同じ番号の別のフォルダは、遊んでいることにしない
         let other = item(r"C:\g\[RJ01000060] 館 v2", "[RJ01000060] 館 v2", "RJ01000060");
-        let list = library_dtos(&[it, other], None, &n, &covers, &s);
+        let list = library_dtos(&[it, other], None, &n, &covers, &s, &Default::default());
         assert!(!list[1].playing);
         let v = &list[0];
         assert_eq!(v.title, "館（DLsite）");

@@ -41,7 +41,7 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 - PowerShell（`*.ps1`）と bat のファイルは足さない（`repo_files.rs` が落ちる）。手元の道具は Node（`tools/*.js`。テストは `tests/*.test.js`。拡張機能のテストは `extension/tests/` の Vitest）か Rust で書く。テストの作り物も `powershell.exe` を呼ばない（`cmd.exe` や Rust で書く）。
 - exe を起動するテスト（`server/crates/bin/tests/`）は、テストごとに別の port を使う（同じプロセスの中で同時に動く）。新しく足すときもほかと重ならない port にする（今は 18820〜18829）。
 - 裏の処理を足すときは、結果の型（`JobResult` を付けた struct。`camelCase`）を作り、`app.jobs.start_for::<型>` で始めて `JobId<型>` を返す。処理・後始末はその型を `into_value()` で返す。画面は `job::start_with` で型のまま受け取る（`v["名前"]` のように JSON を名前で読まない）。
-- `data\playnite.json` の形は、書く側（`server/crates/core/src/playnite.rs`）と読む側（`playnite/Catalog.cs`）を同じ PR で直す。プラグインの番号（`Id`）は変えない（使っている人の Playnite の作品が、このプラグインのものでなくなる）。
+- `data\playnite.json` の形は、書く側（`server/crates/core/src/playnite.rs`）と読む側（`playnite/Catalog.cs`）を同じ PR で直す。逆向きの `data\playnite-played.json`（書くのは `playnite/Played.cs`、読むのは同じ `playnite.rs`）も同じ。プラグインの番号（`Id`）は変えない（使っている人の Playnite の作品が、このプラグインのものでなくなる）。
 - 作品のフォルダを動かす・消す操作を足すときは、最後に `after_folder_changes`（`server/crates/app/src/changes.rs`）を呼ぶ。呼ばないと、ほかの画面に前の場所が残る。
 - テストにドライブ文字（`E:` など）を決め打ちしない（CI で落ちる）。
 - 個人のデータ（`.gitignore` に並んでいるもの：設定・ライブラリの目録・ブックマークの写し・セーブの退避など）はコミットしない。テストのデータは作り物（架空の作品名・番号）だけを使う。

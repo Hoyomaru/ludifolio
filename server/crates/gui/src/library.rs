@@ -206,7 +206,7 @@ impl LibraryPage {
     // ---------- 読む ----------
 
     fn read_library(api: &Api) -> Result<Data, String> {
-        let mut d = Data::from_view(&api.library()?);
+        let mut d = Data::from_view(&api.library()?, Local::now().naive_local());
         // 表紙のファイルは、表紙の置き場の中の、名前の形が合うものだけ（web 版の /covers/ と同じ確かめ）
         let dir = &api.app().paths.covers;
         for it in &mut d.items {
@@ -291,13 +291,12 @@ impl LibraryPage {
 
     fn build_mark_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = &self.data else { return };
-        let mut values = vec![String::new(), "none".to_string()];
-        let mut names = vec!["すべての印".to_string(), "印なし".to_string()];
-        for (v, l) in &d.marks {
-            values.push(v.clone());
-            names.push(l.clone());
-        }
-        let selected = values.iter().position(|v| *v == self.mark).unwrap_or(0);
+        let (values, names): (Vec<String>, Vec<String>) = m::mark_choices(d).into_iter().unzip();
+        // 選んでいた Playnite のプレイ状況が、もうどの作品にも付いていなければ、すべてに戻す
+        let selected = values.iter().position(|v| *v == self.mark).unwrap_or_else(|| {
+            self.mark.clear();
+            0
+        });
         if self.mark_values == values && self.mark_select.is_some() {
             return;
         }
@@ -953,6 +952,15 @@ impl LibraryPage {
             };
             out.push(ui::tag(mark.to_string(), None, fg, Some(edge), false));
         }
+        if let Some(p) = it.playnite.as_ref().filter(|p| !p.status.is_empty()) {
+            out.push(ui::tag(
+                format!("Playnite：{}", p.status),
+                None,
+                ui::muted(),
+                Some(ui::line_strong()),
+                false,
+            ));
+        }
         out
     }
 
@@ -1090,7 +1098,8 @@ impl LibraryPage {
             .child(match &it.saves {
                 Some(s) => div().child(format!("セーブ {}", m::save_text(s, now))),
                 None => Self::small_faint("セーブなし"),
-            });
+            })
+            .children(it.playnite.as_ref().map(|p| Self::small_faint(m::played_text(p, now))));
         div()
             .id(("row", i))
             .h(px(ROW_H))
@@ -1169,6 +1178,7 @@ impl LibraryPage {
                     .child(Self::small_faint(m::sub_line(it)))
                     .child(div().flex().flex_wrap().gap_1().children(self.badges(it)))
                     .child(Self::small_faint(format!("{size}{saves}")))
+                    .children(it.playnite.as_ref().map(|p| Self::small_faint(m::played_text(p, now))))
                     .when(!it.memo.is_empty(), |d| {
                         d.child(div().text_size(px(12.)).truncate().child(it.memo.clone()))
                     })
@@ -1375,9 +1385,9 @@ impl LibraryPage {
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(div().w(px(280.)).child(Input::new(&self.search)))
+            .child(div().w(px(220.)).child(Input::new(&self.search)))
             .child(div().w(px(200.)).child(Select::new(&self.show_select)))
-            .when_some(self.mark_select.as_ref(), |t, st| t.child(div().w(px(140.)).child(Select::new(st))))
+            .when_some(self.mark_select.as_ref(), |t, st| t.child(div().w(px(200.)).child(Select::new(st))))
             .child(div().w(px(220.)).child(Select::new(&self.sort_select)))
             .child(view_button("view-table", "表", View::Table, cx))
             .child(view_button("view-cards", "カード", View::Cards, cx))
@@ -1749,6 +1759,43 @@ mod tests {
         });
         assert_eq!(read(cx, &page, |p| p.mark.clone()), "none");
         assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
+    }
+
+    /// Playnite で付けたプレイ状況で絞り込んで、片付ける作品を選べる
+    #[gpui_kit::test]
+    fn works_are_picked_by_playnite_status(cx: &mut TestAppContext) {
+        let (api, w, page) = page_with_games(cx, "gui-library-playnite");
+        collect(cx, w, &page);
+        let choose = |cx: &mut TestAppContext, row: usize| {
+            act(cx, w, &page, move |p, window, cx| {
+                let select = p.mark_select.clone().unwrap();
+                select.update(cx, |st, cx| {
+                    st.set_selected_index(Some(IndexPath::new(row)), window, cx);
+                    cx.emit(SelectEvent::Confirm(Some(String::new())));
+                });
+            })
+        };
+        // プラグインがまだ書いていなければ、Ludifolio の印だけ
+        let marks = read(cx, &page, |p| p.mark_values.len());
+        let key = key_of(cx, &page, HOUSE);
+        let played = api.app().paths.playnite_played.clone();
+        let game = format!(r#"{{"id":"{key}","status":"Beaten","last":"2020-01-02T03:04:05","seconds":60}}"#);
+        write(&played, &format!(r#"{{"format":1,"games":[{game}]}}"#));
+        act(cx, w, &page, |p, window, cx| p.reopen(window, cx));
+        wait_until(cx, &page, |p| p.mark_values.len() == marks + 1);
+
+        choose(cx, marks);
+        assert_eq!(read(cx, &page, |p| p.mark.clone()), "playnite:Beaten");
+        assert_eq!(shown(cx, &page), vec![HOUSE.to_string()]);
+        act(cx, w, &page, |p, _, cx| p.toggle_pick(cx));
+        act(cx, w, &page, |p, _, cx| p.pick_shown(cx));
+        assert_eq!(read(cx, &page, |p| p.picked.as_ref().unwrap().len()), 1);
+
+        // どの作品にも付いていなくなったら、すべての印に戻す
+        std::fs::remove_file(&played).unwrap();
+        act(cx, w, &page, |p, window, cx| p.reopen(window, cx));
+        wait_until(cx, &page, |p| p.mark_values.len() == marks);
+        assert_eq!(shown(cx, &page).len(), 2);
     }
 
     #[gpui_kit::test]

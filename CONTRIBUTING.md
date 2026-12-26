@@ -56,7 +56,7 @@ Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした
 | 　作品を取り込む | `add_work.rs` | `import/new_work.rs`・`import/expand.rs`（展開） | `rename.rs`（名前） |
 | 　パッチ | `patch.rs` | `import/patch.rs` | `patching.rs` |
 | 　セーブ | `saves.rs`（「重なった作品」でも使う） | `tools/saves.rs` | `dedupe/saves.rs`・`dedupe/outside.rs`（AppData の保存先）・`dedupe/prefs.rs`（Unity の PlayerPrefs）・`dedupe/auto.rs`（遊び終わったとき）・`dedupe/restore.rs` |
-| 　片付ける | `library.rs` | `tools/cleanup.rs` | `dedupe/cleanup.rs` |
+| 　片付ける | `library.rs` | `tools/cleanup.rs` | `dedupe/cleanup.rs`・`playnite.rs`（Playnite の記録を読む） |
 | 　Playnite に渡す写し | （画面はない） | `playnite.rs`（いつ書くか） | `playnite.rs`（中身の形） |
 | 更新 | `updates/`・`updates_model.rs` | `updates.rs`・`import/mod.rs`（新しい版の取り込み） | `updates.rs` |
 | 照らし合わせ | `check.rs`・`check_model.rs` | `check.rs` | `wishlist.rs`・`owned.rs` |
@@ -97,7 +97,7 @@ Edge の拡張機能「Ludifolio」の元です。WXT で組み立て、`npm run
 
 ### Playnite のプラグイン（`playnite/`）
 
-Ludifolio のライブラリを Playnite 10 に並べるプラグインです（C#。Playnite 10 に合わせて .NET Framework 4.6.2）。Ludifolio が書く `data\playnite.json` を読むだけで、Ludifolio とは直接つながりません。
+Ludifolio のライブラリを Playnite 10 に並べるプラグインです（C#。Playnite 10 に合わせて .NET Framework 4.6.2）。Ludifolio が書く `data\playnite.json` を読み、Playnite の記録を `data\playnite-played.json` に書くだけで、Ludifolio とは直接つながりません。
 
 | ファイル | 内容 |
 |---|---|
@@ -105,6 +105,7 @@ Ludifolio のライブラリを Playnite 10 に並べるプラグインです（
 | `LudifolioSettings.cs` | 設定（Ludifolio のフォルダ）と、その画面 |
 | `Catalog.cs` | `playnite.json` を読む。形を決めているのは `server/crates/core/src/playnite.rs` |
 | `CatalogWatch.cs` | `playnite.json` が書き変わったかを見る（Playnite を開いたままでも合わせるため） |
+| `Played.cs` | Playnite の記録（プレイ状況・遊んだ日と時間）を `playnite-played.json` に書く。読むのは `server/crates/core/src/playnite.rs` |
 | `Synced.cs` | 前に写した中身の控え（Playnite で手で直したもの・空にしたものを戻さないため） |
 | `extension.yaml` | プラグインの名前と版。プラグインを変えたら `Version` を上げる（Ludifolio の版とは別） |
 | `Ludifolio.Playnite.csproj` | 組み立ての設定。`PlayniteSDK` の版は、いちばん古い対応の Playnite を決めるので、要るときだけ上げる（Dependabot に入れていない） |

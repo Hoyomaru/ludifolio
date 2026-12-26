@@ -47,6 +47,8 @@ pub struct Paths {
     pub arrivals: PathBuf,
     /// Playnite のプラグインに渡す、ライブラリの写し
     pub playnite: PathBuf,
+    /// Playnite のプラグインが書く、Playnite の記録（プレイ状況・遊んだ日と時間）。読むだけ
+    pub playnite_played: PathBuf,
     /// 利用者のフォルダ（AppData）。ゲームのフォルダの外のセーブを見る。exe が入れ、テストでは空（この PC のものを見ない）
     pub user_dirs: ludifolio_core::dedupe::UserDirs,
 }
@@ -81,6 +83,7 @@ impl Paths {
             version_check: data_dir.join("update-check.json"),
             arrivals: data_dir.join("arrivals.json"),
             playnite: data_dir.join("playnite.json"),
+            playnite_played: data_dir.join("playnite-played.json"),
             user_dirs: Default::default(),
             data_dir,
         }

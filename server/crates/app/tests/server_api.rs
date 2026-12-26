@@ -334,6 +334,7 @@ fn updates_typed() {
         code: "RJ01000090".into(),
         source: s(&source),
         version: "v1.10".into(),
+        ..Default::default()
     };
     let p = srv.write(|app| import::preview_new_version(app, &nv));
     assert!(!p.source_is_archive && p.old_saves.is_none());

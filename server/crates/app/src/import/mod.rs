@@ -17,6 +17,7 @@ pub use patch::*;
 use crate::dedupe::{self, DedupeGroup, DedupeItem, Remover, SaveInfo};
 use crate::fsx;
 use crate::jobs::{JobCtx, JobError, JobId, JobResult, Payload};
+use crate::library;
 use crate::owned::leaf;
 use crate::rename::{join, parent};
 use crate::server::{ApiError, App};
@@ -394,24 +395,45 @@ pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>)
 
 // ---------- 操作 ----------
 
-/// 取り込むもの：作品（code）と、新しい版（source：アーカイブか展開したフォルダ）と、フォルダ名に入れる版
+/// 取り込むもの：作品（code か path）と、新しい版（source：アーカイブか展開したフォルダ）と、フォルダ名に入れる版
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NewVersion {
+    /// 「更新」の一覧の作品（path があれば使わない）
     pub code: String,
+    /// ライブラリの作品の場所（番号のない作品や、AS で調べていない作品も選べる）
+    pub path: String,
     pub source: String,
     pub version: String,
 }
 
-/// 取り込みの計画（持っている作品を状態ファイルから探してから）
+/// 取り込む相手の作品を、ライブラリの目録（path）か、「更新」の一覧（code）から探す
+fn owned_of(app: &App, nv: &NewVersion) -> Result<OwnedWork, ApiError> {
+    if !nv.path.is_empty() {
+        let path = nv.path.trim_end_matches(SEP);
+        return library::read_catalog(&app.paths.library)?
+            .items
+            .into_iter()
+            .find(|i| ci_eq(i.path.trim_end_matches(SEP), path))
+            .map(|i| OwnedWork {
+                code: i.code,
+                path: i.path,
+                name: i.name,
+                version: i.version,
+            })
+            .ok_or_else(|| ApiError::User("その作品はライブラリにありません。「集め直す」を押してください。".into()));
+    }
+    updates::read_now(app)?
+        .owned
+        .into_iter()
+        .find(|o| ci_eq(&o.code, &nv.code))
+        .ok_or_else(|| ApiError::User("その作品が見つかりません。「AS で更新を調べる」をやり直してください。".into()))
+}
+
+/// 取り込みの計画（持っている作品を探してから）
 fn new_version_plan(app: &App, nv: &NewVersion, saves_of: impl FnOnce(&str) -> Option<SaveInfo>) -> Result<ImportPlan, ApiError> {
-    let st = updates::read_now(app)?;
-    let Some(o) = st.owned.iter().find(|o| ci_eq(&o.code, &nv.code)) else {
-        return Err(ApiError::User(
-            "その作品が見つかりません。「AS で更新を調べる」をやり直してください。".into(),
-        ));
-    };
+    let o = owned_of(app, nv)?;
     let s = settings::current(app)?;
-    let plan = import_plan_with(o, &nv.source, &nv.version, &s.game_dirs, saves_of).map_err(ApiError::User)?;
+    let plan = import_plan_with(&o, &nv.source, &nv.version, &s.game_dirs, saves_of).map_err(ApiError::User)?;
     app.assert_not_playing(std::slice::from_ref(&plan.old_path), "取り込んでください")?;
     Ok(plan)
 }
@@ -605,6 +627,7 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
             also: Some(&|st| st.logs.retain(|(k, _)| !ci_eq(k, &out.code))),
         },
     ));
+    crate::arrivals::mark_done(app, &out.source);
     Ok(Imported {
         new_name: out.new_name,
         new_path: r.new_path.clone(),

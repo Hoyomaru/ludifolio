@@ -6,6 +6,21 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.6.0] - 2026-12-26
+
+落とし終えたアーカイブを見つけて、取り込み方を勧める「届いたもの」を足した版です。
+
+- 拡張機能の版が 4.6.0 になります（中身は 4.5.0 と同じです）。4.5.0 から更新するときは、次に Ludifolio から AS や DLsite を開いたときに自動で新しくなります。4.4.1 以前から更新するときは、`edge://extensions` で「Ludifolio」の「再読み込み」を押します
+
+### 追加
+
+- ライブラリに「届いたもの」を足しました。「設定」の「落とし先」に選んだフォルダ（いくつでも）を見て、落とし終えたアーカイブ（zip・7z・rar。分割した rar も）を並べ、「新しく取り込む…」「新しい版に入れ替える…」「パッチを当てる…」のどれかを勧めます。押すと今までの欄が開き、確かめてから進めます（自動では取り込みません）。落としている途中のものは出しません。「あとで」「出さない」も選べます（[ライブラリ](docs/library.md#届いたもの)）
+- 「届いたもの」から、番号のない作品や、AS で調べていない作品も、新しい版に入れ替えられるようにしました（[更新](docs/update.md#新しい版を取り込む)）
+
+### 変更
+
+- 「アーカイブを選ぶ…」の窓は、「落とし先」を選んであれば、そこから開くようにしました（前は、いつも「ダウンロード」から）
+
 ## [4.5.0] - 2026-12-26
 
 Ludifolio を新しくしたあと、拡張機能の「再読み込み」を押さなくてよくした版です。
@@ -268,7 +283,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.5.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.6.0...HEAD
+[4.6.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.4.1...v4.5.0
 [4.4.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.4.0...v4.4.1
 [4.4.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.3.0...v4.4.0

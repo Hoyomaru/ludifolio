@@ -3,6 +3,7 @@
 // HTTP で受けるのは拡張機能と 2 つ目の起動が使う 3 本だけになった。docs/dev/history.md）。
 // 待つことがある（フォルダを選ぶ窓など）ので、画面のスレッドでは呼ばず、裏のスレッドから呼ぶ
 
+use ludifolio_app::arrivals::{ArrivalsView, Pick};
 use ludifolio_app::bookmark_tools::{BackupsView, BulkAdd, BulkPreview, MovePreview, Restored};
 use ludifolio_app::check::{CheckView, Checked, WriteResult};
 use ludifolio_app::import::{
@@ -142,6 +143,42 @@ impl Api {
     /// 表紙を取る裏の処理を始める。答えは処理の id
     pub fn start_covers(&self) -> Result<JobId<CoverResult>, String> {
         self.run("表紙を取る", true, ludifolio_app::library::start_covers)
+    }
+
+    // ---------- 届いたもの ----------
+
+    /// 落とし先に落とし終えたアーカイブと、勧める取り込み方。
+    /// 落とし先を見る間（ネットワークのドライブだと長いことがある）は、ほかの操作を止めない
+    pub fn arrivals(&self) -> Result<ArrivalsView, String> {
+        const LABEL: &str = "届いたものを見る";
+        let look = self.run(LABEL, false, ludifolio_app::arrivals::begin)?;
+        if look.is_empty() {
+            return Ok(ArrivalsView::default());
+        }
+        let looked = server::run_waiting(&self.app, LABEL, || Ok(look.scan()))?;
+        self.run(LABEL, false, |app| ludifolio_app::arrivals::finish(app, looked))
+    }
+
+    /// 次に Ludifolio を開くまで出さない
+    pub fn arrival_later(&self, pick: &Pick) -> Result<(), String> {
+        self.run("届いたものをあとにする", true, |app| {
+            ludifolio_app::arrivals::later(app, pick);
+            Ok(())
+        })
+    }
+
+    /// もう出さない
+    pub fn hide_arrivals(&self, picks: &[Pick]) -> Result<(), String> {
+        self.run("届いたものを出さない", true, |app| {
+            ludifolio_app::arrivals::hide(app, picks)
+        })
+    }
+
+    /// 出さないのをやめる
+    pub fn unhide_arrivals(&self, paths: &[String]) -> Result<(), String> {
+        self.run("届いたものをまた出す", true, |app| {
+            ludifolio_app::arrivals::unhide(app, paths)
+        })
     }
 
     // ---------- 更新 ----------
@@ -499,7 +536,9 @@ impl Api {
 
     /// ファイルを選ぶ窓。答えは選んだファイル（やめたら None）
     pub fn pick_file(&self, title: &str, kind: FileKind) -> Result<Option<String>, String> {
-        self.pick("ファイルを選ぶ", || ludifolio_app::shell::pick_file(title, kind))
+        // アーカイブは、落とし先から選べるようにする（設定を読めなくても、窓は出す）
+        let dirs = self.settings().map(|s| s.arrival_dirs).unwrap_or_default();
+        self.pick("ファイルを選ぶ", || ludifolio_app::shell::pick_file(title, kind, &dirs))
     }
 }
 

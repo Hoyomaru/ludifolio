@@ -400,11 +400,35 @@ impl UpdatesPage {
     fn close_button(id: &'static str, cx: &mut Context<Self>) -> Button {
         Button::new(id).label("やめる").small().on_click(cx.listener(|this, _, _, cx| {
             this.mode = Mode::Detail;
+            this.target = None;
             this.preview = None;
             this.row_error = None;
             this.seq += 1;
             cx.notify();
         }))
+    }
+
+    /// ライブラリの「届いたもの」から来たときの、取り込む欄（一覧の上に出す）
+    fn target_panel(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let t = self.target.as_ref()?;
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .rounded_lg()
+                .border_1()
+                .border_color(ui::line_strong())
+                .overflow_hidden()
+                .child(
+                    div()
+                        .px_3()
+                        .pt_3()
+                        .bg(ui::surface2())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("「{}」を新しい版に入れ替えます", t.name)),
+                )
+                .child(self.importer(cx)),
+        )
     }
 
     fn editor(&self, cx: &mut Context<Self>) -> Div {
@@ -581,6 +605,7 @@ impl Render for UpdatesPage {
             .children(self.job.as_ref().map(|j| job::bar(j, cx)))
             .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)))
             .children(self.notices(d, cx))
+            .children(self.target_panel(cx))
             .map(|r| match view {
                 View::Start => r.child(self.start_state(cx)),
                 View::NeedOwned => r.child(self.need_owned_state(cx)),

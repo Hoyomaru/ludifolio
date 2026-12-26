@@ -5,6 +5,7 @@
 
 mod add_work;
 mod api;
+mod arrivals;
 mod bookmark_ops;
 mod bookmark_page;
 mod bookmark_page_model;
@@ -30,6 +31,7 @@ mod updates_model;
 
 pub use api::Api;
 use api::{check_version_now, open_url};
+use arrivals::Replace;
 use bookmark_page::BookmarksPage;
 use check::CheckPage;
 use dedupe::DedupePage;
@@ -88,6 +90,7 @@ fn broken_text(list: &[&BrokenCopy]) -> String {
         "library-notes.json" => "印・メモ",
         "links.json" => "確かめた対応",
         "as-results.json" => "AS の結果",
+        "arrivals.json" => "「届いたもの」に出さないもの",
         _ => "",
     };
     let mut lines =
@@ -131,6 +134,11 @@ impl Shell {
         let settings = cx.new(|cx| SettingsPage::new(api.clone(), window, cx));
         let subs = vec![
             cx.subscribe_in(&library, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
+            // 「届いたもの」の「新しい版に入れ替える…」：「更新」の画面の取り込む欄で
+            cx.subscribe_in(&library, window, |this, _, ev: &Replace, window, cx| {
+                this.show("updates", window, cx);
+                this.updates.update(cx, |p, cx| p.open_import(ev, window, cx));
+            }),
             cx.subscribe_in(&updates, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
             cx.subscribe_in(&check, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
         ];

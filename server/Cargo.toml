@@ -13,7 +13,7 @@ members = ["crates/app", "crates/bin", "crates/core", "crates/gui", "crates/http
 resolver = "3"
 
 [workspace.package]
-version = "4.5.0"
+version = "4.6.0"
 edition = "2024"
 rust-version = "1.89"
 publish = false

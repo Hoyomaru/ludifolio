@@ -27,6 +27,9 @@ pub const NOT_GAME_EXE: &str = r#"^(?:unins\d*|uninstall(?:er)?|setup|install(?:
 /// ゲーム本体ではないもの（owned-dedupe.ps1 の $script:PatchNameRe。(?i) 付き）
 pub const PATCH_NAME: &str = r#"(?i)翻訳|パッチ|日本語化|英語化|特典|おまけ|サントラ|画集|設定資料|アップデート|差分|追加|(?<![a-z])(?:eng?|jpn?|jp|mtl|chs|cht|kor)?(?:patch(?:es)?|translations?|bonus(?:es)?|soundtracks?|updates?|ost|dlc)(?![a-z])"#;
 
+/// PATCH_NAME のうち、当てるもの（パッチ・翻訳など）でなく、別に付いてくるもの（「届いたもの」で使う。(?i) 付き）
+pub const EXTRA_NAME: &str = r#"(?i)特典|おまけ|サントラ|画集|設定資料|(?<![a-z])(?:bonus(?:es)?|soundtracks?|ost)(?![a-z])"#;
+
 /// 分割アーカイブ（owned-dedupe.ps1 の $script:SplitArchiveRe。(?i) 付き）
 pub const SPLIT_ARCHIVE: &str = r#"(?i)\.part\d+$"#;
 

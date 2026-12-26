@@ -10,9 +10,10 @@
 mod view;
 
 use crate::api::{Api, open_in_edge};
+use crate::arrivals::Replace;
 use crate::job::{self, CANCELLED, Job, JobPage};
 use crate::library::Navigate;
-use crate::library_model::{safe_url, when_text};
+use crate::library_model::{safe_url, ver_text, when_text};
 use crate::updates_model::{self as m, Data, Old, Row};
 use chrono::Local;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -60,6 +61,12 @@ impl Imp {
     }
 }
 
+/// 入れ替える作品（ライブラリの作品）の場所と名前
+struct Target {
+    path: String,
+    name: String,
+}
+
 enum Shown {
     /// 下見できない理由（版が空など）
     Hint(String),
@@ -101,6 +108,8 @@ pub struct UpdatesPage {
     password: Entity<InputState>,
     /// 開いている行の code と、その下に出す欄
     open: Option<String>,
+    /// ライブラリの「届いたもの」から来たときの、入れ替える作品（一覧にない作品のこともあるので、一覧の上に欄を出す）
+    target: Option<Target>,
     mode: Mode,
     imp: Imp,
     /// 下見の番号（打ち込むたびに増やし、古い下見の答えを捨てる）
@@ -163,6 +172,7 @@ impl UpdatesPage {
             version,
             password,
             open: None,
+            target: None,
             mode: Mode::Detail,
             imp: Imp::new(),
             seq: 0,
@@ -359,6 +369,7 @@ impl UpdatesPage {
 
     fn close_row(&mut self) {
         self.open = None;
+        self.target = None;
         self.mode = Mode::Detail;
         self.preview = None;
         self.row_error = None;
@@ -388,6 +399,52 @@ impl UpdatesPage {
         self.schedule_preview(false, window, cx);
     }
 
+    /// ライブラリの「届いたもの」から：入れ替える作品とアーカイブを入れて、取り込む欄を開く（まだ取り込まない）
+    pub fn open_import(&mut self, r: &Replace, window: &mut Window, cx: &mut Context<Self>) {
+        if self.job.is_some() {
+            self.status = Some((job::BUSY.into(), false));
+            cx.notify();
+            return;
+        }
+        // 名前から版がわからなければ、AS の最新の版（一覧にあれば）を入れておく
+        let version = if r.version.is_empty() {
+            let rows = self.data.as_ref().map(|d| d.rows.as_slice()).unwrap_or_default();
+            rows.iter()
+                .find(|x| x.path == r.path)
+                .map(|x| x.suggested.clone())
+                .unwrap_or_default()
+        } else {
+            ver_text(&r.version)
+        };
+        self.close_row();
+        self.status = None;
+        self.imported = None;
+        self.target = Some(Target {
+            path: r.path.clone(),
+            name: r.name.clone(),
+        });
+        self.mode = Mode::Import;
+        self.imp = Imp::new();
+        self.imp.source = r.source.clone();
+        self.password.update(cx, |st, cx| st.set_value("", window, cx));
+        self.version.update(cx, |st, cx| st.set_value(version, window, cx));
+        self.schedule_preview(false, window, cx);
+    }
+
+    /// 取り込む欄で選んだもの（作品がなければ None）
+    fn new_version(&self, cx: &App) -> Option<NewVersion> {
+        let (code, path) = match &self.target {
+            Some(t) => (String::new(), t.path.clone()),
+            None => (self.open.clone()?, String::new()),
+        };
+        Some(NewVersion {
+            code,
+            path,
+            source: self.imp.source.clone(),
+            version: self.version.read(cx).value().to_string(),
+        })
+    }
+
     // ---------- 下見 ----------
 
     /// 今の選び方の key（下見した選び方と比べる）
@@ -406,18 +463,14 @@ impl UpdatesPage {
         self.preview = None;
         self.row_error = None;
         cx.notify();
-        let Some(code) = self.open.clone() else { return };
-        let version = self.version.read(cx).value().to_string();
+        let Some(nv) = self.new_version(cx) else { return };
+        let (code, version) = (nv.code.clone(), nv.version.clone());
         let key = self.preview_key(cx);
         let import = match self.mode {
             Mode::Detail => return,
             Mode::Edit => None,
             Mode::Import if self.imp.source.is_empty() => return,
-            Mode::Import => Some(NewVersion {
-                code: code.clone(),
-                source: self.imp.source.clone(),
-                version: version.clone(),
-            }),
+            Mode::Import => Some(nv),
         };
         if version.trim().is_empty() {
             self.preview = Some(Preview {
@@ -580,12 +633,7 @@ impl UpdatesPage {
             self.schedule_preview(false, window, cx);
             return;
         }
-        let Some(code) = self.open.clone() else { return };
-        let nv = NewVersion {
-            code,
-            source: self.imp.source.clone(),
-            version: self.version.read(cx).value().to_string(),
-        };
+        let Some(nv) = self.new_version(cx) else { return };
         let choice = ImportChoice {
             recycle_old: self.imp.old == Old::Recycle,
             recycle_archive: self.imp.archive_recycle,
@@ -609,6 +657,7 @@ impl UpdatesPage {
                         backup_dir: res.save_backup_dir,
                     });
                     this.mode = Mode::Detail;
+                    this.target = None;
                     this.preview = None;
                     this.load(window, cx);
                 }
@@ -645,6 +694,7 @@ mod tests {
     // use super::* にしない（gpui_kit::* の test が、標準の #[test] を上書きしてしまう）
     use super::{Answer, Mode, Shown, UpdatesPage, m};
     use crate::api::Api;
+    use crate::arrivals::Replace;
     use crate::testkit::{act, api, open, read, temp_dir, wait_until};
     use crate::updates_model::Old;
     use gpui_kit::base::Root;
@@ -847,5 +897,49 @@ mod tests {
         assert!(mode == Mode::Detail);
         assert!(Path::new(&new_path).join("Game.exe").exists(), "{new_path}");
         assert!(games.join(BRAVE).join("Game.exe").exists());
+    }
+
+    /// ライブラリの「届いたもの」から：AS で調べていない作品も、選んだアーカイブを入れて取り込む欄を開く
+    #[gpui_kit::test]
+    fn import_from_the_arrivals(cx: &mut TestAppContext) {
+        let (api, games, w, page) = page_with_games(cx, "gui-updates-arrivals");
+        let id = api.start_collect().unwrap();
+        while api.job_status(&id).unwrap().state == ludifolio_app::jobs::JobState::Running {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let source = games.parent().unwrap().join("dl").join("新しい海");
+        write(&source.join("Game.exe"), "new");
+        let r = Replace {
+            source: source.to_string_lossy().into_owned(),
+            path: games.join(SEA).to_string_lossy().into_owned(),
+            name: SEA.into(),
+            version: "2.1".into(),
+        };
+
+        // It: 開いただけでは取り込まない。下見には、入れ替える作品と新しい名前が出る
+        act(cx, w, &page, |p, window, cx| p.open_import(&r, window, cx));
+        wait_preview(cx, &page);
+        let names = read(cx, &page, |p| match &p.preview.as_ref().unwrap().shown {
+            Shown::Ok(Answer::Import(p)) => (p.old_name.clone(), p.new_name.clone()),
+            Shown::Error(e) | Shown::Hint(e) => panic!("{e}"),
+            _ => panic!("取り込みの下見でない"),
+        });
+        assert_eq!(names, (SEA.to_string(), "架空の海 v2.1 [RJ01000091]".to_string()));
+        assert!(source.exists());
+
+        // It: 「やめる」と同じく、行を開くと欄は閉じる
+        act(cx, w, &page, |p, _, cx| p.toggle(SEA_CODE.into(), cx));
+        assert!(read(cx, &page, |p| p.target.is_none()));
+
+        // It: 取り込むと、新しい版ができ、欄は閉じる
+        act(cx, w, &page, |p, window, cx| {
+            p.open_import(&r, window, cx);
+            p.set_old(Old::Keep, cx);
+        });
+        wait_preview(cx, &page);
+        act(cx, w, &page, |p, window, cx| p.import(window, cx));
+        wait_until(cx, &page, |p| p.job.is_none() && p.imported.is_some());
+        assert!(read(cx, &page, |p| p.target.is_none() && p.mode == Mode::Detail));
+        assert!(games.join("架空の海 v2.1 [RJ01000091]").join("Game.exe").exists());
     }
 }

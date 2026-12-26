@@ -117,12 +117,27 @@ impl AddPanel {
             |api| api.settings(),
             window,
             cx,
-            |this, r, _, _| match r {
-                Ok(s) => this.dirs = s.game_dirs,
+            |this, r, window, cx| match r {
+                Ok(s) => {
+                    this.dirs = s.game_dirs;
+                    // 「届いたもの」から開いたときは、もう選んである（置く先がわかったので、下見し直す）
+                    this.look(false, window, cx);
+                }
                 Err(e) => this.status = Some((e, false)),
             },
         );
         p
+    }
+
+    /// 取り込んでいる（作品名を取っている）途中か
+    pub fn busy(&self) -> bool {
+        self.job.is_some()
+    }
+
+    /// 下見が済んでいれば、できるフォルダの名前
+    #[cfg(test)]
+    pub fn new_name(&self) -> Option<String> {
+        self.preview.as_ref()?.as_ref().ok().map(|p| p.new_name.clone())
     }
 
     /// 裏のスレッドで操作を呼び、答えで then を呼ぶ
@@ -164,7 +179,7 @@ impl AddPanel {
     }
 
     /// 選んだものの名前から、番号・作品名・版の欄を埋める
-    fn set_source(&mut self, source: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn set_source(&mut self, source: String, window: &mut Window, cx: &mut Context<Self>) {
         self.source = source.clone();
         self.status = None;
         self.preview = None;

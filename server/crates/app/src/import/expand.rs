@@ -10,10 +10,11 @@ use crate::fsx;
 use crate::jobs::{JobCtx, JobError};
 use crate::owned::leaf;
 use crate::rename::join;
-use crate::title::{ci_eq, ci_is_match};
+use crate::title::{ci_eq, ci_group, ci_is_match};
 use crate::values::fold_ordinal;
 use chrono::{Local, TimeZone};
 use fancy_regex::Regex;
+use ludifolio_core::arrivals::rar_has_next;
 use ludifolio_core::pathsep::{SEP, SEP_STR};
 use platform::sys;
 use platform::sys::HideWindow;
@@ -60,6 +61,12 @@ fn seven_zip_path() -> Option<String> {
     let local = std::env::var("LOCALAPPDATA").ok().filter(|s| !s.is_empty())?;
     let n = join(&local, "Microsoft\\WindowsApps\\NanaZipC.exe");
     fs::symlink_metadata(&n).is_ok().then_some(n)
+}
+
+/// 7-Zip か NanaZip が入っているか
+#[cfg(test)]
+pub(super) fn has_seven_zip() -> bool {
+    seven_zip_path().is_some()
 }
 
 /// 7-Zip をどう探すか（テストでは決めて渡す）
@@ -160,6 +167,50 @@ fn has_volume_mark(head: &[u8]) -> bool {
         Some(kind == 1 && number()? & 1 != 0)
     };
     volume().unwrap_or(false)
+}
+
+static PART_DIGITS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.part(\d+)\.rar$").unwrap());
+static OLD_VOLUME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.([r-y]\d{2})$").unwrap());
+
+/// 分割した rar の、次のファイル（あるかは見ない）。展開するソフトと同じ数え方：
+/// .part1.rar → .part2.rar（.part09.rar → .part10.rar）、前からの形は .rar → .r00 → .r01 … .r99 → .s00
+fn next_volume(path: &str) -> Option<String> {
+    if let Some((a, b)) = ci_group(&PART_DIGITS_RE, path, 1) {
+        let n = path[a..b].parse::<u64>().ok()? + 1;
+        return Some(format!("{}{n:0width$}{}", &path[..a], &path[b..], width = b - a));
+    }
+    if let Some((a, b)) = ci_group(&OLD_VOLUME_RE, path, 1) {
+        let (letter, n) = (path[a..].chars().next()?, path[a + 1..b].parse::<u32>().ok()?);
+        return Some(if n < 99 {
+            format!("{}{letter}{:02}", &path[..a], n + 1)
+        } else {
+            format!("{}{}00", &path[..a], char::from_u32(letter as u32 + 1)?)
+        });
+    }
+    let stem = path.get(..path.len().checked_sub(4)?)?;
+    path[stem.len()..].eq_ignore_ascii_case(".rar").then(|| format!("{stem}.r00"))
+}
+
+/// アーカイブのファイル全部。分割した rar なら 1 つ目（archive）から最後まで、ほかは archive だけ。
+/// ごみ箱へ送るものを決めるのに使うので、終わりの印のあるものより先（同じ名前の、別の残り）と、rar でないものは入れない
+pub(super) fn archive_files(archive: &str) -> Vec<String> {
+    let mut out = vec![archive.to_string()];
+    if !is_split_rar(archive) {
+        return out;
+    }
+    let is_rar = |p: &str| {
+        let mut head = [0u8; 4];
+        fs::File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"Rar!"
+    };
+    let mut now = archive.to_string();
+    while rar_has_next(&now) != Some(false) {
+        let Some(next) = next_volume(&now).filter(|p| is_rar(p)) else {
+            break;
+        };
+        out.push(next.clone());
+        now = next;
+    }
+    out
 }
 
 static PASSWORD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"passphrase|encrypt|wrong password|crypto codec").unwrap());
@@ -637,7 +688,7 @@ pub fn has_game(dir: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::tests::{listing, make_zip, s, user_err};
     use super::*;
     use crate::testutil::temp_dir;
@@ -875,7 +926,7 @@ mod tests {
     }
 
     /// 作り物の rar（RAR 5・圧縮なし）。Game.exe（中身は game_exe）を 2 つに分けたもの（1 つ目, 2 つ目）と、分けないもの
-    fn make_rars() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    pub(in crate::import) fn make_rars() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         fn crc(b: &[u8]) -> [u8; 4] {
             let c = b.iter().fold(!0u32, |c, &x| {
                 (0..8).fold(c ^ u32::from(x), |c, _| if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 })
@@ -968,6 +1019,59 @@ mod tests {
             println!("2 つ目がないとき：{e}");
             assert!(!out.exists());
         }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn next_volume_names() {
+        let n = |p: &str| next_volume(p).unwrap();
+        assert_eq!(n("C:\\dl\\作品.part1.rar"), "C:\\dl\\作品.part2.rar");
+        assert_eq!(n("作品.part9.rar"), "作品.part10.rar");
+        assert_eq!(n("作品.PART09.RAR"), "作品.PART10.RAR");
+        assert_eq!(n("作品.part001.rar"), "作品.part002.rar");
+        assert_eq!(n("作品.rar"), "作品.r00");
+        assert_eq!(n("作品.r09"), "作品.r10");
+        assert_eq!(n("作品.r99"), "作品.s00");
+        assert_eq!(next_volume("作品.zip"), None);
+        assert_eq!(next_volume("♥"), None);
+    }
+
+    /// ごみ箱へ送るもの：分割した rar は終わりの印のあるものまで。ほかのファイルは入れない
+    #[test]
+    fn files_of_an_archive() {
+        let d = temp_dir("import-volumes");
+        let (one, two, whole) = make_rars();
+        let put = |name: &str, bytes: &[u8]| {
+            fs::write(d.join(name), bytes).unwrap();
+            s(&d.join(name))
+        };
+        let first = put("作品.part1.rar", &one);
+        let second = put("作品.part2.rar", &two);
+        // 前に落とした、同じ名前の別の残り・桁の違うもの・名前の似たもの
+        put("作品.part3.rar", &two);
+        put("作品.part02.rar", &two);
+        put("作品2.part2.rar", &two);
+        assert_eq!(archive_files(&first), [first.clone(), second.clone()]);
+        // 間のもの（次がある）も、最後まで
+        put("作品.part2.rar", &one);
+        assert_eq!(archive_files(&first).len(), 3);
+        // rar でないものに行き当たったら、そこまで
+        put("作品.part2.rar", b"memo");
+        assert_eq!(archive_files(&first), std::slice::from_ref(&first));
+
+        // 前からの形（.rar・.r00・.r01）。終わりの印が読めなくても、続いている分だけ
+        let old = |flags: u8| [b"Rar!\x1a\x07\x00".as_slice(), &[0, 0, 0x73, flags, 0, 13, 0], &[9; 20]].concat();
+        let rar = put("前の形.rar", &old(1));
+        put("前の形.r00", &old(1));
+        put("前の形.r01", &old(1));
+        put("前の形.r03", &old(1));
+        assert_eq!(archive_files(&rar).len(), 3);
+        // 分割でないものは、横に .r00 があっても自分だけ
+        let single = put("単体.rar", &whole);
+        put("単体.r00", &old(1));
+        assert_eq!(archive_files(&single), std::slice::from_ref(&single));
+        let zip = put("単体.zip", b"PK\x03\x04");
+        assert_eq!(archive_files(&zip), std::slice::from_ref(&zip));
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -6,6 +6,16 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.6.1] - 2026-12-26
+
+分割した rar を取り込んだあと、アーカイブの片付けが 1 つ目だけで終わっていたのを直した版です。
+
+- 拡張機能の版が 4.6.1 になります（中身は 4.5.0 と同じです）。4.5.0 以降から更新するときは、次に Ludifolio から AS や DLsite を開いたときに自動で新しくなります
+
+### 修正
+
+- 「うまくいったら、アーカイブをごみ箱へ送る」に印を付けて、分割した rar（`.part1.rar`・`.part2.rar` …）を取り込むと、1 つ目だけをごみ箱へ送り、残りがフォルダに残っていたのを直しました。続きのファイルも全部送ります。何個送るかは、取り込む前に出します。「更新」の「新しい版を取り込む」と、ライブラリの「作品を取り込む」の両方です（[更新](docs/update.md#新しい版を取り込む)）
+
 ## [4.6.0] - 2026-12-26
 
 落とし終えたアーカイブを見つけて、取り込み方を勧める「届いたもの」を足した版です。
@@ -283,7 +293,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.6.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.6.1...HEAD
+[4.6.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.6.0...v4.6.1
 [4.6.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.4.1...v4.5.0
 [4.4.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.4.0...v4.4.1

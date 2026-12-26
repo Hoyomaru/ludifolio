@@ -205,7 +205,12 @@ pub fn import_plan_lines(p: &NewVersionPreview, old: Old, archive_recycle: bool)
         Old::Recycle => format!("古い版「{old_name}」はごみ箱が使えない場所にあるので、消すと元に戻せません。"),
     });
     if archive_recycle && is_archive {
-        lines.push(if p.source_can_recycle {
+        lines.push(if p.source_can_recycle && p.source_files > 1 {
+            format!(
+                "うまくいったら、{source} から続く {} 個のファイルを、全部ごみ箱へ送ります。",
+                p.source_files
+            )
+        } else if p.source_can_recycle {
             format!("うまくいったら、{source} をごみ箱へ送ります。")
         } else {
             format!("{source} はごみ箱が使えない場所なので、残します。")
@@ -388,6 +393,7 @@ mod tests {
             source_is_archive: false,
             old_can_recycle: false,
             source_can_recycle: false,
+            source_files: 0,
             old_saves: None,
         };
         let p = NewVersionPreview {
@@ -404,6 +410,17 @@ mod tests {
         assert!(l[1].contains("3 件を save-backups へ退避"));
         assert!(l[2].contains("ごみ箱へ送ります（ごみ箱から戻せます）"));
         assert_eq!(l[3], "new.zip はごみ箱が使えない場所なので、残します。");
+        // 分割した rar は、全部送ることを知らせる
+        let last = |files| {
+            let p = NewVersionPreview {
+                source_can_recycle: true,
+                source_files: files,
+                ..p.clone()
+            };
+            import_plan_lines(&p, Old::Recycle, true).pop().unwrap()
+        };
+        assert_eq!(last(1), "うまくいったら、new.zip をごみ箱へ送ります。");
+        assert_eq!(last(3), "うまくいったら、new.zip から続く 3 個のファイルを、全部ごみ箱へ送ります。");
         let l = import_plan_lines(
             &NewVersionPreview {
                 old_saves: saves(0, true),

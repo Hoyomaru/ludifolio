@@ -67,6 +67,15 @@ fn preview_lines(p: &NewWorkPreview) -> Vec<String> {
     out
 }
 
+/// アーカイブをごみ箱へ送る印の名前（分割した rar なら、全部送ることを書く）
+fn recycle_label(files: usize) -> String {
+    if files > 1 {
+        format!("うまくいったら、アーカイブをごみ箱へ送る（分割した {files} 個とも）")
+    } else {
+        "うまくいったら、アーカイブをごみ箱へ送る".into()
+    }
+}
+
 fn added_text(r: &WorkAdded) -> (String, bool) {
     let mut lines = vec![format!("「{}」を取り込みました。", r.name)];
     if r.got_cover {
@@ -311,6 +320,7 @@ impl AddPanel {
         let busy = self.job.is_some();
         let is_archive = matches!(&self.preview, Some(Ok(p)) if p.source_is_archive);
         let can_recycle = matches!(&self.preview, Some(Ok(p)) if p.source_can_recycle);
+        let files = self.preview.as_ref().and_then(|p| p.as_ref().ok()).map_or(0, |p| p.source_files);
         div()
             .flex()
             .flex_col()
@@ -359,7 +369,7 @@ impl AddPanel {
                     .when(can_recycle, |d| {
                         d.child(
                             Checkbox::new("a-recycle")
-                                .label("うまくいったら、アーカイブをごみ箱へ送る")
+                                .label(recycle_label(files))
                                 .checked(self.recycle_archive)
                                 .on_click(cx.listener(|this, on: &bool, _, cx| {
                                     this.recycle_archive = *on;

@@ -1,7 +1,7 @@
 // ライブラリの画面の、絞り込み・並べ替え・表示の形を作る関数（画面に頼らない。テストする）。
 
 use chrono::{Duration, NaiveDateTime};
-use ludifolio_app::library::{ItemView, LibraryView};
+use ludifolio_app::library::{CoversTaken, ItemView, LibraryView};
 use ludifolio_app::tools::{RemovePreview, WorksRemoved};
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -505,9 +505,34 @@ pub fn collected_text(count: usize, leftovers: &[String]) -> (String, bool) {
     (text, leftovers.is_empty())
 }
 
+/// 表紙を取ったあとの知らせ。（文, 取れなかったものがないか）
+pub fn covers_text(r: &CoversTaken) -> (String, bool) {
+    let (c, info) = (&r.covers, r.info.as_ref());
+    let mut parts = vec![format!("表紙を {} 件取りました。", c.got)];
+    if c.missing > 0 {
+        parts.push(format!("お店に表紙のない作品 {} 件は、次から飛ばします。", c.missing));
+    }
+    if let Some(i) = info {
+        parts.push(format!("Playnite に出す作品情報を {} 件取りました。", i.got));
+        if i.missing > 0 {
+            parts.push(format!("DLsite に見つからない作品 {} 件は、次から飛ばします。", i.missing));
+        }
+    }
+    for (what, r) in [("表紙", Some(c)), ("作品情報", info)] {
+        if let Some(r) = r.filter(|r| r.failed > 0) {
+            parts.push(format!(
+                "{what} {} 件は取れませんでした（{}）。もう一度押すと取り直します。",
+                r.failed, r.error
+            ));
+        }
+    }
+    (parts.join("\n"), c.failed == 0 && info.is_none_or(|i| i.failed == 0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ludifolio_app::library::CoverResult;
 
     fn at(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, DATE_FORMAT).unwrap()
@@ -529,7 +554,28 @@ mod tests {
         }
     }
 
-    /// GET /api/library の中身（型）から、画面で使う形にする
+    #[test]
+    fn covers_text_tells_what_was_not_taken() {
+        let took = |got, missing, failed, error: &str| CoverResult {
+            got,
+            missing,
+            failed,
+            error: error.into(),
+        };
+        let mut r = CoversTaken {
+            covers: took(2, 0, 0, ""),
+            info: None,
+        };
+        assert_eq!(covers_text(&r), ("表紙を 2 件取りました。".into(), true));
+        r.info = Some(took(5, 1, 3, "つながりません"));
+        let (t, ok) = covers_text(&r);
+        assert!(!ok);
+        assert_eq!(
+            t,
+            "表紙を 2 件取りました。\nPlaynite に出す作品情報を 5 件取りました。\nDLsite に見つからない作品 1 件は、次から飛ばします。\n作品情報 3 件は取れませんでした（つながりません）。もう一度押すと取り直します。"
+        );
+    }
+
     #[test]
     fn collected_tells_leftovers() {
         assert_eq!(collected_text(3, &[]), ("3 作品を集めました。".into(), true));
@@ -540,6 +586,7 @@ mod tests {
         );
     }
 
+    /// GET /api/library の中身（型）から、画面で使う形にする
     #[test]
     fn reads_library_view() {
         use ludifolio_app::library::{AsView, MarkView, SavesView};

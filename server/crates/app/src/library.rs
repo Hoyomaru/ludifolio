@@ -15,6 +15,7 @@ use crate::settings::{self, read_json};
 use crate::title::{ci_eq, ci_key};
 use crate::updates;
 use crate::values::{get_ci, truthy};
+use crate::work_info;
 use chrono::{DateTime, Local};
 use ludifolio_core::pathsep::SEP;
 use serde::{Deserialize, Serialize};
@@ -310,25 +311,38 @@ pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
 }
 
 /// テスト用（-FakeDLsite）の作品情報。ふだんは None（お店から取る）
-pub(crate) fn fake_covers(app: &App) -> Result<Option<String>, ApiError> {
+pub(crate) fn fake_covers(app: &App) -> Result<Option<covers::FakeFetch>, ApiError> {
     if !app.args.fake_dlsite {
         return Ok(None);
     }
     let v = read_json(&app.paths.data_dir.join("fake-dlsite.json")).map_err(ApiError::Bug)?;
-    let info = v.as_object().and_then(|o| get_ci(o, "info")).filter(|i| truthy(i));
-    Ok(Some(info.map_or_else(|| "{}".to_string(), Value::to_string)))
+    let get = |name: &str| v.as_object().and_then(|o| get_ci(o, name)).filter(|i| truthy(i));
+    Ok(Some(covers::FakeFetch {
+        info: get("info").map_or_else(|| "{}".to_string(), Value::to_string),
+        products: get("products").and_then(Value::as_object).cloned().unwrap_or_default(),
+    }))
 }
 
 /// 表紙の取り方と、続けて取るときに空ける間（ミリ秒）
-pub(crate) fn cover_fetch(fake: Option<String>) -> (Box<dyn CoverFetch>, u64) {
+pub(crate) fn cover_fetch(fake: Option<covers::FakeFetch>) -> (Box<dyn CoverFetch>, u64) {
     match fake {
-        Some(info) => (Box::new(covers::FakeFetch { info }), 0),
+        Some(f) => (Box::new(f), 0),
         None => (Box::new(covers::NetFetch), 800),
     }
 }
 
-/// お店から表紙を取る裏の処理を始める。答えは処理の id（結果は取った数 CoverResult）
-pub fn start_covers(app: &App) -> Result<JobId<CoverResult>, ApiError> {
+/// 表紙を取った結果（裏の処理 library-covers の結果）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CoversTaken {
+    pub covers: CoverResult,
+    /// Playnite に出す作品情報（設定で選んだときだけ取る）
+    pub info: Option<CoverResult>,
+}
+
+impl JobResult for CoversTaken {}
+
+/// お店から表紙を（設定で選んであれば、DLsite の作品情報も）取る裏の処理を始める。答えは処理の id
+pub fn start_covers(app: &App) -> Result<JobId<CoversTaken>, ApiError> {
     let cat = read_catalog(&app.paths.library)?;
     // Select-Object -Unique（大文字小文字を区別する）
     let mut codes: Vec<String> = Vec::new();
@@ -343,6 +357,7 @@ pub fn start_covers(app: &App) -> Result<JobId<CoverResult>, ApiError> {
             "表紙を取れる作品（RJ番号か、Steam などお店の番号のわかる作品）がありません。先に「集め直す」を押してください。".into(),
         ));
     }
+    let with_info = settings::current(app)?.playnite_info;
     let fake = fake_covers(app)?;
     let dir = app.paths.covers.clone();
     app.jobs
@@ -351,9 +366,19 @@ pub fn start_covers(app: &App) -> Result<JobId<CoverResult>, ApiError> {
             Box::new(move |ctx| {
                 ctx.message("お店から表紙を取っています…");
                 let (fetch, gap) = cover_fetch(fake);
-                let r = covers::update_covers(&codes, &dir, fetch.as_ref(), gap, Some(ctx))
-                    .map_err(|e| JobError::Bug(format!("covers\\index.json を書けません: {}", fsx::error_text(&e))))?;
+                let mut r = CoversTaken {
+                    covers: covers::update_covers(&codes, &dir, fetch.as_ref(), gap, Some(ctx))
+                        .map_err(|e| JobError::Bug(format!("covers\\index.json を書けません: {}", fsx::error_text(&e))))?,
+                    info: None,
+                };
                 ctx.check_cancel()?;
+                if with_info {
+                    ctx.message("DLsite から作品情報を取っています…");
+                    let info = work_info::update_work_infos(&codes, &dir, fetch.as_ref(), gap, Some(ctx))
+                        .map_err(|e| JobError::Bug(format!("covers\\info.json を書けません: {}", fsx::error_text(&e))))?;
+                    ctx.check_cancel()?;
+                    r.info = Some(info);
+                }
                 Ok(r.into_value())
             }),
         )

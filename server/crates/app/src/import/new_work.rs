@@ -18,6 +18,7 @@ use crate::stores;
 use crate::title::{ci_eq, ci_key};
 use crate::updates::{BUSY, folder_version, folder_version_text};
 use crate::values::{get_ci, ps_string, truthy};
+use crate::work_info;
 use ludifolio_core::pathsep::SEP;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -326,6 +327,7 @@ pub fn start_new_work(app: &App, w: &NewWork, choice: NewWorkChoice) -> Result<J
     let p = plan(w, &s.game_dirs).map_err(ApiError::User)?;
     let no_recycle = app.args.no_recycle;
     let covers_dir = app.paths.covers.clone();
+    let with_info = s.playnite_info;
     let fake_covers = library::fake_covers(app)?;
     app.jobs
         .start_for(
@@ -379,7 +381,8 @@ pub fn start_new_work(app: &App, w: &NewWork, choice: NewWorkChoice) -> Result<J
                     ctx.message("お店から表紙を取っています…");
                     let (fetch, _) = library::cover_fetch(fake_covers);
                     // 表紙は見た目だけなので、取れなくても取り込みは成功にする（あとで「表紙を取る」で取れる）
-                    match covers::update_covers(&[key], &covers_dir, fetch.as_ref(), 0, None) {
+                    let key = [key];
+                    match covers::update_covers(&key, &covers_dir, fetch.as_ref(), 0, None) {
                         Ok(r) if r.failed > 0 => added
                             .notes
                             .push(format!("表紙は取れませんでした（{}）。あとで「表紙を取る」で取れます。", r.error)),
@@ -387,6 +390,18 @@ pub fn start_new_work(app: &App, w: &NewWork, choice: NewWorkChoice) -> Result<J
                         Err(e) => added
                             .notes
                             .push(format!("表紙を保存できませんでした（{}）。", fsx::error_text(&e))),
+                    }
+                    if with_info {
+                        ctx.message("DLsite から作品情報を取っています…");
+                        let failed = match work_info::update_work_infos(&key, &covers_dir, fetch.as_ref(), 0, None) {
+                            Ok(r) => (r.failed > 0).then_some(r.error),
+                            Err(e) => Some(fsx::error_text(&e)),
+                        };
+                        if let Some(e) = failed {
+                            added
+                                .notes
+                                .push(format!("作品情報は取れませんでした（{e}）。あとで「表紙を取る」で取れます。"));
+                        }
                     }
                 }
                 ctx.keep(Output {

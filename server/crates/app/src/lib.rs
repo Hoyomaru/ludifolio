@@ -23,4 +23,4 @@ pub mod web;
 
 // 中身は crates/core（ludifolio_core）。今までどおり crate::title のように呼べるようにする
 pub use ludifolio_core::jobs;
-use ludifolio_core::{bookmark_file, covers, dedupe, fsx, identify, owned, playtime, rename, stores, title, values, wishlist};
+use ludifolio_core::{bookmark_file, covers, dedupe, fsx, identify, owned, playtime, rename, stores, title, values, wishlist, work_info};

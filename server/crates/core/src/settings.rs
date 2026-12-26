@@ -27,6 +27,8 @@ pub struct Settings {
     pub threshold: f64,
     pub bookmark_folder: String,
     pub extension_ready: bool,
+    /// 表紙を取るときに、Playnite に出す作品情報（work_info.rs）も取る
+    pub playnite_info: bool,
 }
 
 /// ファイルを UTF-8 で読む（Get-Content -Encoding UTF8 と同じく、頭の BOM を外し、読めない並びは置き換える。
@@ -153,6 +155,7 @@ pub fn to_dto(raw: &Value) -> Result<Settings, ApiError> {
         threshold,
         bookmark_folder: get("BookmarkFolder").map(ps_string).unwrap_or_default(),
         extension_ready: get("ExtensionReady").is_some_and(truthy),
+        playnite_info: get("PlayniteInfo").is_some_and(truthy),
     })
 }
 
@@ -270,7 +273,7 @@ mod tests {
         assert_eq!((s.depth, s.threshold, s.extension_ready), (3, 0.6, true));
         assert_eq!(s.bookmark_folder, "");
         let d = to_dto(&Value::Null).unwrap();
-        assert_eq!((d.depth, d.threshold, d.sources.len()), (2, 0.6, 0));
+        assert_eq!((d.depth, d.threshold, d.sources.len(), d.playnite_info), (2, 0.6, 0, false));
     }
 
     #[test]

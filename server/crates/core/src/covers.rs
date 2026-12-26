@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-pub const COVER_MAX_BYTES: usize = 2 * 1024 * 1024;
+const COVER_MAX_MB: usize = 2;
 pub const DLSITE_INFO_URL: &str = "https://www.dlsite.com/maniax/product/info/ajax?cdn_cache_min=1&product_id=";
 
 /// DLsite の作品情報の 1 件
@@ -39,20 +39,26 @@ pub fn parse_dlsite_info(json: &str) -> Result<HashMap<String, DlsiteInfo>, Stri
                 .map(ps_string)
                 .unwrap_or_default()
         };
-        let mut img = f("work_image");
-        if img.starts_with("//") {
-            img = format!("https:{img}");
-        }
-        let ok = split_url(&img).is_some_and(|(scheme, host, _)| scheme == "https" && host == "img.dlsite.jp");
         out.insert(
             upper_invariant(k),
             DlsiteInfo {
                 title: f("work_name"),
-                image: if ok { img } else { String::new() },
+                image: dlsite_image(&f("work_image")),
             },
         );
     }
     Ok(out)
+}
+
+/// 答えの中の画像の URL（//img.dlsite.jp/… の形）を https の URL にする。img.dlsite.jp でなければ空
+pub(crate) fn dlsite_image(url: &str) -> String {
+    let img = if url.starts_with("//") {
+        format!("https:{url}")
+    } else {
+        url.to_string()
+    };
+    let ok = split_url(&img).is_some_and(|(scheme, host, _)| scheme == "https" && host == "img.dlsite.jp");
+    if ok { img } else { String::new() }
 }
 
 /// index.json の 1 件
@@ -171,14 +177,19 @@ impl CoverFetch for NetFetch {
     }
 }
 
-/// テスト用（-FakeDLsite）：作品情報は fake-dlsite.json の info、お店の作品は Steam だけ表紙あり、画像は小さな JPEG の頭だけ
+/// テスト用（-FakeDLsite）：作品名と表紙は fake-dlsite.json の info、作品情報（work_info.rs）は products（番号 → 中身）、
+/// お店の作品は Steam だけ表紙あり、画像は小さな JPEG の頭だけ
 pub struct FakeFetch {
     pub info: String,
+    pub products: Map<String, Value>,
 }
 
 impl CoverFetch for FakeFetch {
-    fn text(&self, _: &str) -> Result<String, String> {
-        Ok(self.info.clone())
+    fn text(&self, url: &str) -> Result<String, String> {
+        Ok(match url.strip_prefix(crate::work_info::DLSITE_PRODUCT_URL) {
+            Some(code) => Value::Array(self.products.get(code).cloned().into_iter().collect()).to_string(),
+            None => self.info.clone(),
+        })
     }
     fn bytes(&self, _: &str, _: &str) -> Result<stores::Fetched, String> {
         Ok(stores::Fetched {
@@ -220,14 +231,30 @@ static IMAGE_TYPE_RES: LazyLock<[(Regex, &str); 3]> = LazyLock::new(|| {
     ]
 });
 
-fn now_text() -> String {
+pub(crate) fn now_text() -> String {
     chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
-fn sleep_ms(ms: u64) {
+pub(crate) fn sleep_ms(ms: u64) {
     if ms > 0 {
         std::thread::sleep(Duration::from_millis(ms));
     }
+}
+
+/// 画像を取り、dir に「stem＋拡張子」で保存する。答えはファイル名。画像でない・max_mb を超えるものは Err
+pub(crate) fn save_image(f: &dyn CoverFetch, url: &str, referer: &str, dir: &Path, stem: &str, max_mb: usize) -> Result<String, String> {
+    let img = f.bytes(url, referer)?;
+    let ext = IMAGE_TYPE_RES
+        .iter()
+        .find(|(re, _)| re.is_match(&img.content_type))
+        .map(|x| x.1)
+        .ok_or_else(|| format!("画像ではありません（{}）", img.content_type))?;
+    if img.bytes.len() > max_mb * 1024 * 1024 {
+        return Err(format!("画像が大きすぎます（{max_mb} MB まで）"));
+    }
+    let file = format!("{stem}{ext}");
+    std::fs::write(dir.join(&file), &img.bytes).map_err(|e| crate::fsx::error_text(&e))?;
+    Ok(file)
 }
 
 /// 1 件の表紙を保存し、idx と r を直す。w が None か画像がなければ「見つからない」として覚える
@@ -246,22 +273,8 @@ fn save_one(key: &str, w: Option<&StoreCover>, dir: &Path, idx: &mut CoverIndex,
         r.missing += 1;
         return;
     };
-    let one = || -> Result<String, String> {
-        sleep_ms(gap_ms.min(300));
-        let img = f.bytes(&w.image, &w.referer)?;
-        let ext = IMAGE_TYPE_RES
-            .iter()
-            .find(|(re, _)| re.is_match(&img.content_type))
-            .map(|x| x.1)
-            .ok_or_else(|| format!("画像ではありません（{}）", img.content_type))?;
-        if img.bytes.len() > COVER_MAX_BYTES {
-            return Err("画像が大きすぎます（2 MB まで）".into());
-        }
-        let file = format!("{}{ext}", cover_file_stem(key));
-        std::fs::write(dir.join(&file), &img.bytes).map_err(|e| crate::fsx::error_text(&e))?;
-        Ok(file)
-    };
-    match one() {
+    sleep_ms(gap_ms.min(300));
+    match save_image(f, &w.image, &w.referer, dir, &cover_file_stem(key), COVER_MAX_MB) {
         Ok(file) => {
             idx.set(
                 key,
@@ -281,7 +294,7 @@ fn save_one(key: &str, w: Option<&StoreCover>, dir: &Path, idx: &mut CoverIndex,
     }
 }
 
-static DLSITE_CODE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:RJ|VJ|BJ|RE)\d+$").unwrap());
+pub(crate) static DLSITE_CODE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:RJ|VJ|BJ|RE)\d+$").unwrap());
 
 /// 表紙のない作品（codes のうち index.json にないもの）の表紙を取り、画像を dir に保存する。
 ///   RJ番号は DLsite の作品情報を 30 件ずつ、お店の番号は 1 件ずつ。ほかの形は飛ばす。

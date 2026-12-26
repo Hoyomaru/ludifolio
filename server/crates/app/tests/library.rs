@@ -120,8 +120,9 @@ fn library_api() {
     srv.refused(|app| library::launch(app, &s(&house), "unins000.exe"));
 
     // It: 表紙を取ると、作品名と画像が付き、見つからない作品は覚える
+    // （Playnite に出す作品情報は、設定で選んでいないので取らない）
     let c = srv.job(library::start_covers);
-    assert_eq!((c.got, c.missing), (2, 1));
+    assert_eq!((c.covers.got, c.covers.missing, c.info), (2, 1, None));
     let h = lib_row("[RJ01000060] 架空の館 v1.0");
     assert_eq!(h.title, "架空の館（DLsite）");
     let cover = regex::Regex::new(r"^/covers/RJ01000060\.jpg\?v=\S+$").unwrap();

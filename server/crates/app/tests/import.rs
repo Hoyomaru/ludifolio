@@ -288,12 +288,18 @@ fn new_work_is_placed_and_listed() {
     write_fake_dlsite(
         &data,
         &json!({ "titles": { "RJ01000009": "どこにもない作品" },
-                 "info": { "RJ01000009": { "work_name": "どこにもない作品", "work_image": "//img.dlsite.jp/x/RJ01000009_img_main.jpg" } } }),
+                 "info": { "RJ01000009": { "work_name": "どこにもない作品", "work_image": "//img.dlsite.jp/x/RJ01000009_img_main.jpg" } },
+                 "products": { "RJ01000009": { "maker_name": "架空サークル" } } }),
     );
     let srv = Srv::start(&data, |a| {
         a.fake_dlsite = true;
         a.no_recycle = true;
     });
+    let on = ludifolio_app::settings::SettingsPatch {
+        playnite_info: Some(true),
+        ..Default::default()
+    };
+    srv.write(|app| ludifolio_app::settings::update(app, &on));
     srv.job(library::start_collect);
     srv.job(|app| ludifolio_app::check::start_run(app, false));
     let zip = new_zip(
@@ -332,6 +338,8 @@ fn new_work_is_placed_and_listed() {
     let r = srv.job(|app| ludifolio_app::import::start_new_work(app, &w, choice.clone()));
     assert!(r.notes.is_empty(), "{:?}", r.notes);
     assert!(r.got_cover && r.archive_removed && !zip.exists());
+    // Playnite に出す作品情報も（設定で選んであれば）取る
+    assert!(srv.read_data("covers/info.json").contains("架空サークル"));
     assert_eq!(std::fs::read_to_string(new.join("Game.exe")).unwrap(), "new");
     assert_eq!(std::fs::read_dir(&games).unwrap().count(), 2);
 

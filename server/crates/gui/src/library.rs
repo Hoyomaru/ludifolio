@@ -389,17 +389,7 @@ impl LibraryPage {
             cx,
             |this, r, window, cx| match r {
                 Ok(v) => {
-                    let mut parts = vec![format!("表紙を {} 件取りました。", v.got)];
-                    if v.missing > 0 {
-                        parts.push(format!("お店に表紙のない作品 {} 件は、次から飛ばします。", v.missing));
-                    }
-                    if v.failed > 0 {
-                        parts.push(format!(
-                            "{} 件は取れませんでした（{}）。もう一度押すと取り直します。",
-                            v.failed, v.error
-                        ));
-                    }
-                    this.status = Some((parts.join("\n"), v.failed == 0));
+                    this.status = Some(m::covers_text(&v));
                     this.load(window, cx);
                 }
                 Err(e) => this.status = Some((e, false)),

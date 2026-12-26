@@ -23,7 +23,15 @@
       ],
       "update": true,
       "translated": true,
-      "size": 1234567890123
+      "size": 1234567890123,
+      "maker": "架空サークル",
+      "genres": [
+        "探索",
+        "パズル"
+      ],
+      "released": "2026-12-01",
+      "intro": "架空の館を歩く話。\n<鍵> は 3 つ & 扉は 1 つ",
+      "background": "covers/RJ01000060_bg.jpg"
     },
     {
       "id": "path:c:\\ゲーム\\番号のない庭",
@@ -38,7 +46,12 @@
       "links": [],
       "update": false,
       "translated": false,
-      "size": -1
+      "size": -1,
+      "maker": "",
+      "genres": [],
+      "released": "",
+      "intro": "",
+      "background": ""
     }
   ]
 }

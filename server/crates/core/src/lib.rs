@@ -29,3 +29,4 @@ pub mod updates;
 pub mod values;
 pub mod version_check;
 pub mod wishlist;
+pub mod work_info;

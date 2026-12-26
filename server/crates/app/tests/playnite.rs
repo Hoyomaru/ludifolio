@@ -4,6 +4,7 @@
 mod common;
 use common::*;
 use ludifolio_app::library;
+use ludifolio_app::settings::{self, SettingsPatch};
 use serde_json::{Value, json};
 
 #[test]
@@ -21,7 +22,9 @@ fn playnite_json_follows_the_library() {
     write_fake_dlsite(
         &data,
         &json!({ "search": {}, "titles": {},
-                 "info": { "RJ01000060": { "work_name": "架空の館（DLsite）", "work_image": "//img.dlsite.jp/x/RJ01000060_img_main.jpg" } } }),
+                 "info": { "RJ01000060": { "work_name": "架空の館（DLsite）", "work_image": "//img.dlsite.jp/x/RJ01000060_img_main.jpg" } },
+                 "products": { "RJ01000060": { "maker_name": "架空サークル", "regist_date": "2026-12-01 00:00:00", "genres": [{ "name": "探索" }],
+                               "intro_s": "架空の館を歩く話", "image_samples": [{ "url": "//img.dlsite.jp/x/RJ01000060_img_smp1.jpg" }] } } }),
     );
     let srv = Srv::start_watching(&data, |a| {
         a.fake_dlsite = true;
@@ -63,6 +66,25 @@ fn playnite_json_follows_the_library() {
     }));
     assert!(data.join("covers/RJ01000060.jpg").exists());
     assert_eq!(game("番号のない庭")["exes"], json!(["Game.exe"]));
+    assert_eq!(game("架空の館（DLsite）")["maker"], "");
+
+    // It: 設定で選ぶと、「表紙を取る」で作品情報も取り、書き直す
+    let on = SettingsPatch {
+        playnite_info: Some(true),
+        ..Default::default()
+    };
+    srv.write(|app| settings::update(app, &on));
+    let c = srv.job(library::start_covers);
+    assert_eq!((c.covers.got, c.info.map(|i| (i.got, i.failed))), (0, Some((1, 0))));
+    assert!(wait_until(15, || game("架空の館（DLsite）")["maker"] == "架空サークル"));
+    let g = game("架空の館（DLsite）");
+    assert_eq!((&g["genres"], &g["released"]), (&json!(["探索"]), &json!("2026-12-01")));
+    assert_eq!(
+        (&g["intro"], &g["background"]),
+        (&json!("架空の館を歩く話"), &json!("covers/RJ01000060_bg.jpg"))
+    );
+    assert!(data.join("covers/RJ01000060_bg.jpg").exists());
+    assert_eq!(game("番号のない庭")["genres"], json!([]));
 
     // It: 変わらなければ書き直さない（プラグインが、変わったものと取りちがえないように）
     let modified = || std::fs::metadata(&file).unwrap().modified().unwrap();

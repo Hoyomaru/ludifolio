@@ -1,9 +1,12 @@
 // Ludifolio が書く data\playnite.json を読む。形を決めているのは server\crates\core\src\playnite.rs で、
 // tests\sample.json を両方のテストが読み、形がずれたら落ちる。
 // Playnite の部品を使わない（Playnite がなくてもテストできるように）
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 
@@ -114,6 +117,37 @@ namespace Ludifolio.Playnite
         /// <summary>まだ数えていなければ -1</summary>
         [DataMember(Name = "size")]
         public long Size { get; set; }
+
+        /// <summary>サークルかブランド。ここから Background までは、Ludifolio の設定で「作品情報も取る」を選んだ作品だけ（ほかは空。4.7.0 の playnite.json にはない）</summary>
+        [DataMember(Name = "maker")]
+        public string Maker { get; set; }
+
+        [DataMember(Name = "genres")]
+        public List<string> Genres { get; set; }
+
+        /// <summary>発売日（2026-12-01 の形）</summary>
+        [DataMember(Name = "released")]
+        public string Released { get; set; }
+
+        /// <summary>短い説明（書式のない文字）</summary>
+        [DataMember(Name = "intro")]
+        public string Intro { get; set; }
+
+        /// <summary>背景の画像（playnite.json のあるフォルダからの相対パス）</summary>
+        [DataMember(Name = "background")]
+        public string Background { get; set; }
+
+        /// <summary>発売日。なければ null</summary>
+        public DateTime? ReleasedOn()
+        {
+            return DateTime.TryParseExact(Released, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : (DateTime?)null;
+        }
+
+        /// <summary>説明を HTML にしたもの（Playnite の説明の欄は HTML）。なければ null</summary>
+        public string IntroHtml()
+        {
+            return string.IsNullOrEmpty(Intro) ? null : WebUtility.HtmlEncode(Intro).Replace("\n", "<br>");
+        }
     }
 
     [DataContract]

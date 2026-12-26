@@ -41,7 +41,7 @@ Rust の Cargo の Workspace です。根の `server/Cargo.toml` に、依存の
 | `net` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
 | `platform` | OS の部品。`sys`（名前付き Mutex・プロセス・文字コード・ごみ箱・ファイルを開く など）と `ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では `src/windows/`、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。ほかのクレートは `platform::sys::…` のように直接呼ぶ |
 
-いろいろな画面で使う core の部品は、`title.rs`（作品名の整え・似かた・RJ番号）、`stores.rs`（お店の番号・作品名・表紙の取り方）、`owned.rs`（手元の候補集め・照らし合わせ・`links.json`）、`fsx.rs`（ファイルの読み書き）、`jobs.rs`（裏の処理）、`playtime.rs`（遊んでいる作品の見張り）、`covers.rs`（表紙）です。
+いろいろな画面で使う core の部品は、`title.rs`（作品名の整え・似かた・RJ番号）、`stores.rs`（お店の番号・作品名・表紙の取り方）、`owned.rs`（手元の候補集め・照らし合わせ・`links.json`）、`fsx.rs`（ファイルの読み書き）、`jobs.rs`（裏の処理）、`playtime.rs`（遊んでいる作品の見張り）、`covers.rs`（表紙）、`work_info.rs`（Playnite に出す作品情報）です。
 
 Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした前の PowerShell 版のファイルの名前です（git の履歴にあります）。
 
@@ -104,7 +104,7 @@ Ludifolio のライブラリを Playnite 10 に並べるプラグインです（
 | `LudifolioPlugin.cs` | Playnite とのやりとり（足す・合わせる・起動・メニュー） |
 | `LudifolioSettings.cs` | 設定（Ludifolio のフォルダ）と、その画面 |
 | `Catalog.cs` | `playnite.json` を読む。形を決めているのは `server/crates/core/src/playnite.rs` |
-| `Synced.cs` | 前に写した中身の控え（Playnite で手で直したものを戻さないため） |
+| `Synced.cs` | 前に写した中身の控え（Playnite で手で直したもの・空にしたものを戻さないため） |
 | `extension.yaml` | プラグインの名前と版。プラグインを変えたら `Version` を上げる（Ludifolio の版とは別） |
 | `Ludifolio.Playnite.csproj` | 組み立ての設定。`PlayniteSDK` の版は、いちばん古い対応の Playnite を決めるので、要るときだけ上げる（Dependabot に入れていない） |
 | `tests/` | Playnite の部品を使わないファイルのテスト（MSTest）。`sample.json` は `playnite.json` の見本で、Rust のテストも読み、形がずれたら落ちる |

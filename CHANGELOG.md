@@ -6,10 +6,17 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.9.0] - 2026-12-26
+
+AppData などにあるセーブも守り、遊び終わったら自動で退避するようにした版です。
+
+- 拡張機能の版が 4.9.0 になります（中身は 4.5.0 と同じです）。4.5.0 以降から更新するときは、次に Ludifolio から AS や DLsite を開いたときに自動で新しくなります
+- Playnite のプラグインも新しくなります。Playnite を使っているときは、ZIP の `playnite` の中の `Ludifolio.pext` を入れ直してください（入れ直すと、Playnite から遊んだ作品のセーブも自動で退避します）
+
 ### 追加
 
 - ゲームのフォルダの外（AppData と、Unity の作品はレジストリの PlayerPrefs も）にあるセーブも、ライブラリの「セーブ」で退避して、戻せるようにしました。置き場は、Unity・Unreal Engine・Ren'Py・Godot・GameMaker の決まりから割り出します。前は作品のフォルダの中だけを見ていたので、Unity の作品はほとんど退避できませんでした。更新したら、ライブラリの「集め直す」を押すと、一覧のセーブの数にも入ります（[ゲームのフォルダの外にあるセーブ](docs/library.md#ゲームのフォルダの外にあるセーブ)）
-- 遊び終わったら、その作品のセーブを自動で退避するようにしました。ライブラリの「起動」と、Playnite から遊んだときに動きます。前の退避から変わっていなければ何もせず、1 作品につき新しい 10 個だけを残します。「設定」の「セーブ」で切れます。Playnite から遊んだときにも使うには、ZIP の `playnite` の中の `Ludifolio.pext` を入れ直してください（[遊び終わったら自動で退避する](docs/library.md#遊び終わったら自動で退避する)）
+- 遊び終わったら、その作品のセーブを自動で退避するようにしました。ライブラリの「起動」と、Playnite から遊んだときに動きます。前の退避から変わっていなければ、何もしません。自動で退避したものは、1 作品につき新しい 10 個を残して古いものを消します（自分で退避したものなどは消しません）。「設定」の「セーブ」で切れます（[遊び終わったら自動で退避する](docs/library.md#遊び終わったら自動で退避する)）
 - ライブラリの絞り込みに「セーブが AppData に」を足しました
 
 ## [4.8.0] - 2026-12-26
@@ -326,7 +333,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.8.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.9.0...HEAD
+[4.9.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.8.0...v4.9.0
 [4.8.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.7.0...v4.8.0
 [4.7.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.6.1...v4.7.0
 [4.6.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.6.0...v4.6.1

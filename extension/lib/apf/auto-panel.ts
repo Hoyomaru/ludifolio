@@ -8,8 +8,8 @@ import { addCss, addStyle, badge, el, FETCH_TIMEOUT_MS, fmtDate, nextPageUrl } f
 import { bgFetch } from './fetch';
 import {
   canFinishNow, compareLocal, cutCode, diffResults, droppedCodes, errorResult, FLOOD_MAX_TIMES, floodWaitMs, hasCodeIn, isStoreCode, LIST_SEL, markActive,
-  mergeChanges, orphanCodes, parseLocalVersion, parseOwnedList, parseRest, rankThreads, retryAfterSec, returnNote, returnPayload, returnTarget, ROW_SEL, saveNote, searchPageKind,
-  setReturnTarget, splitRest, splitReturn, tier, titleKeyword, titleMatches,
+  mergeChanges, needsRevisions, orphanCodes, parseOwnedList, parseRest, rankThreads, retryAfterSec, returnNote, returnPayload, returnTarget, ROW_SEL, saveNote, searchPageKind,
+  setReturnTarget, splitRest, splitReturn, titleKeyword, titleMatches,
 } from './parse';
 import { LOCAL_KEY, MARKS_KEY } from './store';
 import type { ApfListName, ApfLocal, ApfLocalCmp, ApfResult, ApfThread } from './types';
@@ -113,6 +113,7 @@ function sleep(ms: number): Promise<void> {
 export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void } {
   const { data, revs } = ctx;
   const auto = data.auto;
+  revs.sleep = sleep;
   const tabId = Math.random().toString(36).slice(2);
   let running = false, stopReq = false, panelView = 'unmarked';
   // 自動検索のパネル
@@ -293,8 +294,13 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
         const code = nextCode();
         if (!code) {
           const errors = auto.queue.filter(c => auto.results[c]?.error).length;
-          autoMsg((errors ? `すべて検索しました（エラー ${errors}件。「開始」でもう一度試せます）。` : 'すべて検索しました。') +
-            (await sendToOwned(true)));
+          const text = !tried.size ? `${auto.queue.length}件とも ${auto.staleDays}日以内に検索済みです。`
+            : errors ? `すべて検索しました（エラー ${errors}件。「開始」でもう一度試せます）。` : 'すべて検索しました。';
+          const all = await fillRevisions(text);
+          if (returnTarget(auto, Date.now()) && !returnBlocked()) autoMsg(`${text}結果を Ludifolio に送っています…`);
+          const sent = await sendToOwned(true);
+          autoMsg(text + (all ? '' : 'DLsite の更新情報は、途中で止めました。') + sent +
+            (tried.size ? '' : '検索し直すときは、「日以内に検索した作品は飛ばす」の日数を減らしてください。'));
           break;
         }
         autoMsg(`${code} を検索中…`);
@@ -313,15 +319,9 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
             autoMsg(`${code} を作品名でも検索中…`);
             threads.push(...await searchTitle(kw, code, threads));
           }
-          // バージョン番号と日付版が混ざっていたら、比べるために DLsite の更新情報を取る（取れなくても検索結果は残す）
-          // 手元の版と最新の版の種類が違う（バージョン番号と日付版）ときも、比べるために取る
+          // 比べるのに要るなら、DLsite の更新情報を取る（取れなくても検索結果は残す）
           let rv = revs.cached(code);
-          const rk0 = rankThreads(threads, rv);
-          const local = localOf(code);
-          // DLsite の更新情報があるのは、DLsite の作品だけ
-          const needRev = !store && (rk0.mixed || (parseLocalVersion(local) && rk0.latest && tier(rk0.latest) &&
-            compareLocal(local, rk0.latest, rv) === 'unknown'));
-          if (!revs.fresh(code) && needRev) {
+          if (!revs.fresh(code) && needsRevisions(code, rankThreads(threads, rv), localOf(code), rv)) {
             autoMsg(`${code} の DLsite 更新情報を取得中…`);
             try { rv = await revs.get(code); } catch {}
           }
@@ -370,6 +370,29 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
     }
   }
 
+  // 前に検索した結果のうち、比べるのに DLsite の更新情報が要るのに、まだないか古いものを取る。検索し終えてから、送る前に呼ぶ。
+  // 手元の版は検索したあとに変わる・わかることがあり、最近検索済みの作品は検索のときに取りに行かないため（「持っている」だけ）。
+  // text は知らせの頭。戻り値: 最後まで進んだか（「一時停止」で止めたら false。検索は済んでいるので、止めた印は下ろす）
+  async function fillRevisions(text: string): Promise<boolean> {
+    if (auto.list !== 'owned') return true;
+    const locals = data.readLocals();
+    const codes = auto.queue.filter(c => {
+      const threads = auto.results[c]?.threads;
+      if (!threads?.length || revs.fresh(c)) return false;
+      const rv = revs.cached(c);
+      return needsRevisions(c, rankThreads(threads, rv), locals[c]?.v || '', rv);
+    });
+    await revs.getAll(codes, i => {
+      if (stopReq) return false;
+      beatLock();
+      autoMsg(`${text}手元の版と比べるために、DLsite の更新情報を取得中…（${i + 1}/${codes.length}件）`);
+      return true;
+    });
+    const all = !stopReq;
+    stopReq = false;
+    return all;
+  }
+
   // ---- Ludifolio（Web の画面）へ直接送る ----
   //   #apf-owned=… か #apf-auto=… に &apf-return=<port>.<合言葉> を付けて開いたときだけ。届かなくても検索は続け、結果はパネルと TSV に残る
   function sendToOwnedSoon(now = Date.now()) {
@@ -406,13 +429,9 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
   }
 
   // Ludifolio から開いたのに、全部が最近検索済みで「開始」を押せないとき：今ある結果を、調べ終わったものとして送る
-  // （送らないと、Ludifolio は結果を待ったままになる）
-  async function finishIfNothingLeft() {
-    if (running || !canFinishNow(auto, pending().length, Date.now())) return;
-    const text = `${auto.queue.length}件とも ${auto.staleDays}日以内に検索済みです。`;
-    autoMsg(text + 'その結果を Ludifolio に送っています…');
-    const sent = await sendToOwned(true);
-    if (!running) autoMsg(`${text}${sent}検索し直すときは、「日以内に検索した作品は飛ばす」の日数を減らしてください。`);
+  // （送らないと、Ludifolio は結果を待ったままになる）。検索するものがないので、runAuto は AS には何も聞かない
+  function finishIfNothingLeft() {
+    if (canFinishNow(auto, pending().length, Date.now())) runAuto();
   }
 
   // ---- 書き出し ----

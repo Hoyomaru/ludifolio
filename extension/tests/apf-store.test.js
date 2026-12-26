@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { bgFetch, bgGetJson } from '../lib/apf/fetch';
+import { Revisions } from '../lib/apf/revisions';
 import { ApfData, openStore } from '../lib/apf/store';
 
 beforeEach(() => {
@@ -107,6 +108,42 @@ test('fetch: service worker に頼み、届いた・時間切れ・届かなか�
   assert.deepEqual(await bgGetJson('https://www.dlsite.com/api/product/maniax/fetchRevision?product_id=RJ00000001'), { success: true });
   reply = { status: 500, responseText: '' };
   await assert.rejects(bgGetJson('https://www.dlsite.com/api/product/maniax/fetchRevision?product_id=RJ00000001'), /HTTP 500/);
+});
+
+test('revisions: まとめて取る。取れたものは使い回し、取れないものは飛ばし、続けて 3 件だめならやめる', async () => {
+  const { kv } = await loadStore({});
+  const asked = [];
+  let down = [];
+  fakeBrowser.runtime.onMessage.addListener((m, _sender, sendResponse) => {
+    const code = new URL(m.url).searchParams.get('product_id');
+    asked.push(code);
+    sendResponse(down.includes(code) ? { status: 500, responseText: '' }
+      : { status: 200, responseText: JSON.stringify({ success: true, list: [{ release_date: '2026年10月03日', info: 'Ver1.0.3に更新' }] }) });
+    return true;
+  });
+  const revs = new Revisions(new ApfData(kv));
+  revs.sleep = async () => {};
+  const codes = [1, 2, 3, 4, 5, 6].map((n) => `RJ0000000${n}`);
+  const [a, b, c, d, e, f] = codes;
+
+  down = [a];
+  const steps = [];
+  await revs.getAll([a, b], (i) => { steps.push(i); return true; });
+  assert.deepEqual([steps, asked], [[0, 1], [a, b]]);
+  assert.equal(revs.cached(a), null);
+  assert.deepEqual(revs.cached(b), [{ date: '2026-10-03', version: '1.0.3' }]);
+  assert.ok(revs.fresh(b) && !revs.fresh(a));
+
+  // step が false なら、そこでやめる
+  asked.length = 0;
+  await revs.getAll([b, c, d], (i) => i < 2);
+  assert.deepEqual(asked, [c]);
+
+  // 間に取れたもの（b は聞かずに済む）があれば続ける。続けて 3 件だめならやめる
+  asked.length = 0;
+  down = [a, d, e, f];
+  await revs.getAll([a, d, b, a, d, e, f], () => true);
+  assert.deepEqual(asked, [a, d, a, d, e]);
 });
 
 test('store: あとから分かる保存の失敗を onSave で知らせ、保存できたら取り消す', async () => {

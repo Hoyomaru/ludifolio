@@ -475,20 +475,30 @@ namespace Ludifolio.Playnite
 
         public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
         {
-            yield return new MainMenuItem { MenuSection = "@", Description = "Ludifolio を開く", Action = _ => OpenLudifolio() };
+            yield return new MainMenuItem { MenuSection = "@", Description = "Ludifolio を開く", Action = _ => OpenLudifolio(null) };
         }
 
-        /// <summary>もう開いていれば、Ludifolio が自分の窓を前に出す</summary>
-        private void OpenLudifolio()
+        /// <summary>作品の右クリックのメニュー</summary>
+        public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
         {
-            var exe = ReadCatalogOrNotify(out _)?.Ludifolio;
+            if (args.Games.Count == 1 && args.Games[0].PluginId == Id)
+            {
+                yield return new GameMenuItem { Description = "Ludifolio で開く", Action = a => OpenLudifolio(a.Games[0].GameId) };
+            }
+        }
+
+        /// <summary>Ludifolio を開き、id の作品を出す（null なら開くだけ）。もう開いていれば、Ludifolio が自分の窓を前に出す</summary>
+        private void OpenLudifolio(string id)
+        {
+            var c = ReadCatalogOrNotify(out _);
+            var exe = c?.Ludifolio;
             if (string.IsNullOrEmpty(exe))
             {
                 return;
             }
             try
             {
-                Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe) })?.Dispose();
+                Process.Start(new ProcessStartInfo(exe, c.OpenArguments(id)) { WorkingDirectory = Path.GetDirectoryName(exe) })?.Dispose();
             }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is IOException)
             {

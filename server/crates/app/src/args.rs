@@ -1,4 +1,5 @@
 // 起動の引数。前の版（owned-web.ps1）の param と同じ名前・同じ既定値（PowerShell と同じく、名前の大文字小文字は区別しない）。
+// -Work だけは、Playnite のプラグインが使う（playnite/LudifolioPlugin.cs）。
 // exe を起動するテストは、この引数で exe を起動する（server/crates/bin/tests/common/mod.rs の Server::start）
 
 use std::path::PathBuf;
@@ -27,6 +28,8 @@ pub struct Args {
     pub play_poll_seconds: u64,
     /// 終わるとき、動いている処理が区切りまで進むのをこの秒数まで待つ
     pub quit_wait_seconds: u64,
+    /// ライブラリで、この作品だけを出して開く（作品の鍵。もう動いていれば、そちらに渡す）
+    pub work: Option<String>,
 }
 
 impl Default for Args {
@@ -43,6 +46,7 @@ impl Default for Args {
             fake_play_seconds: 0,
             play_poll_seconds: 5,
             quit_wait_seconds: 1800,
+            work: None,
         }
     }
 }
@@ -75,6 +79,7 @@ pub fn parse<I: IntoIterator<Item = String>>(items: I) -> Result<Args, String> {
             "fakeplayseconds" => a.fake_play_seconds = number("FakePlaySeconds", it.next())?,
             "playpollseconds" => a.play_poll_seconds = number("PlayPollSeconds", it.next())?,
             "quitwaitseconds" => a.quit_wait_seconds = number("QuitWaitSeconds", it.next())?,
+            "work" => a.work = Some(it.next().filter(|v| !v.trim().is_empty()).ok_or("-Work の値がありません")?),
             _ => return Err(format!("知らない引数です: {raw}")),
         }
     }
@@ -132,6 +137,16 @@ mod tests {
             (a.idle_seconds, a.fake_play_seconds, a.play_poll_seconds, a.quit_wait_seconds),
             (3, 2, 1, 60)
         );
+    }
+
+    #[test]
+    fn work_is_a_key() {
+        for key in ["RJ01000060", "Steam 1234560", r"path:c:\架空\番号のない庭"] {
+            assert_eq!(p(&["-Work", key]).unwrap().work.as_deref(), Some(key));
+        }
+        assert!(p(&["-Work"]).is_err());
+        assert!(p(&["-Work", " "]).is_err());
+        assert_eq!(p(&[]).unwrap().work, None);
     }
 
     #[test]

@@ -38,6 +38,8 @@ namespace Ludifolio.Playnite.Tests
             // 同じ見本を、書く側（server\crates\core\src\playnite.rs）のテストも見る
             var c = Catalog.Read(Path.Combine(AppContext.BaseDirectory, "sample.json"));
             Assert.AreEqual(@"C:\ludifolio\Ludifolio.exe", c.Ludifolio);
+            Assert.AreEqual("-Work \"Steam 1234560\"", c.OpenArguments("Steam 1234560"));
+            Assert.AreEqual("", c.OpenArguments(null));
             Assert.HasCount(2, c.Games);
             var g = c.Games[0];
             Assert.AreEqual("RJ01000060", g.Id);
@@ -97,6 +99,8 @@ namespace Ludifolio.Playnite.Tests
             // 知らない欄は読み飛ばす。番号や場所のないものは外す
             var c = Catalog.Read(Save("{\"format\":1,\"new\":1,\"games\":[null,{\"id\":\"\"},{\"id\":\"RJ01000061\"},{\"id\":\"RJ01000062\",\"path\":\"C:\\\\x\"}]}"));
             Assert.AreEqual("RJ01000062", c.Games.Single().Id);
+            // 4.7.0 の exe には、作品を渡さない（知らない引数として止まる）
+            Assert.AreEqual("", c.OpenArguments("RJ01000062"));
         }
 
         [TestMethod]

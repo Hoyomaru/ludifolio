@@ -336,6 +336,12 @@ pub fn filter(items: &[Item], text: &str, show: &str, mark: &str) -> Vec<usize> 
         .collect()
 }
 
+/// 鍵が key の行の番号（同じ番号のフォルダが 2 つあれば、両方）
+pub fn with_key(items: &[Item], key: &str) -> Vec<usize> {
+    let same = |it: &Item| it.key.to_lowercase() == key.to_lowercase();
+    items.iter().enumerate().filter(|(_, it)| same(it)).map(|(i, _)| i).collect()
+}
+
 /// 種類ごとの数（SHOWS の順）
 pub fn counts(items: &[Item]) -> Vec<usize> {
     SHOWS

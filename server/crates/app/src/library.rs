@@ -181,6 +181,25 @@ pub fn view(app: &App) -> Result<LibraryView, ApiError> {
     if let Err(e) = gone {
         app.log(&format!("見つからない作品を目録から外せませんでした\n{e}"));
     }
+    app.watch_running(&work_folders(&cat));
+    let (as_received_at, items) = rows_of(app, &cat)?;
+    Ok(LibraryView {
+        scanned_at: cat.scanned_at,
+        missing_dirs: cat.missing_dirs,
+        unreadable_dirs: cat.unreadable_dirs,
+        as_received_at,
+        marks: mark_views(),
+        items,
+    })
+}
+
+/// 一覧の行だけ（目録も見張りも変えない。Playnite に渡す写しを作るとき）
+pub(crate) fn rows(app: &App) -> Result<Vec<ItemView>, ApiError> {
+    Ok(rows_of(app, &read_catalog(&app.paths.library)?)?.1)
+}
+
+/// AS の結果を受け取った日時と、目録の行に AS の結果・印とメモ・表紙・遊んでいるかを付けたもの
+fn rows_of(app: &App, cat: &Catalog) -> Result<(Option<String>, Vec<ItemView>), ApiError> {
     let st = updates::read_now(app)?;
     let info = (st.received_at.is_some() && !st.head.is_empty())
         .then(|| updates::from_as_rows(&st.head, &st.rows).ok())
@@ -188,16 +207,8 @@ pub fn view(app: &App) -> Result<LibraryView, ApiError> {
     let notes = read_notes(&app.paths.library_notes)?;
     // 表紙は見た目だけなので、読めなくても一覧は出す（書くのは「表紙を取る」だけで、そちらは読めなければ止まる）
     let covers = covers::read_cover_index(&app.paths.covers).unwrap_or_default();
-    app.watch_running(&work_folders(&cat));
     let items = library_dtos(&cat.items, info.as_ref(), &notes, &covers, &app.play().sessions);
-    Ok(LibraryView {
-        scanned_at: cat.scanned_at,
-        missing_dirs: cat.missing_dirs,
-        unreadable_dirs: cat.unreadable_dirs,
-        as_received_at: st.received_at,
-        marks: mark_views(),
-        items,
-    })
+    Ok((st.received_at, items))
 }
 
 /// 作品（key）の印とメモを書く。mark は MARKS の値か空

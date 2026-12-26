@@ -56,6 +56,7 @@ Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした
 | 　パッチ | `patch.rs` | `import/patch.rs` | `patching.rs` |
 | 　セーブ | `saves.rs`（「重なった作品」でも使う） | `tools/saves.rs` | `dedupe/saves.rs`・`dedupe/restore.rs` |
 | 　片付ける | `library.rs` | `tools/cleanup.rs` | `dedupe/cleanup.rs` |
+| 　Playnite に渡す写し | （画面はない） | `playnite.rs`（いつ書くか） | `playnite.rs`（中身の形） |
 | 更新 | `updates/`・`updates_model.rs` | `updates.rs`・`import/mod.rs`（新しい版の取り込み） | `updates.rs` |
 | 照らし合わせ | `check.rs`・`check_model.rs` | `check.rs` | `wishlist.rs`・`owned.rs` |
 | フォルダ名 | `rename/`・`rename_model.rs` | `tools/rename.rs` | `rename.rs`・`identify/` |

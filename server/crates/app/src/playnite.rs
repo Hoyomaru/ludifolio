@@ -1,0 +1,93 @@
+// Playnite に渡すライブラリの写し（data\playnite.json）を、いつ書くか。中身は crates/core の playnite.rs。
+// 元のファイル（目録・印とメモ・表紙・AS の結果）が変わったかを見張り（watch.rs）から見て、変わっていれば書き直す。
+// 操作のほうに「書き直す」を足して回らなくてよく、足し忘れもない。
+// exe を探すのにディスクを見るので、書くのは別のスレッドでする（操作を待たせない）
+
+use crate::fsx;
+use crate::library;
+use crate::server::App;
+use ludifolio_core::playnite::{Export, FORMAT, Game, fill_exes, games};
+use std::path::Path;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime};
+
+/// 元のファイルが変わったかを見る間
+const LOOK_EVERY: Duration = Duration::from_secs(2);
+
+/// 元のファイルの日時と大きさ（なければ None）
+type Stamp = Vec<Option<(SystemTime, u64)>>;
+
+#[derive(Default)]
+pub struct ExportState {
+    looked_at: Option<Instant>,
+    /// 前に書いた（書き始めた）ときの、元のファイルの様子
+    written: Option<Stamp>,
+    writing: Option<JoinHandle<()>>,
+}
+
+fn stamp(app: &App) -> Stamp {
+    let p = &app.paths;
+    [&p.library, &p.library_notes, &p.covers.join("index.json"), &p.state]
+        .iter()
+        .map(|f| std::fs::metadata(f).ok().and_then(|m| Some((m.modified().ok()?, m.len()))))
+        .collect()
+}
+
+/// 見張りから呼ぶ（操作の順番 serial を持ってから）。変わっていれば、別のスレッドで書き始める
+pub(crate) fn tick(app: &App) {
+    let mut st = app.playnite();
+    if st.looked_at.is_some_and(|t| t.elapsed() < LOOK_EVERY) || st.writing.as_ref().is_some_and(|h| !h.is_finished()) {
+        return;
+    }
+    st.looked_at = Some(Instant::now());
+    let Some((now, list)) = changed(app, &st) else { return };
+    st.written = Some(now);
+    let (path, data_dir) = (app.paths.playnite.clone(), app.paths.data_dir.clone());
+    st.writing = Some(std::thread::spawn(move || write_logged(&path, &data_dir, list)));
+}
+
+/// 終わるとき：書いている途中なら待ち、まだ書いていない変わりがあれば書く
+pub(crate) fn finish(app: &App) {
+    let mut st = app.playnite();
+    if let Some(h) = st.writing.take() {
+        let _ = h.join();
+    }
+    if let Some((now, list)) = changed(app, &st) {
+        st.written = Some(now);
+        write_logged(&app.paths.playnite, &app.paths.data_dir, list);
+    }
+}
+
+/// 前に書いてから元のファイルが変わっていれば、その様子と作品（exe はまだ）。目録がまだない・読めないときは None
+fn changed(app: &App, st: &ExportState) -> Option<(Stamp, Vec<Game>)> {
+    let now = stamp(app);
+    if now[0].is_none() || st.written.as_ref() == Some(&now) {
+        return None;
+    }
+    // 読めない（ほかのソフトが開いているなど）ときは、次に見たときにまた試す。わけはライブラリの画面が知らせる
+    let items = library::rows(app).ok()?;
+    Some((now, games(&items)))
+}
+
+fn write_logged(path: &Path, data_dir: &Path, mut list: Vec<Game>) {
+    fill_exes(&mut list);
+    if let Err(e) = write(path, list) {
+        fsx::write_log(data_dir, &format!("playnite.json を書けませんでした\n{e}"));
+    }
+}
+
+/// 中身が同じなら書かない（プラグインは、ファイルの日時で変わったかを見る）
+fn write(path: &Path, games: Vec<Game>) -> Result<(), String> {
+    let e = Export {
+        format: FORMAT,
+        ludifolio: std::env::current_exe()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        games,
+    };
+    let text = serde_json::to_string_pretty(&e).map_err(|e| e.to_string())?;
+    if std::fs::read_to_string(path).is_ok_and(|old| old == text) {
+        return Ok(());
+    }
+    fsx::write_text_safely(path, &text).map_err(|e| fsx::error_text(&e))
+}

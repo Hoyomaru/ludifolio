@@ -17,6 +17,7 @@ pub mod owned;
 pub mod patching;
 pub mod pathsep;
 pub mod patterns;
+pub mod playnite;
 pub mod playtime;
 pub mod rename;
 pub mod settings;

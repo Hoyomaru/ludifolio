@@ -28,7 +28,7 @@ use std::path::Path;
 /// 失敗しても元の処理は止めず、記録（error.log）にだけ書く
 pub fn update_after_changes(app: &App, moves: &[(String, String)], removed: &[(String, String)], rescan: &[String]) {
     if let Err(e) = try_update_after_changes(app, moves, removed, rescan) {
-        app.log(&format!("ライブラリの目録を直せませんでした（「調べ直す」で直ります）\n{e}"));
+        app.log(&format!("ライブラリの目録を直せませんでした（「集め直す」で直ります）\n{e}"));
     }
 }
 

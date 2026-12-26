@@ -32,6 +32,7 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 - Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
 - 文章（README・docs・コメント・PR）は日本語で、むずかしい言葉を避けて書く。ファイルを足したら CONTRIBUTING.md の「ファイル」の表も直す。
 - 画面のボタンの名前や動きを変えたら、docs の使い方のページも同じ PR で直す（docs はボタンの名前を画面と同じ字で書いている。前の名前で探して直す）。
+- 画面や部品を足す・直すときは、CONTRIBUTING.md の「画面の決まり」に合わせる（飾りと説明を減らす・ボタンは何をどうするかを書く・札は例外だけ・行の全体を押せる）。
 - 使う人に見える変更は、CHANGELOG.md の「未リリース」に書く。版を上げたら、Release（タグと GitHub の Release）も出す（`.agents/skills/release`）。
 - 画面の画像やテストのデータは、作品名・表紙・番号をすべて作り物にする。画面を写すときは、ほかの窓が写らない方法で写す（`.agents/skills/screenshot`）。
 

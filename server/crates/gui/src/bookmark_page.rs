@@ -14,14 +14,15 @@ use chrono::Local;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Textarea, TextareaState};
-use gpui_kit::component::{Disableable, Sizable};
+use gpui_kit::component::{Disableable, Selectable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ludifolio_app::bookmark_tools::BulkAdd;
 use ludifolio_app::shell::FileKind;
 
-/// 一覧に出すバックアップの数（web と同じ）
-const BACKUP_LIMIT: usize = 30;
+/// 一覧に最初に出すバックアップの数と、「前のバックアップも表示」で足す数
+const BACKUP_LIMIT: usize = 5;
+const BACKUP_MORE: usize = 25;
 
 enum Ask {
     /// まとめて追加する（下見の planId）
@@ -47,6 +48,7 @@ pub struct BookmarksPage {
     /// 書き込み先・戻し先（targets の位置）
     add_target: usize,
     restore_target: usize,
+    backup_limit: usize,
     job: Option<Job>,
     write: Option<Write>,
     asking: Option<Asking>,
@@ -87,7 +89,7 @@ impl BookmarksPage {
     pub fn new(api: Api, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let text_input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("DLsite の作品URLを貼り付けてください（1 行に 1 つ。ほかの文字が混ざっていても大丈夫です）")
+                .placeholder("DLsite の作品 URL を貼り付ける（ほかの文字が混ざっていてもかまいません）")
                 .rows(8)
         });
         let mut page = BookmarksPage {
@@ -99,6 +101,7 @@ impl BookmarksPage {
             skip_owned: true,
             add_target: 0,
             restore_target: 0,
+            backup_limit: BACKUP_LIMIT,
             job: None,
             write: None,
             asking: None,
@@ -226,7 +229,7 @@ impl BookmarksPage {
                             title: format!("「{}」に {added} 作品を追加します", p.folder),
                             ask: Ask::Add(p.plan_id),
                             lines,
-                            ok: "追加する",
+                            ok: "ブックマークに追加する",
                         });
                     }
                 }
@@ -245,9 +248,9 @@ impl BookmarksPage {
         self.status = None;
         self.asking = Some(Asking {
             ask: Ask::Restore(b.name.clone(), file.clone()),
-            title: "このバックアップでブックマークを上書きします".into(),
+            title: "ブックマークを、この時点のものに置き換えます".into(),
             lines: m::restore_lines(b, &file, Local::now().naive_local()),
-            ok: "戻す",
+            ok: "この時点に戻す",
         });
         cx.notify();
     }
@@ -294,7 +297,7 @@ impl BookmarksPage {
                 Button::new((id, i))
                     .label(file_label(t))
                     .small()
-                    .when(i == now, |b| b.primary())
+                    .selected(i == now)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if restore {
                             this.restore_target = i;
@@ -324,13 +327,11 @@ impl BookmarksPage {
             }))
     }
 
-    fn add_card(&self, cx: &mut Context<Self>) -> Div {
+    fn add_section(&self, cx: &mut Context<Self>) -> Div {
         let busy = self.job.is_some() || self.write.is_some() || self.asking.is_some();
-        ui::card("URL をまとめて追加")
-            .child(ui::help(
-                "貼り付けた DLsite の作品を、設定で選んだブックマークのフォルダに追加します。Session Buddy のエクスポートなどは「ファイルから読み込む」でも入れられます。",
-            ))
-            .child(div().font_family("Consolas").text_size(px(13.)).child(Textarea::new(&self.text_input)))
+        ui::section("URL をまとめて追加")
+            .child(ui::help("設定で選んだブックマークのフォルダに追加します。"))
+            .child(Textarea::new(&self.text_input))
             .child(
                 div()
                     .flex()
@@ -339,14 +340,14 @@ impl BookmarksPage {
                     .child(Self::check_line(
                         "fetch-titles",
                         self.fetch_titles,
-                        "作品名がわからないものは DLsite から取ってくる（送るのは RJ番号だけ）",
+                        "作品名がわからないものは DLsite から取る（送るのは RJ番号だけ）",
                         cx,
                         |this, on| this.fetch_titles = on,
                     ))
                     .child(Self::check_line(
                         "skip-owned",
                         self.skip_owned,
-                        "すでに持っている作品は追加しない（ゲームフォルダで判定）",
+                        "持っている作品は追加しない（ゲームフォルダで判定）",
                         cx,
                         |this, on| this.skip_owned = on,
                     )),
@@ -363,60 +364,72 @@ impl BookmarksPage {
                     )
                     .child(
                         Button::new("read-file")
-                            .label("ファイルから読み込む…")
+                            .label("ファイルの中の URL を読み込む…")
                             .on_click(cx.listener(|this, _, window, cx| this.read_file(window, cx))),
                     ),
             )
     }
 
-    fn backup_card(&self, b: &Backups, cx: &mut Context<Self>) -> Div {
+    fn backup_section(&self, b: &Backups, cx: &mut Context<Self>) -> Div {
+        let section = ui::section("バックアップから戻す");
+        if b.items.is_empty() {
+            return section.child(ui::help(
+                "バックアップはまだありません。ブックマークを追加する・消す・まとめる前に、自動で取ります。",
+            ));
+        }
         let now = Local::now().naive_local();
         let busy = self.job.is_some() || self.write.is_some() || self.asking.is_some();
-        let mut card = ui::card("バックアップから戻す")
+        let section = section
             .child(ui::help(
-                "消す・追加する・まとめる前に取ったバックアップで、ブックマークを元に戻します。先にブラウザを終了してください。同期がオンの Edge では戻せません（同期で今の状態に戻されるため。Edge の「お気に入り」→「削除したお気に入りの復元」を使ってください）。",
+                "先にブラウザを終了してください。同期がオンの Edge では戻せません（同期で今の状態に戻されるため。Edge の「お気に入り」→「削除したお気に入りの復元」を使ってください）。",
             ))
-            .children(self.target_buttons("restore-target", "戻し先", true, cx));
-        if b.items.is_empty() {
-            card = card.child(ui::faint("バックアップはまだありません。"));
-        } else {
-            card = card.children(b.items.iter().take(BACKUP_LIMIT).enumerate().map(|(i, x)| {
+            .children(self.target_buttons("restore-target", "戻し先", true, cx))
+            .child(div().children(b.items.iter().take(self.backup_limit).enumerate().map(|(i, x)| {
                 let item = x.clone();
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_3()
                     .py_1()
                     .border_b_1()
                     .border_color(ui::line())
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(format!("{}　{}", when_text(x.at, now), x.name)),
-                    )
+                    .child(div().w(px(150.)).flex_none().child(match x.at {
+                        Some(_) => when_text(x.at, now),
+                        // 日時がわからないものは、ファイルの名前で見分ける
+                        None => x.name.clone(),
+                    }))
+                    .child(div().flex_1().child(ui::faint(x.browser.clone())))
                     .child(
                         Button::new(("restore", i))
-                            .label("戻す…")
+                            .label("この時点に戻す…")
                             .small()
+                            .ghost()
                             .disabled(busy)
                             .on_click(cx.listener(move |this, _, _, cx| this.confirm_restore(&item, cx))),
                     )
-            }));
-            if b.items.len() > BACKUP_LIMIT {
-                card = card.child(ui::faint(format!(
-                    "ほかに {} 件あります（フォルダを開くと見られます）。",
-                    b.items.len() - BACKUP_LIMIT
-                )));
-            }
-        }
-        card.child(
-            ui::buttons().child(
-                Button::new("open-backups")
-                    .label("バックアップのフォルダを開く")
-                    .on_click(cx.listener(|this, _, window, cx| this.post(|api| api.open_backups(), window, cx, |_, _, _, _| {}))),
-            ),
+            })));
+        let rest = b.items.len().saturating_sub(self.backup_limit);
+        section.child(
+            ui::buttons()
+                .when(rest > 0, |d| {
+                    d.child(
+                        Button::new("more-backups")
+                            .label(format!("前のバックアップも表示（残り {rest} 件）"))
+                            .small()
+                            .ghost()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.backup_limit += BACKUP_MORE;
+                                cx.notify();
+                            })),
+                    )
+                })
+                .child(
+                    Button::new("open-backups")
+                        .label("バックアップのフォルダを開く")
+                        .small()
+                        .ghost()
+                        .on_click(cx.listener(|this, _, window, cx| this.post(|api| api.open_backups(), window, cx, |_, _, _, _| {}))),
+                ),
         )
     }
 
@@ -426,8 +439,8 @@ impl BookmarksPage {
             ui::notice(t, warn).child(
                 div().mt_1().child(
                     Button::new("notice-close")
-                        .label("閉じる")
-                        .xsmall()
+                        .label("知らせを閉じる")
+                        .small()
                         .ghost()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.notice = None;
@@ -458,6 +471,7 @@ impl BookmarksPage {
                         Button::new("ask-no")
                             .label("やめる")
                             .small()
+                            .ghost()
                             .on_click(cx.listener(|this, _, window, cx| this.answer(false, window, cx))),
                     ),
             ),
@@ -473,7 +487,7 @@ impl Render for BookmarksPage {
                 .child(ui::page_head("ブックマーク", ""))
                 .map(|r| match &self.load_error {
                     Some(e) => r.child(ui::error_text(format!("バックアップの一覧を読めませんでした。{e}"))).child(
-                        div().child(
+                        ui::buttons().child(
                             Button::new("reload")
                                 .label("読み直す")
                                 .on_click(cx.listener(|this, _, window, cx| this.load(window, cx))),
@@ -496,8 +510,8 @@ impl Render for BookmarksPage {
             .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)))
             .when_some(self.load_error.clone(), |r, e| r.child(ui::error_text(e)))
             .children(self.notice_box(cx))
-            .child(self.add_card(cx))
-            .child(self.backup_card(b, cx));
+            .child(self.add_section(cx).max_w(px(760.)))
+            .child(self.backup_section(b, cx).max_w(px(760.)));
         root.child(body).children(self.dock(cx)).into_any_element()
     }
 }
@@ -628,7 +642,7 @@ mod tests {
                 "追加の前にバックアップを取ります。",
             ]
         );
-        assert_eq!(ok, "追加する");
+        assert_eq!(ok, "ブックマークに追加する");
         assert!(read(cx, &page, |p| matches!(p.asking.as_ref().unwrap().ask, Ask::Add(_))));
 
         // 「やめる」なら足さない
@@ -687,17 +701,17 @@ mod tests {
         assert_eq!(backup_names(cx, &page), [BACKUP]);
         let item = read(cx, &page, |p| p.backups.as_ref().unwrap().items[0].clone());
 
-        // 「戻す…」で、戻すバックアップと戻し先を確かめる（まだ戻さない）
+        // 「この時点に戻す…」で、戻すバックアップと戻し先を確かめる（まだ戻さない）
         act(cx, w, &page, |p, _, cx| p.confirm_restore(&item, cx));
         let (title, lines, ok) = asking(cx, &page).expect("確かめる欄");
-        assert_eq!(title, "このバックアップでブックマークを上書きします");
-        assert!(lines[0].starts_with(&format!("バックアップ：{BACKUP}（")), "{lines:?}");
+        assert_eq!(title, "ブックマークを、この時点のものに置き換えます");
+        assert!(lines[0].ends_with(&format!("（{BACKUP}）")), "{lines:?}");
         assert_eq!(lines[1], format!("戻し先：{}", s(bm)));
         assert!(
             lines[2].starts_with("今のブックマークも念のためバックアップしてから戻します"),
             "{lines:?}"
         );
-        assert_eq!(ok, "戻す");
+        assert_eq!(ok, "この時点に戻す");
         answer(cx, w, &page, false);
         assert!(asking(cx, &page).is_none());
         assert!(!text_of(bm).contains(NEW));
@@ -717,6 +731,7 @@ mod tests {
         // ないバックアップは断られる
         let gone = Backup {
             name: "Bookmarks-Other-20250101-000000".into(),
+            browser: String::new(),
             at: None,
         };
         act(cx, w, &page, |p, _, cx| p.confirm_restore(&gone, cx));

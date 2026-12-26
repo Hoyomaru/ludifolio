@@ -31,9 +31,8 @@ pub use ludifolio_core::owned::IMPORT_TEMP_PREFIX as TEMP_PREFIX;
 const JUNK_DIRS: [&str; 1] = ["__MACOSX"];
 const JUNK_FILES: [&str; 3] = ["desktop.ini", "Thumbs.db", ".DS_Store"];
 
-const NEED_PASSWORD: &str =
-    "パスワード付きのアーカイブです。「アーカイブのパスワード」の欄に入れて、もう一度「取り込む」を押してください。";
-const WRONG_PASSWORD: &str = "パスワードが違うか、アーカイブが壊れています。パスワードを確かめて、もう一度「取り込む」を押してください。";
+const NEED_PASSWORD: &str = "パスワード付きのアーカイブです。「アーカイブのパスワード」の欄に入れて、もう一度取り込んでください。";
+const WRONG_PASSWORD: &str = "パスワードが違うか、アーカイブが壊れています。パスワードを確かめて、もう一度取り込んでください。";
 const OTHER_TOOL: &str = "ほかのツール（7-Zip など）で展開して、「展開したフォルダを選ぶ」で選んでください。";
 
 // ---------- 展開のしかた ----------
@@ -556,9 +555,8 @@ fn expand_seven_zip(exe: &str, archive: &str, dest: &str, prog: &mut Prog, passw
 
 /// Windows の tar.exe で展開する（7-Zip がないとき）。パスワード付きの 7z・rar は扱えない。-v の「x 名前」の行で進み具合を数える
 fn expand_tar(exe: &str, archive: &str, dest: &str, prog: &mut Prog) -> Result<(), JobError> {
-    let locked = format!(
-        "パスワード付きの 7z・rar を展開するには、7-Zip か NanaZip が要ります。入れてからもう一度「取り込む」を押すか、{OTHER_TOOL}"
-    );
+    let locked =
+        format!("パスワード付きの 7z・rar を展開するには、7-Zip か NanaZip が要ります。入れてからもう一度取り込むか、{OTHER_TOOL}");
     let list = run_extract(exe, &["-tf", archive], prog, None, None)?;
     if list.code != 0 {
         return Err(JobError::User(expand_error(&list.err, &locked)));

@@ -2,7 +2,8 @@
 // 起動・表紙・印とメモ。
 // web 版との違い：
 // - 一覧は見えている所だけを描く（uniform_list）。300 件ずつの「もっと見る」はない
-// - 行の高さをそろえるため、印・メモの欄と起動する exe の選ぶ欄は、一覧の中ではなく一覧の上に出す
+// - 行に出すボタンは「起動」とフォルダだけ。行を押すと、一覧の下に、その作品の欄（リンク・セーブ・パッチ・印とメモ・
+//   起動する exe）を出す。上に出すと、押した行がずれるため
 // - 表とカードのどちらで並べるかは、開いている間だけ覚える
 // - ほかの画面へのリンク（更新・重なり）は、GPUI のその画面を開く
 
@@ -13,12 +14,14 @@ use crate::covers::CoverCache;
 use crate::job::{self, Job, JobPage};
 use crate::library_model::{self as m, Data, Item};
 use crate::patch::PatchPanel;
-use crate::saves::{self, SavesPanel};
+use crate::saves::SavesPanel;
 use crate::ui;
 use chrono::{Local, NaiveDateTime};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::select::*;
 use gpui_kit::component::{Disableable, IndexPath, Sizable};
 use gpui_kit::prelude::FluentBuilder;
@@ -33,12 +36,16 @@ use std::time::Duration;
 /// 遊んでいる作品があるとき、遊び終わったかを読み直す間
 const PLAY_REFRESH: Duration = Duration::from_secs(30);
 /// 表の 1 行の高さ
-const ROW_H: f32 = 96.;
+const ROW_H: f32 = 72.;
 /// カードの幅（これより狭くはしない）と、1 段の高さ
 const CARD_W: f32 = 240.;
-const CARD_H: f32 = 440.;
+const CARD_H: f32 = 400.;
 /// 一覧の横の余り（メニューの幅・余白・スクロールバー）
-const SIDE: f32 = 180. + 40. + 16.;
+const SIDE: f32 = crate::NAV_W + crate::PAD * 2. + 16.;
+/// 表の列の幅（版と印・大きさとセーブ・ボタン）
+const STATE_W: f32 = 140.;
+const FACTS_W: f32 = 150.;
+const ACTIONS_W: f32 = 96.;
 
 /// ほかの画面へ（#/ の後ろ。例：updates、dedupe?code=RJ01000001）
 pub struct Navigate(pub String);
@@ -67,11 +74,11 @@ pub struct LibraryPage {
     view: View,
     /// カードの 1 段の数（描くときに窓の幅から決める）
     cols: usize,
-    /// 印・メモを直している作品の key
-    edit: Option<String>,
+    /// 選んでいる作品（フォルダ。番号の鍵は、同じ作品のフォルダが 2 つあると重なる）。一覧の下に、その欄を出す
+    selected: Option<String>,
     /// 起動する exe を選んでいる作品（フォルダ, exe の一覧）
     choose: Option<(String, Vec<String>)>,
-    /// セーブの欄を開いている作品（フォルダ）と、その欄
+    /// セーブの欄を開いている作品（フォルダ）と、その欄（開いているのは、選んでいる作品のものだけ）
     saves: Option<(String, Entity<SavesPanel>)>,
     /// パッチの欄を開いている作品（フォルダ）と、その欄
     patch: Option<(String, Entity<PatchPanel>)>,
@@ -94,7 +101,7 @@ pub struct LibraryPage {
     edit_mark: Option<Choice>,
     /// 動いている裏の処理（集める・表紙を取る）
     job: Option<Job>,
-    /// 一覧の上に出す知らせ（文, うまくいったか）
+    /// 一覧の下に出す知らせ（文, うまくいったか）
     status: Option<(String, bool)>,
     watching: bool,
     scroll: UniformListScrollHandle,
@@ -176,7 +183,7 @@ impl LibraryPage {
             only: None,
             view: View::Table,
             cols: 3,
-            edit: None,
+            selected: None,
             choose: None,
             saves: None,
             patch: None,
@@ -215,10 +222,10 @@ impl LibraryPage {
         Ok(d)
     }
 
-    /// ほかの画面から戻ったとき：読み直す（見ている場所は動かさない）。印・メモを書いている途中なら、そのままにする
+    /// ほかの画面から戻ったとき：読み直す（見ている場所は動かさない）。印・メモを書き換えている途中なら、そのままにする
     pub fn reopen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.arrivals.update(cx, |p, cx| p.refresh(window, cx));
-        if self.data.is_some() && self.edit.is_none() {
+        if self.data.is_some() && !self.note_changed(cx) {
             self.load(window, cx);
         }
     }
@@ -231,9 +238,15 @@ impl LibraryPage {
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok(d) => {
+                        let writing = this.note_changed(cx);
                         this.data = Some(d);
-                        this.edit = None;
-                        this.choose = None;
+                        if this.selected_item().is_none() {
+                            // 選んでいた作品がなくなった（消した・動かした）
+                            (this.selected, this.choose) = (None, None);
+                            (this.saves, this.patch) = (None, None);
+                        } else if !writing {
+                            this.fill_note(window, cx);
+                        }
                         this.check_only();
                         this.build_mark_select(window, cx);
                         this.refresh_counts(window, cx);
@@ -252,9 +265,9 @@ impl LibraryPage {
     pub fn open_work(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
         self.only = Some(key);
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
-        // まだ読んでいなければ、読み終わったときに出る。印・メモを書いている途中なら、読み直さない
+        // まだ読んでいなければ、読み終わったときに出る。印・メモを書き換えている途中なら、読み直さない
         if self.data.is_some() {
-            if self.edit.is_none() {
+            if !self.note_changed(cx) {
                 self.load(window, cx);
             } else {
                 self.check_only();
@@ -343,10 +356,6 @@ impl LibraryPage {
         m::sort(&d.items, &mut rows, m::SORTS[self.sort].0);
         self.rows = Rc::new(rows);
         cx.notify();
-    }
-
-    fn item(&self, key: &str) -> Option<&Item> {
-        self.data.as_ref()?.items.iter().find(|it| it.key == key)
     }
 
     /// フォルダで探す（番号の鍵は、同じ作品のフォルダが 2 つあると重なるので、起動には使わない）
@@ -466,8 +475,9 @@ impl LibraryPage {
                         this.watch_play(window, cx);
                     }
                     Ok(Launch::Choose(list)) => {
-                        this.choose = Some((path, list));
-                        this.edit = None;
+                        if this.show_work(&path, window, cx) {
+                            this.choose = Some((path, list));
+                        }
                     }
                     Err(e) => this.status = Some((e, false)),
                 }
@@ -491,10 +501,98 @@ impl LibraryPage {
         .detach();
     }
 
+    // ---------- 作品を選ぶ ----------
+
+    fn selected_item(&self) -> Option<&Item> {
+        self.item_at(self.selected.as_deref()?)
+    }
+
+    /// 行・カードを押したとき
+    fn press(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((exists, is_archive)) = self.item_at(&path).map(|it| (it.exists, it.is_archive)) else {
+            return;
+        };
+        if let Some(picked) = &self.picked {
+            if exists {
+                let on = !picked.contains(&path);
+                self.pick(path, on, cx);
+            }
+        } else if self.patch_source.is_some() {
+            if exists && !is_archive {
+                self.toggle_patch(path, window, cx);
+            } else {
+                self.status = Some((
+                    "この作品には、パッチを当てられません（アーカイブのままか、フォルダが見つかりません）。".into(),
+                    false,
+                ));
+                cx.notify();
+            }
+        } else if self.selected.as_deref() == Some(path.as_str()) {
+            self.leave_work(window, cx);
+        } else {
+            self.show_work(&path, window, cx);
+        }
+    }
+
+    /// 作品の欄を一覧の下に出す。戻り値：出せたか（ほかの作品の欄を閉じられないときは、わけを知らせる）
+    fn show_work(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.selected.as_deref() == Some(path) {
+            return true;
+        }
+        if self.item_at(path).is_none() || !self.leave_work(window, cx) {
+            return false;
+        }
+        self.selected = Some(path.to_string());
+        // 前の操作の知らせは、もう要らない
+        self.status = None;
+        self.fill_note(window, cx);
+        cx.notify();
+        true
+    }
+
+    /// 選んでいる作品の欄を閉じる。書きかけの印・メモか、動いている処理があれば閉じずに知らせる
+    fn leave_work(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let why = if self.note_changed(cx) {
+            "印・メモをまだ保存していません。「印とメモを保存」か「元に戻す」を押してください。"
+        } else if self.saves.as_ref().is_some_and(|(_, p)| p.read(cx).busy()) || self.patch.as_ref().is_some_and(|(_, p)| p.read(cx).busy())
+        {
+            job::BUSY
+        } else {
+            ""
+        };
+        cx.notify();
+        if !why.is_empty() {
+            self.status = Some((why.into(), false));
+            return false;
+        }
+        self.selected = None;
+        self.choose = None;
+        self.close_side(window, cx);
+        true
+    }
+
+    /// セーブ・パッチの欄を閉じる（セーブの数や大きさが変わったかもしれないので、読み直す）
+    fn close_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (saves, patch) = (self.saves.take(), self.patch.take());
+        if saves.is_some() || patch.is_some() {
+            self.reopen(window, cx);
+        }
+    }
+
     // ---------- 片付ける ----------
 
+    /// 片付ける作品を選び始める
+    fn start_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picked.is_none() {
+            self.toggle_pick(window, cx);
+        }
+    }
+
     /// 片付ける作品を選び始める・やめる
-    fn toggle_pick(&mut self, cx: &mut Context<Self>) {
+    fn toggle_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picked.is_none() && !self.leave_work(window, cx) {
+            return;
+        }
         self.picked = match self.picked {
             Some(_) => None,
             None => Some(BTreeSet::new()),
@@ -583,19 +681,20 @@ impl LibraryPage {
         );
     }
 
-    /// 下の帯：選んだ数と「片付ける…」、または確かめる欄
+    /// 下の帯：選んだ数と「選んだ作品を片付ける…」、または確かめる欄
     fn remove_dock(&self, cx: &mut Context<Self>) -> Option<Div> {
         let picked = self.picked.as_ref()?;
         if let Some(p) = &self.asking {
             let (title, lines) = m::remove_ask(p);
-            let soft = p.paths.len() - p.hard.len();
+            let all = p.paths.len();
+            let soft = all - p.hard.len();
             return Some(
                 ui::confirm_box(title, &lines).child(
                     ui::buttons()
                         .when(p.hard.is_empty(), |d| {
                             d.child(
                                 Button::new("r-ok")
-                                    .label("片付ける")
+                                    .label(format!("{all} 作品をごみ箱へ送る"))
                                     .small()
                                     .primary()
                                     .on_click(cx.listener(|this, _, window, cx| this.remove(false, window, cx))),
@@ -605,7 +704,7 @@ impl LibraryPage {
                             d.when(soft > 0, |d| {
                                 d.child(
                                     Button::new("r-soft")
-                                        .label("ごみ箱へ送れるものだけ片付ける")
+                                        .label(format!("ごみ箱へ送れる {soft} 作品だけ片付ける"))
                                         .small()
                                         .primary()
                                         .on_click(cx.listener(|this, _, window, cx| this.remove(false, window, cx))),
@@ -613,7 +712,7 @@ impl LibraryPage {
                             })
                             .child(
                                 Button::new("r-hard")
-                                    .label("元に戻せないものも消す")
+                                    .label("元に戻せないものも含めて消す")
                                     .small()
                                     .on_click(cx.listener(|this, _, window, cx| this.remove(true, window, cx))),
                             )
@@ -632,17 +731,9 @@ impl LibraryPage {
             );
         }
         Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .p_3()
-                .rounded_md()
-                .border_1()
-                .border_color(ui::border())
-                .bg(ui::subtle())
+            ui::dock()
                 .child(div().flex_1().child(if picked.is_empty() {
-                    "片付ける作品にチェックを入れてください。セーブは退避してから、ごみ箱へ送ります。".to_string()
+                    "片付ける作品を選んでください。セーブは退避してから、ごみ箱へ送ります。".to_string()
                 } else {
                     format!("選んだ {} 作品", picked.len())
                 }))
@@ -654,24 +745,33 @@ impl LibraryPage {
                 )
                 .child(
                     Button::new("r-ask")
-                        .label("片付ける…")
+                        .label("選んだ作品を片付ける…")
                         .small()
                         .primary()
                         .disabled(picked.is_empty() || self.job.is_some())
                         .on_click(cx.listener(|this, _, window, cx| this.ask_remove(window, cx))),
+                )
+                .child(
+                    Button::new("r-stop")
+                        .label("やめる")
+                        .small()
+                        .ghost()
+                        .on_click(cx.listener(|this, _, window, cx| this.toggle_pick(window, cx))),
                 ),
         )
     }
 
     /// 片付ける作品を選んでいるときの、行のチェック
-    fn pick_box(&self, i: usize, it: &Item, cx: &mut Context<Self>) -> Option<Checkbox> {
+    fn pick_box(&self, i: usize, it: &Item, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let picked = self.picked.as_ref()?;
         let path = it.path.clone();
         Some(
-            Checkbox::new(("pick", i))
-                .checked(picked.contains(&it.path))
-                .disabled(!it.exists)
-                .on_click(cx.listener(move |this, on: &bool, _, cx| this.pick(path.clone(), *on, cx))),
+            ui::row_buttons(("pick-box", i)).child(
+                Checkbox::new(("pick", i))
+                    .checked(picked.contains(&it.path))
+                    .disabled(!it.exists)
+                    .on_click(cx.listener(move |this, on: &bool, _, cx| this.pick(path.clone(), *on, cx))),
+            ),
         )
     }
 
@@ -732,7 +832,7 @@ impl LibraryPage {
                 self.show_arrivals = false;
                 self.patch_source = Some(source);
                 self.patch = None;
-                // 作品がわからなければ、一覧で「パッチ」を押してもらう（toggle_patch が patch_source を使う）
+                // 作品がわからなければ、一覧で選んでもらう（toggle_patch が patch_source を使う）
                 if let Some(path) = path {
                     self.toggle_patch(path, window, cx);
                 }
@@ -747,7 +847,7 @@ impl LibraryPage {
         let name = source.rsplit(['\\', '/']).next().unwrap_or(source);
         Some(
             ui::notice(
-                format!("「{name}」を当てる作品の「パッチ」を押してください（まだ当てません。先に中を調べます）。"),
+                format!("「{name}」を当てる作品を、一覧から選んでください（まだ当てません。先に中を調べます）。"),
                 false,
             )
             .child(
@@ -769,49 +869,42 @@ impl LibraryPage {
 
     /// 作品（フォルダ path）のセーブの欄を開く・もう一度押すと閉じる
     fn toggle_saves(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((open, _)) = self.saves.take() {
-            // セーブを戻したかもしれないので、数を読み直す
-            self.reopen(window, cx);
-            if open == path {
-                cx.notify();
-                return;
-            }
+        let open = self.saves.as_ref().is_some_and(|(p, _)| *p == path);
+        if !open && !self.show_work(&path, window, cx) {
+            return;
         }
-        let Some(it) = self.item_at(&path) else { return };
-        let work = saves::Work {
-            path: path.clone(),
-            title: it.title.clone(),
-        };
-        let api = self.api.clone();
+        // 欄は 1 つずつ出す
+        self.close_side(window, cx);
+        cx.notify();
+        if open {
+            return;
+        }
+        let (api, work) = (self.api.clone(), path.clone());
         self.saves = Some((path, cx.new(|cx| SavesPanel::new(api, Some(work), window, cx))));
         cx.notify();
     }
 
     /// 作品（フォルダ path）のパッチの欄を開く・もう一度押すと閉じる
     fn toggle_patch(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((open, _)) = self.patch.take() {
-            // パッチで大きさが変わったかもしれないので、読み直す
-            self.reopen(window, cx);
-            if open == path {
-                cx.notify();
-                return;
-            }
-        }
-        let Some(it) = self.item_at(&path) else {
-            if self.patch_source.take().is_some() {
-                self.status = Some((
-                    "その作品が一覧にありません。「集め直す」を押してから、やり直してください。".into(),
-                    false,
-                ));
-                cx.notify();
-            }
+        if self.item_at(&path).is_none() && self.patch_source.take().is_some() {
+            self.status = Some((
+                "その作品が一覧にありません。「集め直す」を押してから、やり直してください。".into(),
+                false,
+            ));
+            cx.notify();
             return;
-        };
-        let work = saves::Work {
-            path: path.clone(),
-            title: it.title.clone(),
-        };
-        let api = self.api.clone();
+        }
+        let open = self.patch.as_ref().is_some_and(|(p, _)| *p == path);
+        if !open && !self.show_work(&path, window, cx) {
+            return;
+        }
+        // 欄は 1 つずつ出す
+        self.close_side(window, cx);
+        cx.notify();
+        if open {
+            return;
+        }
+        let (api, work) = (self.api.clone(), path.clone());
         let panel = cx.new(|cx| PatchPanel::new(api, work, window, cx));
         // 「届いたもの」から来たときは、そのアーカイブを調べ始める
         if let Some(source) = self.patch_source.take() {
@@ -823,38 +916,51 @@ impl LibraryPage {
 
     // ---------- 印とメモ ----------
 
-    fn open_editor(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.choose = None;
-        if self.edit.as_deref() == Some(key.as_str()) {
-            self.edit = None;
-            cx.notify();
-            return;
-        }
-        let Some(d) = &self.data else { return };
-        let Some(it) = d.items.iter().find(|it| it.key == key) else {
+    /// 選んでいる作品の印とメモを、欄に入れる
+    fn fill_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(d), Some(it)) = (&self.data, self.selected_item()) else {
             return;
         };
         let mut names = vec!["印なし".to_string()];
         names.extend(d.marks.iter().map(|(_, l)| l.clone()));
-        let selected = d.marks.iter().position(|(v, _)| *v == it.mark).map_or(0, |i| i + 1);
+        let row = d.marks.iter().position(|(v, _)| *v == it.mark).map_or(0, |i| i + 1);
         let memo = it.memo.clone();
-        self.edit_mark = Some(cx.new(|cx| SelectState::new(names, Some(IndexPath::new(selected)), window, cx)));
+        self.edit_mark = Some(cx.new(|cx| SelectState::new(names, Some(IndexPath::new(row)), window, cx)));
         self.memo.update(cx, |st, cx| st.set_value(memo, window, cx));
-        self.edit = Some(key);
         cx.notify();
     }
 
+    /// 欄の印（値。印なしは空）とメモ
+    fn note_fields(&self, cx: &App) -> (String, String) {
+        let marks = self.data.as_ref().map(|d| d.marks.as_slice()).unwrap_or_default();
+        let row = self.edit_mark.as_ref().and_then(|s| chosen_row(s, cx)).unwrap_or(0);
+        let mark = row.checked_sub(1).and_then(|i| marks.get(i));
+        (
+            mark.map(|(v, _)| v.clone()).unwrap_or_default(),
+            self.memo.read(cx).value().to_string(),
+        )
+    }
+
+    /// 印かメモを書き換えて、まだ保存していないか
+    fn note_changed(&self, cx: &App) -> bool {
+        let (Some(d), Some(it)) = (&self.data, self.selected_item()) else {
+            return false;
+        };
+        let (mark, memo) = self.note_fields(cx);
+        // 選ぶ欄にない印（古い保存のもの）は「印なし」と出るので、変えたとは見ない
+        let saved = if d.marks.iter().any(|(v, _)| *v == it.mark) {
+            it.mark.as_str()
+        } else {
+            ""
+        };
+        mark != saved || m::memo_text(&memo) != m::memo_text(&it.memo)
+    }
+
     fn save_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(key), Some(d)) = (self.edit.clone(), &self.data) else {
+        let Some(key) = self.selected_item().map(|it| it.key.clone()) else {
             return;
         };
-        let row = self.edit_mark.as_ref().and_then(|s| chosen_row(s, cx)).unwrap_or(0);
-        let mark = if row == 0 {
-            String::new()
-        } else {
-            d.marks.get(row - 1).map(|(v, _)| v.clone()).unwrap_or_default()
-        };
-        let memo = self.memo.read(cx).value().to_string();
+        let (mark, memo) = self.note_fields(cx);
         let api = self.api.clone();
         let (k, mk, me) = (key.clone(), mark.clone(), memo.clone());
         cx.spawn_in(window, async move |this, cx| {
@@ -867,7 +973,7 @@ impl LibraryPage {
                             it.mark = mark.clone();
                             it.memo = m::memo_text(&memo);
                         }
-                        this.edit = None;
+                        this.status = None;
                         this.refresh_counts(window, cx);
                         this.update_rows(cx);
                     }
@@ -881,17 +987,18 @@ impl LibraryPage {
 
     // ---------- 部品 ----------
 
+    /// 表紙（なければ頭文字）。大きさは決めておく（読み込みの前後で、行がずれない）
     fn cover(&self, it: &Item, w: Length, h: Length, font: f32) -> AnyElement {
+        // カードでは、カードの枠がそのまま表紙の枠になる
+        let framed = self.view == View::Table;
         match &it.cover_file {
             Some(p) => img(p.clone())
                 .image_cache(&self.covers)
                 .w(w)
                 .h(h)
                 .flex_none()
-                .rounded_md()
-                .border_1()
-                .border_color(ui::line())
-                .bg(ui::surface2())
+                .when(framed, |d| d.rounded_md().border_1().border_color(ui::line()))
+                .bg(ui::subtle())
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
             None => div()
@@ -901,10 +1008,8 @@ impl LibraryPage {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_md()
-                .border_1()
-                .border_color(ui::line())
-                .bg(ui::accent_soft())
+                .when(framed, |d| d.rounded_md().border_1().border_color(ui::line()))
+                .bg(ui::subtle())
                 .text_color(ui::faint_color())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(font))
@@ -913,122 +1018,38 @@ impl LibraryPage {
         }
     }
 
-    fn badges(&self, it: &Item) -> Vec<Div> {
+    /// 版と印の欄。札にするのは、することがあるもの・うまくいっていないものだけで、ほかは文字で出す
+    fn state(&self, it: &Item) -> Div {
         let a = m::as_state(it);
         let marks = self.data.as_ref().map(|d| d.marks.as_slice()).unwrap_or_default();
         let mark = m::mark_label(marks, &it.mark);
-        let mut out = Vec::new();
-        if !it.exists {
-            out.push(ui::tag(
-                "見つかりません（集め直してください）",
-                Some(ui::warn_soft()),
-                ui::warn(),
-                None,
-                false,
-            ));
-        }
-        if it.playing {
-            out.push(ui::tag("遊んでいます", Some(ui::accent_strong()), rgb(0xffffff), None, true));
-        }
-        if it.is_archive {
-            out.push(ui::tag("アーカイブ", Some(ui::line()), ui::muted(), None, false));
-        }
-        match a.key {
-            "new" => out.push(ui::tag(a.label, Some(ui::accent_soft()), ui::accent_strong(), None, true)),
-            "latest" => out.push(ui::tag(a.label, Some(ui::surface2()), ui::muted(), Some(ui::line()), false)),
-            "error" => out.push(ui::tag(a.label, Some(ui::warn_soft()), ui::warn(), None, false)),
-            "" => {}
-            _ => out.push(ui::tag(a.label, Some(ui::line()), ui::muted(), None, false)),
-        }
-        if a.patch {
-            out.push(ui::tag("翻訳あり", Some(ui::ok_soft()), ui::ok_color(), None, true));
-        }
-        if !mark.is_empty() {
-            let (fg, edge) = match it.mark.as_str() {
-                "playing" => (ui::accent_strong(), ui::accent()),
-                "cleared" => (ui::ok_color(), ui::ok_color()),
-                "dropped" => (ui::faint_color(), ui::line_strong()),
-                _ => (ui::text(), ui::line_strong()),
-            };
-            out.push(ui::tag(mark.to_string(), None, fg, Some(edge), false));
-        }
-        if let Some(p) = it.playnite.as_ref().filter(|p| !p.status.is_empty()) {
-            out.push(ui::tag(
-                format!("Playnite：{}", p.status),
-                None,
-                ui::muted(),
-                Some(ui::line_strong()),
-                false,
-            ));
-        }
-        out
+        let small = |t: &str| div().text_size(px(12.)).child(t.to_string());
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_2()
+            .when(!it.exists, |d| d.child(ui::warn_tag("見つかりません")))
+            .when(it.playing, |d| d.child(ui::todo_tag("遊んでいます")))
+            .map(|d| match a.key {
+                "" => d,
+                "new" => d.child(ui::todo_tag(a.label)),
+                "error" => d.child(ui::warn_tag(a.label)),
+                _ => d.child(ui::faint(a.label)),
+            })
+            .when(a.patch, |d| d.child(small("翻訳あり")))
+            .when(!mark.is_empty(), |d| d.child(small(mark)))
+            .children(
+                it.playnite
+                    .as_ref()
+                    .filter(|p| !p.status.is_empty())
+                    .map(|p| ui::faint(format!("Playnite：{}", p.status))),
+            )
     }
 
-    /// 作品のページ（DLsite か、お店の番号ならそのお店）・AS・ほかの画面へのリンク
-    fn links(&self, i: usize, it: &Item, cx: &mut Context<Self>) -> Div {
-        let mut row = div().flex().flex_wrap().gap_1();
-        if let Some((label, url)) = ludifolio_app::library::page_link(&it.code) {
-            row = row.child(
-                Button::new(("dlsite", i))
-                    .label(label)
-                    .xsmall()
-                    .ghost()
-                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
-            );
-        }
-        if let Some(url) = it.as_info.as_ref().and_then(|a| m::safe_url(&a.url)) {
-            row = row.child(
-                Button::new(("as", i))
-                    .label("AS")
-                    .xsmall()
-                    .ghost()
-                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
-            );
-        }
-        if m::as_state(it).key == "new" {
-            row = row.child(
-                Button::new(("to-updates", i))
-                    .label("更新の画面へ")
-                    .xsmall()
-                    .ghost()
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate("updates".into())))),
-            );
-        }
-        if !it.is_archive && it.exists {
-            let path = it.path.clone();
-            let open = self.saves.as_ref().is_some_and(|(p, _)| *p == it.path);
-            row = row.child(
-                Button::new(("saves", i))
-                    .label(if open { "セーブを閉じる" } else { "セーブ" })
-                    .xsmall()
-                    .ghost()
-                    .on_click(cx.listener(move |this, _, window, cx| this.toggle_saves(path.clone(), window, cx))),
-            );
-            let path = it.path.clone();
-            let open = self.patch.as_ref().is_some_and(|(p, _)| *p == it.path);
-            row = row.child(
-                Button::new(("patch", i))
-                    .label(if open { "パッチを閉じる" } else { "パッチ" })
-                    .xsmall()
-                    .ghost()
-                    .on_click(cx.listener(move |this, _, window, cx| this.toggle_patch(path.clone(), window, cx))),
-            );
-        }
-        if !it.code.is_empty() {
-            let route = format!("dedupe?code={}", crate::api::encode(&it.code));
-            row = row.child(
-                Button::new(("to-dedupe", i))
-                    .label("重なりを見る")
-                    .xsmall()
-                    .ghost()
-                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(Navigate(route.clone())))),
-            );
-        }
-        row
-    }
-
-    fn actions(&self, i: usize, it: &Item, cx: &mut Context<Self>) -> Div {
-        let mut row = div().flex().flex_wrap().gap_1();
+    /// 起動とフォルダ（ほかの操作は、行を押すと一覧の下に出る）
+    fn actions(&self, i: usize, it: &Item, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut row = ui::row_buttons(("actions", i));
         if !it.is_archive && it.exists {
             let path = it.path.clone();
             row = row.child(
@@ -1042,46 +1063,50 @@ impl LibraryPage {
             let path = it.path.clone();
             row = row.child(
                 Button::new(("folder", i))
-                    .label("フォルダ")
+                    .icon(IconName::FolderOpen)
+                    .tooltip("フォルダを開く")
+                    .accessibility_label("フォルダを開く")
                     .small()
+                    .ghost()
                     .on_click(cx.listener(move |this, _, window, cx| this.open_folder(path.clone(), window, cx))),
             );
         }
-        let key = it.key.clone();
-        let editing = self.edit.as_deref() == Some(it.key.as_str());
-        row.child(
-            Button::new(("note", i))
-                .label("印・メモ")
-                .small()
-                .when(editing, |b| b.primary())
-                .on_click(cx.listener(move |this, _, window, cx| this.open_editor(key.clone(), window, cx))),
-        )
+        row
     }
 
     fn small_faint(text: impl Into<SharedString>) -> Div {
-        div().text_size(px(12.)).text_color(ui::faint_color()).truncate().child(text.into())
+        ui::faint(text).truncate()
+    }
+
+    /// 遊んだ日と時間（まだ遊んでいなければ出さない）
+    fn played(it: &Item, now: NaiveDateTime) -> Option<Div> {
+        let p = it.playnite.as_ref().filter(|p| !p.never())?;
+        Some(Self::small_faint(m::played_text(p, now)))
+    }
+
+    /// 一覧の行・カードの、押せる外側
+    fn work_box(&self, id: &'static str, i: usize, it: &Item, cx: &mut Context<Self>) -> Stateful<Div> {
+        let on = match &self.picked {
+            Some(p) => p.contains(&it.path),
+            None => self.selected.as_deref() == Some(it.path.as_str()),
+        };
+        let path = it.path.clone();
+        ui::click_row((id, i), on)
+            .aria_label(it.title.clone())
+            .when(!it.exists, |d| d.opacity(0.6))
+            .on_click(cx.listener(move |this, _, window, cx| this.press(path.clone(), window, cx)))
     }
 
     // ---------- 表 ----------
 
     fn table_head(picking: bool) -> Div {
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .px_2()
-            .py_1()
-            .border_b_1()
-            .border_color(ui::line_strong())
-            .text_size(px(12.))
-            .text_color(ui::muted())
-            .font_weight(FontWeight::SEMIBOLD)
+        ui::table_head()
             .when(picking, |d| d.child(div().w(px(16.)).flex_none()))
             .child(div().w(px(64.)).flex_none())
             .child(div().flex_1().child("作品"))
-            .child(div().w(px(130.)).flex_none().child("AS・印"))
-            .child(div().w(px(190.)).flex_none().child("大きさ・セーブ"))
-            .child(div().w(px(180.)).flex_none())
+            .child(div().w(px(STATE_W)).flex_none().child("版・印"))
+            .child(div().w(px(FACTS_W)).flex_none().child("大きさ・セーブ"))
+            .child(div().w(px(ACTIONS_W)).flex_none())
     }
 
     fn table_row(&self, i: usize, now: NaiveDateTime, cx: &mut Context<Self>) -> AnyElement {
@@ -1089,19 +1114,15 @@ impl LibraryPage {
             return div().into_any_element();
         };
         let facts = div()
-            .w(px(190.))
+            .w(px(FACTS_W))
             .flex_none()
             .flex()
             .flex_col()
             .text_size(px(12.))
-            .child(div().child(if it.size >= 0 { m::size_text(it.size) } else { "—".into() }))
-            .child(match &it.saves {
-                Some(s) => div().child(format!("セーブ {}", m::save_text(s, now))),
-                None => Self::small_faint("セーブなし"),
-            })
-            .children(it.playnite.as_ref().map(|p| Self::small_faint(m::played_text(p, now))));
-        div()
-            .id(("row", i))
+            .when(it.size >= 0, |d| d.child(m::size_text(it.size)))
+            .children(it.saves.as_ref().map(|s| div().child(format!("セーブ {}", m::save_text(s, now)))))
+            .children(Self::played(it, now));
+        self.work_box("row", i, it, cx)
             .h(px(ROW_H))
             .w_full()
             .flex()
@@ -1110,26 +1131,30 @@ impl LibraryPage {
             .px_2()
             .border_b_1()
             .border_color(ui::line())
-            .when(!it.exists, |d| d.opacity(0.6))
             .children(self.pick_box(i, it, cx))
-            .child(self.cover(it, px(64.).into(), px(48.).into(), 18.))
+            .child(self.cover(it, px(64.).into(), px(48.).into(), 16.))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
                     .child(div().font_weight(FontWeight::SEMIBOLD).truncate().child(it.title.clone()))
-                    .child(Self::small_faint(m::sub_line(it)))
+                    .children(Some(m::sub_line(it)).filter(|s| !s.is_empty()).map(Self::small_faint))
                     .when(!it.memo.is_empty(), |d| {
                         d.child(div().text_size(px(12.)).truncate().child(it.memo.clone()))
-                    })
-                    .child(self.links(i, it, cx)),
+                    }),
             )
-            .child(div().w(px(130.)).flex_none().flex().flex_wrap().gap_1().children(self.badges(it)))
+            .child(self.state(it).w(px(STATE_W)).flex_none())
             .child(facts)
-            .child(div().w(px(180.)).flex_none().child(self.actions(i, it, cx)))
+            .child(
+                div()
+                    .w(px(ACTIONS_W))
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .child(self.actions(i, it, cx)),
+            )
             .into_any_element()
     }
 
@@ -1139,51 +1164,52 @@ impl LibraryPage {
         let Some(it) = self.data.as_ref().and_then(|d| d.items.get(self.rows[i])) else {
             return div().flex_1().into_any_element();
         };
-        let size = if it.size >= 0 {
-            m::size_text(it.size)
-        } else {
-            "大きさ —".into()
-        };
-        let saves = it
-            .saves
-            .as_ref()
-            .map(|s| format!(" ・ セーブ {}", m::save_text(s, now)))
-            .unwrap_or_default();
-        div()
+        let mut facts = Vec::new();
+        if it.size >= 0 {
+            facts.push(m::size_text(it.size));
+        }
+        if let Some(s) = &it.saves {
+            facts.push(format!("セーブ {}", m::save_text(s, now)));
+        }
+        self.work_box("card", i, it, cx)
             .flex_1()
             .min_w_0()
             .h_full()
             .flex()
             .flex_col()
-            .rounded_lg()
+            .rounded_md()
             .border_1()
             .border_color(ui::line())
             .overflow_hidden()
-            .when(!it.exists, |d| d.opacity(0.6))
-            .child(self.cover(it, relative(1.).into(), px(170.).into(), 40.))
+            .child(self.cover(it, relative(1.).into(), px(170.).into(), 22.))
             .child(
                 div()
+                    .flex_1()
                     .flex()
                     .flex_col()
                     .gap_1()
                     .p_3()
                     .min_h_0()
                     .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .children(self.pick_box(i, it, cx))
-                            .child(div().font_weight(FontWeight::SEMIBOLD).line_clamp(2).child(it.title.clone())),
+                        div().flex().gap_2().children(self.pick_box(i, it, cx)).child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .line_clamp(2)
+                                .text_ellipsis()
+                                .child(it.title.clone()),
+                        ),
                     )
-                    .child(Self::small_faint(m::sub_line(it)))
-                    .child(div().flex().flex_wrap().gap_1().children(self.badges(it)))
-                    .child(Self::small_faint(format!("{size}{saves}")))
-                    .children(it.playnite.as_ref().map(|p| Self::small_faint(m::played_text(p, now))))
+                    .children(Some(m::sub_line(it)).filter(|s| !s.is_empty()).map(Self::small_faint))
+                    .child(self.state(it))
+                    .when(!facts.is_empty(), |d| d.child(Self::small_faint(facts.join(" ・ "))))
+                    .children(Self::played(it, now))
                     .when(!it.memo.is_empty(), |d| {
                         d.child(div().text_size(px(12.)).truncate().child(it.memo.clone()))
                     })
-                    .child(self.actions(i, it, cx))
-                    .child(self.links(i, it, cx)),
+                    .child(div().flex_1())
+                    .child(self.actions(i, it, cx).justify_between()),
             )
             .into_any_element()
     }
@@ -1205,110 +1231,209 @@ impl LibraryPage {
             .into_any_element()
     }
 
-    // ---------- 一覧の上の欄 ----------
+    // ---------- 選んでいる作品の欄 ----------
 
-    fn editor(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let it = self.item(self.edit.as_deref()?)?;
+    /// 作品のページ（DLsite か、お店の番号ならそのお店）・AS・ほかの画面へのリンクと、セーブ・パッチのボタン
+    fn work_buttons(&self, it: &Item, cx: &mut Context<Self>) -> Div {
+        let mut row = ui::buttons();
+        if !it.is_archive && it.exists {
+            let path = it.path.clone();
+            row = row.child(
+                Button::new("w-saves")
+                    .label(if self.saves.is_some() {
+                        "セーブの欄を閉じる"
+                    } else {
+                        "セーブを退避・戻す…"
+                    })
+                    .small()
+                    .on_click(cx.listener(move |this, _, window, cx| this.toggle_saves(path.clone(), window, cx))),
+            );
+            let path = it.path.clone();
+            row = row.child(
+                Button::new("w-patch")
+                    .label(if self.patch.is_some() {
+                        "パッチの欄を閉じる"
+                    } else {
+                        "パッチを当てる…"
+                    })
+                    .small()
+                    .on_click(cx.listener(move |this, _, window, cx| this.toggle_patch(path.clone(), window, cx))),
+            );
+        }
+        if let Some((label, url)) = ludifolio_app::library::page_link(&it.code) {
+            row = row.child(
+                Button::new("w-page")
+                    .label(label)
+                    .small()
+                    .ghost()
+                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
+            );
+        }
+        if let Some(url) = it.as_info.as_ref().and_then(|a| m::safe_url(&a.url)) {
+            row = row.child(
+                Button::new("w-as")
+                    .label("AS のスレッド")
+                    .small()
+                    .ghost()
+                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
+            );
+        }
+        if m::as_state(it).key == "new" {
+            row = row.child(
+                Button::new("w-updates")
+                    .label("更新の画面へ")
+                    .small()
+                    .ghost()
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate("updates".into())))),
+            );
+        }
+        if !it.code.is_empty() {
+            let route = format!("dedupe?code={}", crate::api::encode(&it.code));
+            row = row.child(
+                Button::new("w-dedupe")
+                    .label("重なりを見る")
+                    .small()
+                    .ghost()
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(Navigate(route.clone())))),
+            );
+        }
+        row
+    }
+
+    /// 印とメモの欄
+    fn note_row(&self, cx: &mut Context<Self>) -> Div {
+        let changed = self.note_changed(cx);
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .when_some(self.edit_mark.as_ref(), |d, st| {
+                d.child(div().w(px(140.)).flex_none().child(Select::new(st)))
+            })
+            .child(div().flex_1().min_w_0().child(Input::new(&self.memo)))
+            .child(
+                Button::new("note-save")
+                    .label("印とメモを保存")
+                    .when(changed, |b| b.primary())
+                    .disabled(!changed)
+                    .on_click(cx.listener(|this, _, window, cx| this.save_note(window, cx))),
+            )
+            .child(
+                Button::new("note-undo")
+                    .label("元に戻す")
+                    .ghost()
+                    .disabled(!changed)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.status = None;
+                        this.fill_note(window, cx);
+                    })),
+            )
+    }
+
+    /// 起動する exe を選ぶ
+    fn chooser(&self, path: &str, list: &[String], cx: &mut Context<Self>) -> Div {
+        ui::buttons()
+            .child("起動する exe を選んでください（次からはこれを起動します）")
+            .children(list.iter().enumerate().map(|(i, exe)| {
+                let (path, exe2) = (path.to_string(), exe.clone());
+                Button::new(("choose", i))
+                    .label(exe.clone())
+                    .small()
+                    .on_click(cx.listener(move |this, _, window, cx| this.launch(path.clone(), exe2.clone(), window, cx)))
+            }))
+            .child(
+                Button::new("choose-close")
+                    .label("起動をやめる")
+                    .small()
+                    .ghost()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.choose = None;
+                        cx.notify();
+                    })),
+            )
+    }
+
+    /// 一覧の下の欄：選んでいる作品のリンク・セーブ・パッチ・印とメモ。
+    /// セーブとパッチの一覧は長くなるので、欄の中でスクロールする（一覧が見えなくならないように）
+    fn work_panel(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let it = self.selected_item()?;
+        let side = |id: &'static str, panel: AnyElement| div().id(id).max_h(px(300.)).overflow_y_scroll().child(panel);
         Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .p_2()
-                .rounded_md()
-                .border_1()
-                .border_color(ui::border())
-                .bg(ui::subtle())
-                .child(format!("「{}」の印とメモ", it.title))
-                .when_some(self.edit_mark.as_ref(), |d, st| d.child(div().w(px(160.)).child(Select::new(st))))
-                .child(div().flex_1().min_w(px(240.)).child(Input::new(&self.memo)))
+            ui::panel()
+                .flex_none()
                 .child(
-                    Button::new("note-save")
-                        .label("保存")
-                        .small()
-                        .primary()
-                        .on_click(cx.listener(|this, _, window, cx| this.save_note(window, cx))),
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(it.title.clone()))
+                                .child(Self::small_faint(it.path.clone())),
+                        )
+                        .child(
+                            Button::new("work-close")
+                                .icon(IconName::Close)
+                                .tooltip("閉じる")
+                                .accessibility_label("作品の欄を閉じる")
+                                .small()
+                                .ghost()
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.leave_work(window, cx);
+                                })),
+                        ),
                 )
-                .child(
-                    Button::new("note-close")
-                        .label("やめる")
-                        .small()
-                        .ghost()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.edit = None;
-                            cx.notify();
-                        })),
-                ),
+                .when(!it.exists, |d| {
+                    d.child(
+                        div()
+                            .text_color(ui::warn())
+                            .child("フォルダが見つかりません。動かしたか消したあとなら、「集め直す」を押すと一覧に反映します。"),
+                    )
+                })
+                .child(self.work_buttons(it, cx))
+                .map(|d| match (&self.choose, &self.saves, &self.patch) {
+                    (Some((path, list)), _, _) => d.child(self.chooser(path, list, cx)),
+                    (_, Some((_, p)), _) => d.child(side("saves-panel", p.clone().into_any_element())),
+                    (_, _, Some((_, p))) => d.child(side("patch-panel", p.clone().into_any_element())),
+                    _ => d.child(self.note_row(cx)),
+                }),
         )
     }
 
-    fn chooser(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let (path, list) = self.choose.as_ref()?;
-        let it = self.item_at(path)?;
-        Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .p_2()
-                .rounded_md()
-                .border_1()
-                .border_color(ui::border())
-                .bg(ui::subtle())
-                .child(format!(
-                    "「{}」で起動する exe を選んでください（次からはこれを起動します）",
-                    it.title
-                ))
-                .children(list.iter().enumerate().map(|(i, exe)| {
-                    let (path, exe2) = (path.clone(), exe.clone());
-                    Button::new(("choose", i))
-                        .label(exe.clone())
-                        .small()
-                        .on_click(cx.listener(move |this, _, window, cx| this.launch(path.clone(), exe2.clone(), window, cx)))
-                }))
-                .child(
-                    Button::new("choose-close")
-                        .label("やめる")
-                        .small()
-                        .ghost()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.choose = None;
-                            cx.notify();
-                        })),
-                ),
-        )
-    }
+    // ---------- 一覧の上 ----------
 
     fn head(&self, d: &Data, cx: &mut Context<Self>) -> Div {
         let meta = d
             .scanned_at
             .map(|t| {
                 format!(
-                    "{} 作品 ・ {} に集めました",
-                    d.items.len(),
+                    "{}（{} に集めました）",
+                    m::count_text(self.rows.len(), d.items.len()),
                     m::when_text(Some(t), Local::now().naive_local())
                 )
             })
             .unwrap_or_default();
+        let n = self.arrivals.read(cx).count();
+        // 届いたものがあれば目立たせる。ほかに主なボタンが出ている間は、ふつうのボタンにする
+        let busy_side = self.add.is_some() || self.picked.is_some() || self.saves.is_some() || self.patch.is_some();
+        let stand_out = n > 0 && !self.show_arrivals && !busy_side && d.scanned_at.is_some();
         div()
             .flex()
             .items_center()
             .gap_2()
             .child(ui::page_head("ライブラリ", meta))
             .child(div().flex_1())
-            .child({
-                let n = self.arrivals.read(cx).count();
+            .child(
                 Button::new("arrivals")
                     .label(match (self.show_arrivals, n) {
                         (true, _) => "届いたものを閉じる".to_string(),
                         (false, 0) => "届いたもの".to_string(),
                         (false, n) => format!("届いたもの（{n}）"),
                     })
-                    .when(!self.show_arrivals && n > 0, |b| b.primary())
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_arrivals(window, cx)))
-            })
+                    .when(stand_out, |b| b.primary())
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_arrivals(window, cx))),
+            )
             .child(
                 Button::new("add-work")
                     .label(if self.add.is_some() {
@@ -1319,24 +1444,29 @@ impl LibraryPage {
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_add(window, cx))),
             )
             .when(d.scanned_at.is_some(), |h| {
+                let page = cx.entity();
                 h.child(
-                    Button::new("get-covers")
-                        .label("表紙を取る")
-                        .on_click(cx.listener(|this, _, window, cx| this.get_covers(window, cx))),
-                )
-                .child(
-                    Button::new("clean-up")
-                        .label(if self.picked.is_some() {
-                            "片付けをやめる"
-                        } else {
-                            "片付ける…"
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_pick(cx))),
-                )
-                .child(
                     Button::new("collect-again")
                         .label("集め直す")
                         .on_click(cx.listener(|this, _, window, cx| this.collect(window, cx))),
+                )
+                // たまにしか使わないもの
+                .child(
+                    Button::new("other")
+                        .icon(IconName::Ellipsis)
+                        .tooltip("ほかの操作")
+                        .accessibility_label("ほかの操作")
+                        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                            let (covers, clean) = (page.clone(), page.clone());
+                            menu.item(
+                                PopupMenuItem::new("表紙を取る")
+                                    .on_click(move |_, window, cx| covers.update(cx, |p, cx| p.get_covers(window, cx))),
+                            )
+                            .item(
+                                PopupMenuItem::new("作品を片付ける…")
+                                    .on_click(move |_, window, cx| clean.update(cx, |p, cx| p.start_pick(window, cx))),
+                            )
+                        }),
                 )
             })
     }
@@ -1361,37 +1491,50 @@ impl LibraryPage {
         }
         if !d.as_received {
             out.push(ui::faint(
-                "AS の結果はまだありません（「更新」の画面で「AS で更新を調べる」を押すと、新しい版・翻訳の有無が出ます）。",
+                "新しい版と翻訳の有無は、「更新」の画面で「AS で更新を調べる」を押すと出ます。",
             ));
         }
         out
     }
 
-    fn tools(&self, d: &Data, cx: &mut Context<Self>) -> Div {
-        let view_button = |id: &'static str, label: &'static str, v: View, cx: &mut Context<Self>| {
-            Button::new(id)
-                .label(label)
-                .small()
-                .when(self.view == v, |b| b.primary())
-                .when(self.view != v, |b| b.ghost())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.view = v;
-                    this.scroll.scroll_to_item(0, ScrollStrategy::Top);
-                    cx.notify();
-                }))
-        };
+    fn tools(&self, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
-            .flex_wrap()
             .items_center()
             .gap_2()
-            .child(div().w(px(220.)).child(Input::new(&self.search)))
-            .child(div().w(px(200.)).child(Select::new(&self.show_select)))
-            .when_some(self.mark_select.as_ref(), |t, st| t.child(div().w(px(200.)).child(Select::new(st))))
-            .child(div().w(px(220.)).child(Select::new(&self.sort_select)))
-            .child(view_button("view-table", "表", View::Table, cx))
-            .child(view_button("view-cards", "カード", View::Cards, cx))
-            .child(ui::faint(m::count_text(self.rows.len(), d.items.len())))
+            .child(div().flex_1().min_w(px(120.)).child(Input::new(&self.search)))
+            .child(div().w(px(190.)).flex_none().child(Select::new(&self.show_select)))
+            .when_some(self.mark_select.as_ref(), |t, st| {
+                t.child(div().w(px(150.)).flex_none().child(Select::new(st)))
+            })
+            .child(div().w(px(180.)).flex_none().child(Select::new(&self.sort_select)))
+            .child(
+                ToggleGroup::new("view")
+                    .segmented()
+                    .single()
+                    .child(
+                        Toggle::new("view-table")
+                            .icon(IconName::List)
+                            .tooltip("表で並べる")
+                            .checked(self.view == View::Table),
+                    )
+                    .child(
+                        Toggle::new("view-cards")
+                            .icon(IconName::LayoutGrid)
+                            .tooltip("カードで並べる")
+                            .checked(self.view == View::Cards),
+                    )
+                    .on_click(cx.listener(|this, on: &Vec<bool>, _, cx| {
+                        // 今の並べ方をもう一度押したとき（どちらも外れる）は、そのまま
+                        this.view = match on.as_slice() {
+                            [true, _] => View::Table,
+                            [_, true] => View::Cards,
+                            _ => return,
+                        };
+                        this.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        cx.notify();
+                    })),
+            )
     }
 
     fn list(&self, d: &Data, cx: &mut Context<Self>) -> AnyElement {
@@ -1402,7 +1545,7 @@ impl LibraryPage {
             } else {
                 "当てはまる作品はありません。言葉や絞り込みを変えてください。"
             };
-            return div().p_4().child(ui::help(text)).into_any_element();
+            return div().flex_1().py_4().child(ui::help(text)).into_any_element();
         }
         match self.view {
             View::Table => div()
@@ -1459,7 +1602,7 @@ impl Render for LibraryPage {
                 .child(ui::page_head("ライブラリ", ""))
                 .map(|r| match &self.load_error {
                     Some(e) => r.child(ui::error_text(e.clone())).child(
-                        div().child(
+                        ui::buttons().child(
                             Button::new("reload")
                                 .label("読み直す")
                                 .on_click(cx.listener(|this, _, window, cx| this.load(window, cx))),
@@ -1489,71 +1632,38 @@ impl Render for LibraryPage {
                     .max_h(px(420.))
                     .overflow_y_scroll()
                     .child(panel.clone())
-            }))
+            }));
+        // 知らせは一覧の下に出す（上に出すと、押した行がずれる）
+        let messages = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_2()
             .children(self.job.as_ref().map(|j| job::bar(j, cx)))
             .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)));
         if d.scanned_at.is_none() {
             return root
+                .child(ui::help(
+                    "設定のゲームフォルダから、持っている作品を集めます（番号のない作品やアーカイブも入ります）。",
+                ))
                 .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .p_4()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(ui::line())
-                        .child(ui::help(
-                            "まだ作品を集めていません。「作品を集める」で、設定のゲームフォルダから持っている作品を集めます（番号のない作品やアーカイブも入ります）。",
-                        ))
-                        .child(div().child(Button::new("collect").label("作品を集める").primary().on_click(
-                            cx.listener(|this, _, window, cx| this.collect(window, cx)),
-                        ))),
+                    ui::buttons().child(
+                        Button::new("collect")
+                            .label("作品を集める")
+                            .primary()
+                            .disabled(self.job.is_some())
+                            .on_click(cx.listener(|this, _, window, cx| this.collect(window, cx))),
+                    ),
                 )
+                .child(messages)
                 .into_any_element();
         }
         root.children(Self::notes(d))
-            .child(self.tools(d, cx))
+            .child(self.tools(cx))
             .children(self.only_bar(d, cx))
-            .children(self.editor(cx))
-            .children(self.chooser(cx))
-            .children(self.patch.as_ref().map(|(path, panel)| {
-                let path = path.clone();
-                div()
-                    .id("patch-panel")
-                    .flex_none()
-                    .max_h(px(360.))
-                    .overflow_y_scroll()
-                    .child(panel.clone())
-                    .child(
-                        ui::buttons().mt_1().child(
-                            Button::new("patch-close")
-                                .label("閉じる")
-                                .xsmall()
-                                .ghost()
-                                .on_click(cx.listener(move |this, _, window, cx| this.toggle_patch(path.clone(), window, cx))),
-                        ),
-                    )
-            }))
-            .children(self.saves.as_ref().map(|(path, panel)| {
-                let path = path.clone();
-                div()
-                    .id("saves-panel")
-                    .flex_none()
-                    .max_h(px(380.))
-                    .overflow_y_scroll()
-                    .child(panel.clone())
-                    .child(
-                        ui::buttons().mt_1().child(
-                            Button::new("saves-close")
-                                .label("閉じる")
-                                .xsmall()
-                                .ghost()
-                                .on_click(cx.listener(move |this, _, window, cx| this.toggle_saves(path.clone(), window, cx))),
-                        ),
-                    )
-            }))
             .child(self.list(d, cx))
+            .when(self.job.is_some() || self.status.is_some(), |r| r.child(messages))
+            .children(self.work_panel(cx))
             .children(self.remove_dock(cx))
             .into_any_element()
     }
@@ -1718,36 +1828,48 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn note_editor_saves_mark_and_memo(cx: &mut TestAppContext) {
+    fn note_is_saved_from_the_panel_of_the_pressed_work(cx: &mut TestAppContext) {
         let (api, w, page) = page_with_games(cx, "gui-library-note");
         collect(cx, w, &page);
-        let key = key_of(cx, &page, HOUSE);
+        let (house, garden) = (path_of(cx, &page, HOUSE), path_of(cx, &page, GARDEN));
+        let selected = |cx: &mut TestAppContext| read(cx, &page, |p| p.selected.clone());
 
-        // 押すと開き、もう一度押すと閉じる
-        act(cx, w, &page, |p, window, cx| p.open_editor(key.clone(), window, cx));
-        assert_eq!(read(cx, &page, |p| p.edit.clone()), Some(key.clone()));
-        act(cx, w, &page, |p, window, cx| p.open_editor(key.clone(), window, cx));
-        assert!(read(cx, &page, |p| p.edit.is_none()));
+        // 行を押すと欄が開き、もう一度押すと閉じる
+        act(cx, w, &page, |p, window, cx| p.press(house.clone(), window, cx));
+        assert_eq!(selected(cx), Some(house.clone()));
+        act(cx, w, &page, |p, window, cx| p.press(house.clone(), window, cx));
+        assert_eq!(selected(cx), None);
 
-        // 印（選ぶ欄の 0 は「印なし」）とメモを付けて保存する
-        act(cx, w, &page, |p, window, cx| p.open_editor(key.clone(), window, cx));
+        // 印（選ぶ欄の 0 は「印なし」）とメモを書き換える。保存するまでは、ほかの作品を押しても移らない
+        act(cx, w, &page, |p, window, cx| p.press(house.clone(), window, cx));
         let row = read(cx, &page, |p| {
             p.data.as_ref().unwrap().marks.iter().position(|(v, _)| v == "playing").unwrap() + 1
         });
         act(cx, w, &page, |p, window, cx| {
+            assert!(!p.note_changed(cx));
             let mark = p.edit_mark.clone().expect("印の欄");
             mark.update(cx, |st, cx| st.set_selected_index(Some(IndexPath::new(row)), window, cx));
             p.memo.update(cx, |st, cx| st.set_value("2 章の途中", window, cx));
-            p.save_note(window, cx);
+            p.press(garden.clone(), window, cx);
         });
-        assert!(read(cx, &page, |p| p.edit.is_none()));
-        let (mark, memo) = read(cx, &page, |p| {
-            let it = p.item(&key).unwrap();
-            (it.mark.clone(), it.memo.clone())
+        assert_eq!(selected(cx), Some(house.clone()));
+        let (text, ok) = read(cx, &page, |p| p.status.clone()).expect("知らせがある");
+        assert!(!ok && text.contains("まだ保存していません"), "{text}");
+
+        act(cx, w, &page, |p, window, cx| p.save_note(window, cx));
+        assert!(page.read_with(cx, |p, cx| !p.note_changed(cx) && p.status.is_none()));
+        let (key, mark, memo) = read(cx, &page, |p| {
+            let it = p.item_at(&house).unwrap();
+            (it.key.clone(), it.mark.clone(), it.memo.clone())
         });
         assert_eq!((mark.as_str(), memo.as_str()), ("playing", "2 章の途中"));
         let saved = api.library().unwrap().items.into_iter().find(|i| i.key == key).unwrap();
         assert_eq!((saved.mark.as_str(), saved.memo.as_str()), ("playing", "2 章の途中"));
+
+        // 保存したら、ほかの作品へ移れて、欄の中身も入れ替わる
+        act(cx, w, &page, |p, window, cx| p.press(garden.clone(), window, cx));
+        assert_eq!(selected(cx), Some(garden));
+        assert!(page.read_with(cx, |p, cx| p.note_fields(cx) == (String::new(), String::new())));
 
         // 印で絞る（「印なし」は 1 番目）
         let select = read(cx, &page, |p| p.mark_select.clone().expect("印の絞り込み"));
@@ -1787,7 +1909,7 @@ mod tests {
         choose(cx, marks);
         assert_eq!(read(cx, &page, |p| p.mark.clone()), "playnite:Beaten");
         assert_eq!(shown(cx, &page), vec![HOUSE.to_string()]);
-        act(cx, w, &page, |p, _, cx| p.toggle_pick(cx));
+        act(cx, w, &page, |p, window, cx| p.start_pick(window, cx));
         act(cx, w, &page, |p, _, cx| p.pick_shown(cx));
         assert_eq!(read(cx, &page, |p| p.picked.as_ref().unwrap().len()), 1);
 
@@ -1805,14 +1927,15 @@ mod tests {
         let (house, garden) = (path_of(cx, &page, HOUSE), path_of(cx, &page, GARDEN));
         write(&Path::new(&house).join("save").join("1.sav"), "s");
 
-        // 選んで「片付ける…」を押すと、確かめる欄が出る。選び直すと消える
-        act(cx, w, &page, |p, _, cx| p.toggle_pick(cx));
+        // 選んで「選んだ作品を片付ける…」を押すと、確かめる欄が出る。行を押して選び直すと消える
+        act(cx, w, &page, |p, window, cx| p.start_pick(window, cx));
         act(cx, w, &page, |p, _, cx| p.pick_shown(cx));
         assert_eq!(read(cx, &page, |p| p.picked.as_ref().unwrap().len()), 2);
         act(cx, w, &page, |p, window, cx| p.ask_remove(window, cx));
         assert_eq!(read(cx, &page, |p| p.asking.as_ref().map(|a| a.paths.len())), Some(2));
-        act(cx, w, &page, |p, _, cx| p.pick(garden.clone(), false, cx));
-        assert!(read(cx, &page, |p| p.asking.is_none()));
+        act(cx, w, &page, |p, window, cx| p.press(garden.clone(), window, cx));
+        assert!(read(cx, &page, |p| p.asking.is_none() && p.selected.is_none()));
+        assert_eq!(read(cx, &page, |p| p.picked.as_ref().unwrap().len()), 1);
 
         // 確かめてから消す。セーブは退避され、一覧から外れる
         act(cx, w, &page, |p, window, cx| p.ask_remove(window, cx));
@@ -1876,12 +1999,12 @@ mod tests {
         assert!(read(cx, &page, |p| !p.show_arrivals && p.patch_source.is_none()));
         assert_eq!(std::fs::read_to_string(Path::new(&house).join("Game.exe")).unwrap(), "x");
 
-        // わからなければ、一覧で「パッチ」を押した作品に使う
+        // わからなければ、一覧で押した作品に使う
         let choice = ArrivalChoice::Patch { source, path: None };
         act(cx, w, &page, |p, window, cx| p.take_arrival(choice, window, cx));
         assert!(read(cx, &page, |p| p.patch.is_none() && p.patch_source.is_some()));
         let garden = path_of(cx, &page, GARDEN);
-        act(cx, w, &page, |p, window, cx| p.toggle_patch(garden.clone(), window, cx));
+        act(cx, w, &page, |p, window, cx| p.press(garden.clone(), window, cx));
         let (open, panel) = read(cx, &page, |p| p.patch.clone()).expect("パッチの欄");
         assert_eq!(open, garden);
         wait_until(cx, &panel, |p| !p.busy());
@@ -1910,7 +2033,8 @@ mod tests {
         assert!(ok && text.contains("起動しました"), "{text}");
         assert!(read(cx, &page, |p| p.item_at(&house).unwrap().playing));
 
-        // 2 つあれば選ばせ、選んだら起動する
+        // 2 つあれば、その作品の欄を開いて選ばせ（ほかの作品のセーブの欄は閉じる）、選んだら起動する
+        act(cx, w, &page, |p, window, cx| p.toggle_saves(house.clone(), window, cx));
         let garden = path_of(cx, &page, GARDEN);
         act(cx, w, &page, |p, window, cx| p.launch(garden.clone(), String::new(), window, cx));
         let choose = read(cx, &page, |p| p.choose.clone());
@@ -1918,6 +2042,7 @@ mod tests {
             choose,
             Some((garden.clone(), vec!["Config.exe".to_string(), "Game.exe".to_string()]))
         );
+        assert!(read(cx, &page, |p| p.selected.as_ref() == Some(&garden) && p.saves.is_none()));
         act(cx, w, &page, |p, window, cx| {
             p.launch(garden.clone(), "Game.exe".into(), window, cx)
         });

@@ -386,7 +386,7 @@ pub fn start_new_work(app: &App, w: &NewWork, choice: NewWorkChoice) -> Result<J
                     match covers::update_covers(&key, &covers_dir, fetch.as_ref(), 0, None) {
                         Ok(r) if r.failed > 0 => added
                             .notes
-                            .push(format!("表紙は取れませんでした（{}）。あとで「表紙を取る」で取れます。", r.error)),
+                            .push(format!("表紙は取れませんでした（{}）。あとでライブラリの「…」の「表紙を取る」で取れます。", r.error)),
                         Ok(r) => added.got_cover = r.got > 0,
                         Err(e) => added
                             .notes
@@ -401,7 +401,7 @@ pub fn start_new_work(app: &App, w: &NewWork, choice: NewWorkChoice) -> Result<J
                         if let Some(e) = failed {
                             added
                                 .notes
-                                .push(format!("作品情報は取れませんでした（{e}）。あとで「表紙を取る」で取れます。"));
+                                .push(format!("作品情報は取れませんでした（{e}）。あとでライブラリの「…」の「表紙を取る」で取れます。"));
                         }
                     }
                 }

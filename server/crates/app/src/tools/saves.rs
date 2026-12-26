@@ -153,7 +153,7 @@ pub fn auto_backup(paths: &Paths, path: &str) -> bool {
         Ok(AutoBackup::Saved(_)) => return true,
         Ok(AutoBackup::Same | AutoBackup::Nothing) => {}
         Ok(AutoBackup::TooBig(bytes)) => log(&format!(
-            "セーブらしいものが {} MB あります（自動で退避するのは {} MB まで。ライブラリの「セーブ」では退避できます）",
+            "セーブらしいものが {} MB あります（自動で退避するのは {} MB まで。ライブラリで作品を押すと出る「セーブを退避・戻す…」では退避できます）",
             bytes >> 20,
             dedupe::AUTO_MAX_BYTES >> 20
         )),

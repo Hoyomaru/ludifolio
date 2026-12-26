@@ -395,7 +395,7 @@ struct SearchOutput {
 }
 
 fn not_collected() -> ApiError {
-    ApiError::User("先に「対象を集める」を押してください。".into())
+    ApiError::User("先に「名前を変えるものを集める」を押してください。".into())
 }
 
 /// 番号のないフォルダの言葉を DLsite で検索する裏の処理を始める。答えは処理の id（結果は RenameSearched）と、検索する言葉の数。
@@ -579,7 +579,7 @@ fn finish_rename_titles(app: &App, _: Value, payload: Option<Payload>) -> Result
 fn rename_target_index(st: &RenameState, i: usize) -> Result<usize, ApiError> {
     if i >= st.targets.len() {
         return Err(ApiError::User(
-            "その行はもうありません。「対象を集める」からやり直してください。".into(),
+            "その行はもうありません。「集め直す」からやり直してください。".into(),
         ));
     }
     let t = &st.targets[i];

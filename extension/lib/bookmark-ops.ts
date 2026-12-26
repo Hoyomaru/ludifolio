@@ -164,14 +164,14 @@ export function namesText(names: string[], limit = 5): string {
   return list.join('\n');
 }
 
-// 書き換えたあとの一言（Ludifolio の画面のボタン「済んだ」に合わせる）
+// 書き換えたあとの一言（Ludifolio の画面のボタン「Edge での実行が済んだ」に合わせる）
 export function resultText(op: BookmarkPayload['op'], done: BookmarkDone, plan: BookmarkPlan): string {
   const parts: string[] = [];
   if (op === 'delete') parts.push(`${done.removed} 件を消しました。`);
   if (op === 'add') parts.push(`${done.added} 件を足しました。`);
   if (op === 'move') parts.push(`${done.moved} 件を「${plan.sub}」に移しました。`);
   if (done.failed) parts.push(`${done.failed} 件はできませんでした。`);
-  parts.push('Ludifolio の画面に戻って「済んだ」を押してください。');
+  parts.push('Ludifolio の画面に戻って「Edge での実行が済んだ」を押してください。');
   return parts.join('\n');
 }
 

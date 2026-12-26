@@ -1,8 +1,9 @@
 // 「重なった作品」の画面の、読み取り・選び方・表示の形を作る関数（画面に頼らない。テストする）。
 
-use crate::library_model::{date, size_text};
+use crate::library_model::{date, size_text, without_ext};
 use chrono::{Datelike, NaiveDateTime};
 use ludifolio_app::tools::{DedupeDeleted, DedupeItemView, DedupeView};
+use ludifolio_app::updates::shown_title;
 use std::collections::BTreeSet;
 
 /// 消すものの中の、セーブの数え
@@ -18,7 +19,8 @@ pub struct Saves {
 pub struct Item {
     /// 「組-何番目」（POST /api/dedupe/delete の deletes に渡す）
     pub id: String,
-    pub name: String,
+    /// 番号と版を外した名前（組の見出しに使う）
+    pub title: String,
     pub path: String,
     pub version: String,
     /// 大きさ（分からなければ -1）
@@ -49,7 +51,7 @@ impl Item {
     pub fn from_view(v: &DedupeItemView) -> Item {
         Item {
             id: v.id.clone(),
-            name: v.name.clone(),
+            title: shown_title(&without_ext(&v.name, v.is_archive)),
             path: v.path.clone(),
             version: v.version.clone(),
             size: v.size,
@@ -71,7 +73,7 @@ impl Group {
     pub fn title(&self) -> String {
         self.items
             .first()
-            .map(|it| it.name.clone())
+            .map(|it| it.title.clone())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| self.key.clone())
     }
@@ -149,7 +151,7 @@ pub fn delete_ask(sel: &[&Item]) -> (String, Vec<String>, bool) {
     )];
     if with_saves > 0 {
         lines.push(format!(
-            "セーブのあるもの {with_saves} 件：消す前に、セーブを save-backups へ退避します。「写してから消す」では、残すほうにセーブがなければ、一番新しいセーブを残すほうへ写します。"
+            "セーブのあるもの {with_saves} 件：消す前に、セーブを save-backups へ退避します。「セーブを写してから消す」では、残すほうにセーブがなければ、一番新しいセーブを残すほうへ写します。"
         ));
     }
     if too_big > 0 {
@@ -174,12 +176,7 @@ pub fn hard_lines(sel: &[&Item]) -> Vec<String> {
 
 /// 消したあとの知らせ（文, 気をつけることがあるか）
 pub fn result_text(r: &DedupeDeleted) -> (String, bool) {
-    let log = &r.log;
-    let mut first = format!("{} 件を消しました（空いた容量 {}）。", r.done, size_text(r.freed));
-    if !log.is_empty() {
-        first.push_str(&format!("記録：{}", log.rsplit(['\\', '/']).next().unwrap_or(log)));
-    }
-    let mut lines = vec![first];
+    let mut lines = vec![format!("{} 件を消しました（空いた容量 {}）。", r.done, size_text(r.freed))];
     for f in r.failed.iter().take(10) {
         lines.push(format!("・{} → {}", f.name, f.reason));
     }
@@ -335,7 +332,7 @@ mod tests {
         assert!(d.collected);
         assert_eq!(d.generation, "g1");
         assert_eq!(d.groups.len(), 2);
-        assert_eq!(d.groups[0].title(), "架空の作品 v1.1");
+        assert_eq!(d.groups[0].title(), "架空の作品");
         assert_eq!(d.groups[1].title(), "別の作品");
         let m = d.initial_marked();
         assert_eq!(m.iter().cloned().collect::<Vec<_>>(), vec!["0-1", "1-0"]);
@@ -392,7 +389,7 @@ mod tests {
         assert!(!warn);
         assert_eq!(
             t,
-            "1 件を消しました（空いた容量 1 MB）。記録：dedupe_1.json\nセーブ：1 件のフォルダから退避しました（save-backups\\作品_1）。2 個のファイルを残すほうへ写しました。"
+            "1 件を消しました（空いた容量 1 MB）。\nセーブ：1 件のフォルダから退避しました（save-backups\\作品_1）。2 個のファイルを残すほうへ写しました。"
         );
         let (t, warn) = result_text(&DedupeDeleted {
             failed: vec![DeleteFailure {

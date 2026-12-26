@@ -18,6 +18,10 @@ use gpui_kit::*;
 
 use super::{Answer, Mode, Preview, Shown, UpdatesPage, need_hard};
 
+/// 表の列の幅（手元 → 最新・ボタン）
+const VER_W: f32 = 172.;
+const ACTIONS_W: f32 = 240.;
+
 impl UpdatesPage {
     fn head(&self, d: &Data, view: View, cx: &mut Context<Self>) -> Div {
         let title = if matches!(view, View::List | View::Nothing) {
@@ -25,22 +29,22 @@ impl UpdatesPage {
         } else {
             "更新".into()
         };
-        let now = Local::now().naive_local();
-        let mut meta = Vec::new();
-        if d.received_at.is_some() {
-            meta.push(format!("AS で調べた {}", when_text(d.received_at, now)));
-        }
-        if d.owned_count > 0 {
-            meta.push(format!("持っている作品 {}", d.owned_count));
-        }
+        let meta = match d.received_at {
+            Some(t) => format!("AS で調べた日時 {}", when_text(Some(t), Local::now().naive_local())),
+            None => String::new(),
+        };
         div()
+            .flex_none()
             .flex()
             .items_center()
             .gap_2()
-            .child(ui::page_head(title, meta.join("　・　")))
+            .child(ui::page_head(title, meta))
             .child(div().flex_1())
             .when(view == View::List, |h| h.child(div().w(px(260.)).child(Input::new(&self.search))))
-            .child(self.check_button("check", cx))
+            // 始める前は、下の案内のほうに同じボタンがある
+            .when(matches!(view, View::List | View::Nothing), |h| {
+                h.child(self.check_button("check", cx))
+            })
     }
 
     fn check_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
@@ -49,14 +53,6 @@ impl UpdatesPage {
             .primary()
             .disabled(self.job.is_some())
             .on_click(cx.listener(|this, _, window, cx| this.check(window, cx)))
-    }
-
-    fn tsv_button(&self, id: &'static str, label: &'static str, cx: &mut Context<Self>) -> Button {
-        Button::new(id)
-            .label(label)
-            .xsmall()
-            .ghost()
-            .on_click(cx.listener(|this, _, window, cx| this.read_tsv(window, cx)))
     }
 
     /// AS の結果を待っている帯・飛ばしたフォルダ・取り込んだあとの知らせ
@@ -69,7 +65,7 @@ impl UpdatesPage {
                         div().mt_1().child(
                             Button::new("open-as")
                                 .label("AS のページをもう一度開く")
-                                .xsmall()
+                                .small()
                                 .on_click(cx.listener(move |_, _, _, _| open_in_edge(url.clone()))),
                         ),
                     )
@@ -90,23 +86,26 @@ impl UpdatesPage {
                         .when(!new_path.is_empty(), |b| {
                             b.child(
                                 Button::new("open-new")
-                                    .label("新しい版を開く")
-                                    .xsmall()
+                                    .label("新しい版のフォルダを開く")
+                                    .small()
                                     .on_click(cx.listener(move |this, _, window, cx| this.open_folder(new_path.clone(), window, cx))),
                             )
                         })
                         .when(!dir.is_empty(), |b| {
-                            b.child(Button::new("open-backup").label("退避先を開く").xsmall().on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    let dir = dir.clone();
-                                    this.open_quiet(move |api| api.open_save_backups(&dir), window, cx)
-                                },
-                            )))
+                            b.child(
+                                Button::new("open-backup")
+                                    .label("セーブの退避先を開く")
+                                    .small()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let dir = dir.clone();
+                                        this.open_quiet(move |api| api.open_save_backups(&dir), window, cx)
+                                    })),
+                            )
                         })
                         .child(
                             Button::new("imported-close")
-                                .label("閉じる")
-                                .xsmall()
+                                .label("知らせを閉じる")
+                                .small()
                                 .ghost()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.imported = None;
@@ -119,134 +118,117 @@ impl UpdatesPage {
         out
     }
 
-    fn empty_box() -> Div {
+    fn start_state(&self, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .p_4()
-            .rounded_lg()
-            .border_1()
-            .border_color(ui::line())
-    }
-
-    fn start_state(&self, cx: &mut Context<Self>) -> Div {
-        Self::empty_box()
             .child(ui::help(
-                "「AS で更新を調べる」を押すと、ゲームフォルダから持っている作品を集めて AS Patch Finder に渡し、AS で新しい版を探します。結果は自動でここに届きます。",
+                "持っている作品をゲームフォルダから集めて、Edge の AS Patch Finder に渡します。AS で見つかった新しい版は、ここに並びます。",
             ))
-            .child(div().child(self.check_button("check-empty", cx)))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(ui::faint("AS Patch Finder で保存した結果のファイルがあれば"))
-                    .child(self.tsv_button("tsv-empty", "TSV を読み込む", cx))
-                    .child(ui::faint("こともできます。")),
-            )
+            .child(ui::buttons().child(self.check_button("check-empty", cx)))
     }
 
     fn need_owned_state(&self, cx: &mut Context<Self>) -> Div {
-        Self::empty_box()
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
             .child(ui::help(
-                "AS の結果はありますが、手元の持っている作品をまだ集めていません。「AS で更新を調べる」を押すと、ゲームフォルダを調べて新しい版がある作品を出します。",
+                "AS の結果はありますが、持っている作品をまだ集めていないので比べられません。",
             ))
-            .child(div().child(self.check_button("check-owned", cx)))
+            .child(ui::buttons().child(self.check_button("check-owned", cx)))
     }
 
     fn tsv_footer(&self, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .items_center()
-            .gap_1()
-            .child(ui::faint("AS から結果が届かないときは、AS Patch Finder で保存した結果を"))
-            .child(self.tsv_button("tsv-footer", "TSV で読み込めます", cx))
+            .gap_2()
+            .pt_2()
+            .child(ui::faint(
+                "AS から結果が届かないときは、AS Patch Finder で保存したファイルを使えます。",
+            ))
+            .child(
+                Button::new("tsv")
+                    .label("保存した結果を読み込む…")
+                    .small()
+                    .ghost()
+                    .on_click(cx.listener(|this, _, window, cx| this.read_tsv(window, cx))),
+            )
     }
 
     // ---------- 一覧 ----------
 
     fn table_head() -> Div {
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .px_2()
-            .py_1()
-            .border_b_1()
-            .border_color(ui::line_strong())
-            .text_size(px(12.))
-            .text_color(ui::muted())
-            .font_weight(FontWeight::SEMIBOLD)
+        ui::table_head()
             .child(div().flex_1().child("作品"))
-            .child(div().w(px(200.)).flex_none().child("手元 → 最新"))
-            .child(div().w(px(300.)).flex_none())
+            .child(div().w(px(VER_W)).flex_none().child("手元 → 最新"))
+            .child(div().w(px(ACTIONS_W)).flex_none())
     }
 
-    fn row_line(&self, i: usize, r: &Row, cx: &mut Context<Self>) -> Div {
-        let is_open = self.open.as_deref() == Some(r.code.as_str());
+    fn row_actions(&self, i: usize, r: &Row, cx: &mut Context<Self>) -> Stateful<Div> {
+        let row = ui::row_buttons(("actions", i)).w(px(ACTIONS_W)).justify_end();
         let code = r.code.clone();
-        let mut actions = div()
-            .w(px(300.))
-            .flex_none()
-            .flex()
-            .flex_wrap()
-            .justify_end()
-            .items_center()
-            .gap_1();
         if r.fixed {
-            actions = actions.child(ui::tag("直した", Some(ui::ok_soft()), ui::ok_color(), None, true));
-            if !r.undo_log.is_empty() {
-                let log = r.undo_log.clone();
-                actions = actions.child(
+            let log = r.undo_log.clone();
+            return row.child(ui::faint("版を直した")).when(!log.is_empty(), |d| {
+                d.child(
                     Button::new(("undo", i))
-                        .label("戻す")
-                        .small()
-                        .on_click(cx.listener(move |this, _, window, cx| this.undo(log.clone(), window, cx))),
-                );
-            }
-        } else if r.done() {
-            let code = code.clone();
-            actions = actions
-                .child(ui::tag("同じ版", Some(ui::ok_soft()), ui::ok_color(), None, true))
-                .child(
-                    Button::new(("unsame", i))
-                        .label("戻す")
-                        .small()
-                        .on_click(cx.listener(move |this, _, window, cx| this.mark_same(code.clone(), false, window, cx))),
-                );
-        } else {
-            if let Some(url) = safe_url(&r.url) {
-                actions = actions.child(
-                    Button::new(("thread", i))
-                        .label("スレッド")
+                        .label("名前を戻す")
                         .small()
                         .ghost()
-                        .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
-                );
-            }
-            let (c1, c2) = (code.clone(), code.clone());
-            actions = actions
-                .child(
-                    Button::new(("import", i))
-                        .label("取り込む…")
-                        .small()
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_mode(c1.clone(), Mode::Import, window, cx))),
+                        .on_click(cx.listener(move |this, _, window, cx| this.undo(log.clone(), window, cx))),
                 )
-                .child(if r.by_date.is_some() {
-                    Button::new(("same", i))
-                        .label("同じ版だった")
-                        .small()
-                        .on_click(cx.listener(move |this, _, window, cx| this.mark_same(c2.clone(), true, window, cx)))
-                } else {
-                    Button::new(("fix", i))
-                        .label(m::fix_label(&r.suggested))
-                        .small()
-                        .primary()
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_mode(c2.clone(), Mode::Edit, window, cx)))
-                });
+            });
         }
-        div()
+        if r.done() {
+            return row.child(ui::faint("同じ版")).child(
+                Button::new(("unsame", i))
+                    .label("未確認に戻す")
+                    .small()
+                    .ghost()
+                    .on_click(cx.listener(move |this, _, window, cx| this.mark_same(code.clone(), false, window, cx))),
+            );
+        }
+        let code2 = code.clone();
+        row.when_some(safe_url(&r.url), |d, url| {
+            d.child(
+                Button::new(("thread", i))
+                    .label("スレッド")
+                    .small()
+                    .ghost()
+                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
+            )
+        })
+        .child(if r.by_date.is_some() {
+            Button::new(("same", i))
+                .label("同じ版だった")
+                .small()
+                .ghost()
+                .on_click(cx.listener(move |this, _, window, cx| this.mark_same(code2.clone(), true, window, cx)))
+        } else {
+            Button::new(("fix", i))
+                .label("版だけ直す…")
+                .small()
+                .ghost()
+                .on_click(cx.listener(move |this, _, window, cx| this.open_mode(code2.clone(), Mode::Edit, window, cx)))
+        })
+        .child(
+            Button::new(("import", i))
+                .label("取り込む…")
+                .small()
+                .on_click(cx.listener(move |this, _, window, cx| this.open_mode(code.clone(), Mode::Import, window, cx))),
+        )
+    }
+
+    fn row_line(&self, i: usize, r: &Row, cx: &mut Context<Self>) -> Stateful<Div> {
+        let is_open = self.open.as_deref() == Some(r.code.as_str());
+        let code = r.code.clone();
+        ui::click_row(("row", i), is_open)
+            .aria_label(r.label.clone())
+            .aria_expanded(is_open)
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle(code.clone(), cx)))
             .flex()
             .items_center()
             .gap_3()
@@ -254,48 +236,38 @@ impl UpdatesPage {
             .py_2()
             .border_b_1()
             .border_color(ui::line())
-            .when(is_open, |d| d.bg(ui::surface2()))
             .child(
                 div()
-                    .id(("toggle", i))
                     .flex_1()
                     .min_w_0()
+                    .overflow_hidden()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(code.clone(), cx)))
-                    .child(div().text_color(ui::faint_color()).child(if is_open { "▾" } else { "▸" }))
+                    .child(ui::chevron(is_open))
                     .child(
                         div()
                             .min_w_0()
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
                             .when(r.done(), |d| d.text_color(ui::faint_color()))
-                            .child(r.label().to_string()),
+                            .child(r.label.clone()),
                     )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(12.))
-                            .text_color(ui::faint_color())
-                            .child(r.code.clone()),
-                    )
-                    .when(r.by_title && !r.done(), |d| {
-                        d.child(ui::tag("要確認", Some(ui::warn_soft()), ui::warn(), None, true).flex_none())
-                    })
+                    .child(ui::faint(r.code.clone()).flex_none())
+                    .when(r.by_title && !r.done(), |d| d.child(ui::warn_tag("要確認")))
                     .when(!r.done() && r.by_date.as_ref().is_some_and(|d| d.posted_after()), |d| {
-                        d.child(ui::tag("更新のあとのスレッド", Some(ui::accent_soft()), ui::accent(), None, false).flex_none())
+                        d.child(ui::faint("新しい版が入っていそう").flex_none())
                     }),
             )
-            .child(div().w(px(200.)).flex_none().child(match &r.by_date {
+            .child(div().w(px(VER_W)).flex_none().child(match &r.by_date {
                 Some(d) => m::date_arrow(r, d),
                 None => m::version_arrow(if r.folder_ver.is_empty() { &r.local_ver } else { &r.folder_ver }, &r.latest),
             }))
-            .child(actions)
+            .child(self.row_actions(i, r, cx))
     }
 
-    fn panel() -> Div {
+    /// 行を開いたときの欄（行と同じ背景でつなげる）
+    fn row_panel() -> Div {
         div()
             .flex()
             .flex_col()
@@ -303,22 +275,22 @@ impl UpdatesPage {
             .p_3()
             .border_b_1()
             .border_color(ui::line())
-            .bg(ui::surface2())
+            .bg(ui::subtle())
     }
 
     fn detail(&self, r: &Row, cx: &mut Context<Self>) -> Div {
         let path = r.path.clone();
-        let (code, code2) = (r.code.clone(), r.code.clone());
+        let code = r.code.clone();
         let page = ludifolio_app::library::page_link(&r.code);
         let route = format!("dedupe?code={}", crate::api::encode(&r.code));
-        let left = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_1()
+        let column = || div().flex_1().min_w_0().flex().flex_col().gap_1();
+        let left = column()
             .child(ui::label("場所"))
             .child(div().text_size(px(12.)).child(r.path.clone()))
+            .when(!r.title.is_empty() && r.title != r.label, |d| {
+                d.child(ui::label("AS のスレッド").mt_1())
+                    .child(div().text_size(px(12.)).child(r.title.clone()))
+            })
             .child(
                 ui::buttons()
                     .mt_1()
@@ -341,7 +313,8 @@ impl UpdatesPage {
                                 .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
                         )
                     })
-                    .when_some(safe_url(&r.url), |b, url| {
+                    // 済んでいない行には、行に「スレッド」がある
+                    .when_some(safe_url(&r.url).filter(|_| r.done()), |b, url| {
                         b.child(
                             Button::new("d-thread")
                                 .label("スレッド")
@@ -351,68 +324,49 @@ impl UpdatesPage {
                         )
                     }),
             );
-        let right =
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(ui::label("版"))
-                .child(m::version_line(r))
-                .when_some(r.by_date.as_ref(), |d, by| {
-                    d.child(m::date_line(by)).child(ui::faint(m::date_help(by)))
-                })
-                .when(!r.inside_ver.is_empty() && !r.fixed && r.by_date.is_none(), |d| {
-                    d.child(ui::faint(
-                    "手元の版は、作品の中から読んだものです。作者が書き直し忘れて古いままのこともあるので、合っているか確かめてください。",
+        let right = column()
+            .child(ui::label("版"))
+            .child(m::version_line(r))
+            .when_some(r.by_date.as_ref(), |d, by| {
+                d.child(m::date_line(by)).child(ui::faint(m::date_help(by)))
+            })
+            .when(!r.inside_ver.is_empty() && !r.fixed && r.by_date.is_none(), |d| {
+                d.child(ui::faint(
+                    "手元の版は、作品の中から読みました。作者が書き直し忘れて、古いままのこともあります。",
                 ))
-                })
-                .when(r.by_title && !r.done(), |d| {
-                    d.child(div().text_color(ui::warn()).child(
-                        "作品名で見つけたスレッドです。続編や別の作品のこともあるので、「スレッド」を開いて、同じ作品か確かめてください。",
-                    ))
-                })
-                .map(|d| {
-                    if r.fixed {
-                        d.child(ui::faint("フォルダ名の版は AS の最新と同じです。"))
-                    } else {
-                        // 直した作品（フォルダ名がもう AS の最新）は取り込むものがない
-                        d.child(div().mt_2().child(ui::label("新しい版を落としたら")))
-                            .child(div().child(
-                                Button::new("d-import").label("新しい版を取り込む…").small().primary().on_click(
-                                    cx.listener(move |this, _, window, cx| this.open_mode(code.clone(), Mode::Import, window, cx)),
-                                ),
-                            ))
-                            .child(ui::faint(
-                                "展開・セーブの引き継ぎ・古い版の片付け・フォルダ名の版をまとめて行います。",
-                            ))
-                    }
-                })
-                .child(div().mt_2().child(ui::label("自分で展開して片付けるとき")))
-                .child(
-                    ui::buttons()
-                        .child(
-                            Button::new("d-dedupe")
-                                .label("古いほうを片付ける…")
+            })
+            .when(r.by_title && !r.done(), |d| {
+                d.child(
+                    div()
+                        .text_color(ui::warn())
+                        .child("番号でなく作品名で見つけたスレッドです。続編や別の作品でないか、確かめてください。"),
+                )
+            })
+            .child(ui::label("自分で展開して入れ替えたとき").mt_2())
+            .child(
+                ui::buttons()
+                    .child(
+                        Button::new("d-dedupe")
+                            .label("古いほうを片付ける…")
+                            .small()
+                            .on_click(cx.listener(move |_, _, _, cx| cx.emit(Navigate(route.clone())))),
+                    )
+                    .child(
+                        Button::new("d-rename")
+                            .label("新しいほうの名前をそろえる…")
+                            .small()
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate("rename".into())))),
+                    )
+                    .when(r.by_date.is_some(), |b| {
+                        b.child(
+                            Button::new("d-fix")
+                                .label("版だけ直す…")
                                 .small()
-                                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Navigate(route.clone())))),
+                                .on_click(cx.listener(move |this, _, window, cx| this.open_mode(code.clone(), Mode::Edit, window, cx))),
                         )
-                        .child(
-                            Button::new("d-rename")
-                                .label("新しいほうの名前をそろえる…")
-                                .small()
-                                .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate("rename".into())))),
-                        )
-                        .when(r.by_date.is_some(), |b| {
-                            b.child(
-                                Button::new("d-fix").label(m::fix_label(&r.suggested)).small().on_click(
-                                    cx.listener(move |this, _, window, cx| this.open_mode(code2.clone(), Mode::Edit, window, cx)),
-                                ),
-                            )
-                        }),
-                );
-        Self::panel().child(div().flex().gap_6().child(left).child(right))
+                    }),
+            );
+        Self::row_panel().child(div().flex().gap_6().child(left).child(right))
     }
 
     /// 下見の答え（または理由）を出す
@@ -426,14 +380,18 @@ impl UpdatesPage {
     }
 
     fn close_button(id: &'static str, cx: &mut Context<Self>) -> Button {
-        Button::new(id).label("やめる").small().on_click(cx.listener(|this, _, _, cx| {
-            this.mode = Mode::Detail;
-            this.target = None;
-            this.preview = None;
-            this.row_error = None;
-            this.seq += 1;
-            cx.notify();
-        }))
+        Button::new(id)
+            .label("やめる")
+            .small()
+            .ghost()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.mode = Mode::Detail;
+                this.target = None;
+                this.preview = None;
+                this.row_error = None;
+                this.seq += 1;
+                cx.notify();
+            }))
     }
 
     /// ライブラリの「届いたもの」から来たときの、取り込む欄（一覧の上に出す）
@@ -443,15 +401,11 @@ impl UpdatesPage {
             div()
                 .flex()
                 .flex_col()
-                .rounded_lg()
-                .border_1()
-                .border_color(ui::line_strong())
-                .overflow_hidden()
                 .child(
                     div()
                         .px_3()
                         .pt_3()
-                        .bg(ui::surface2())
+                        .bg(ui::subtle())
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(format!("「{}」を新しい版に入れ替えます", t.name)),
                 )
@@ -461,13 +415,13 @@ impl UpdatesPage {
 
     fn editor(&self, cx: &mut Context<Self>) -> Div {
         let ready = self.ready(cx).is_some() && !self.renaming;
-        Self::panel()
-            .child(ui::label("フォルダ名の版を書き換える"))
+        Self::row_panel()
+            .child(ui::label("フォルダ名の版だけを書き換える（中身はそのまま）"))
             .child(div().w(px(220.)).child(Input::new(&self.version)))
             .children(self.preview_lines(|p| match p {
                 Answer::Rename(p) => vec![
-                    ui::faint(p.old_name.clone()),
-                    div().child(format!("↓ {}", p.new_name)).font_weight(FontWeight::SEMIBOLD),
+                    ui::faint(format!("今の名前：{}", p.old_name)),
+                    div().child(format!("新しい名前：{}", p.new_name)),
                 ],
                 Answer::Import(_) => Vec::new(),
             }))
@@ -484,9 +438,6 @@ impl UpdatesPage {
                     .child(Self::close_button("e-cancel", cx)),
             )
             .when_some(self.row_error.clone(), |d, e| d.child(ui::error_text(e)))
-            .child(ui::faint(
-                "名前を変えたあとも、この画面の「戻す」で元に戻せます。ゲームを起動中だと変えられません。",
-            ))
     }
 
     fn importer(&self, cx: &mut Context<Self>) -> Div {
@@ -499,8 +450,8 @@ impl UpdatesPage {
         let is_archive = shown.is_some_and(|p| matches!(p, Answer::Import(p) if p.source_is_archive));
         let hard_needed = shown.is_some_and(|p| need_hard(p, imp.old));
         let (old, archive) = (imp.old, imp.archive_recycle);
-        Self::panel()
-            .child(ui::label("新しい版を取り込む"))
+        Self::row_panel()
+            .child(ui::label("取り込むもの"))
             .child(
                 ui::buttons()
                     .child(
@@ -517,7 +468,10 @@ impl UpdatesPage {
                     ),
             )
             .child(if imp.source.is_empty() {
-                ui::faint("まだ選んでいません（zip・7z・rar のアーカイブか、展開したフォルダ）")
+                // 展開できるものは選ぶ前に要るので、選ぶまでだけ出す
+                ui::faint(
+                    "アーカイブは zip・7z・rar。パスワード付きや分割した rar、♥ などを含む名前の 7z・rar には、7-Zip か NanaZip が要ります。\n分割した rar は、残りも同じフォルダに置いて 1 つ目（.part1.rar）を選びます。ほかの分割したもの（.7z.001 など）は、先に展開してからフォルダを選びます。",
+                )
             } else {
                 div().text_size(px(12.)).child(imp.source.clone())
             })
@@ -572,7 +526,7 @@ impl UpdatesPage {
                 ui::buttons()
                     .child(
                         Button::new("i-ok")
-                            .label("取り込む")
+                            .label("新しい版を取り込む")
                             .small()
                             .primary()
                             .disabled(!ready)
@@ -581,15 +535,12 @@ impl UpdatesPage {
                     .child(Self::close_button("i-cancel", cx)),
             )
             .when_some(self.row_error.clone(), |d, e| d.child(ui::error_text(e)))
-            .child(ui::faint(
-                "zip は追加のインストールなしで展開できます。7z・rar は 7-Zip か NanaZip が入っていればそれを使い、なければ Windows に入っている機能で試します（♥ などを含む名前は 7-Zip か NanaZip が要ります）。パスワード付きの 7z・rar にも 7-Zip か NanaZip が要ります。分割した rar にも 7-Zip か NanaZip が要ります。残りも同じフォルダに置いて、1 つ目（.part1.rar）を選んでください。ほかの分割したアーカイブ（.7z.001 など）は、ほかのツールで展開してから「展開したフォルダを選ぶ」で選んでください。展開している間は「やめる」で止められます（古い版には触りません）。",
-            ))
     }
 
     fn table(&self, d: &Data, cx: &mut Context<Self>) -> Div {
         if self.rows.is_empty() {
             let q = self.search.read(cx).value().to_string();
-            return Self::empty_box().child(ui::help(if q.trim().is_empty() {
+            return div().py_4().child(ui::help(if q.trim().is_empty() {
                 "手元より新しい版がある作品はありません。".into()
             } else {
                 format!("「{}」に当てはまる作品はありません。", q.trim())
@@ -601,8 +552,18 @@ impl UpdatesPage {
             let r = &d.rows[ix];
             let group = r.group();
             let count = self.rows.iter().filter(|&&i| d.rows[i].group() == group).count();
-            if let Some(h) = m::heading(before.replace(group), group, count) {
-                list = list.child(div().px_2().pt_4().pb_1().child(ui::label(h)));
+            if let Some((title, note)) = m::heading(before.replace(group), group, count) {
+                list = list.child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap_2()
+                        .px_2()
+                        .pt_4()
+                        .pb_1()
+                        .child(ui::panel_title(title))
+                        .child(ui::faint(note)),
+                );
             }
             list = list.child(self.row_line(ix, r, cx));
             if self.open.as_deref() == Some(r.code.as_str()) {
@@ -622,8 +583,12 @@ impl UpdatesPage {
         (!text.is_empty()).then(|| {
             div().flex().items_center().gap_1().child(ui::faint(text)).child(
                 Button::new("near")
-                    .label(if self.show_near { "隠す" } else { "並べる" })
-                    .xsmall()
+                    .label(if self.show_near {
+                        "同じ版らしい作品を隠す"
+                    } else {
+                        "同じ版らしい作品も並べる"
+                    })
+                    .small()
                     .ghost()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.show_near = !this.show_near;
@@ -636,13 +601,13 @@ impl UpdatesPage {
 
 impl Render for UpdatesPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let root = div().flex().flex_col().gap_3();
+        let root = div().size_full().flex().flex_col().gap_3();
         let Some(d) = self.data.as_ref() else {
             return root
                 .child(ui::page_head("更新", ""))
                 .map(|r| match &self.load_error {
                     Some(e) => r.child(ui::error_text(e.clone())).child(
-                        div().child(
+                        ui::buttons().child(
                             Button::new("reload")
                                 .label("読み直す")
                                 .on_click(cx.listener(|this, _, window, cx| this.load(window, cx))),
@@ -657,15 +622,21 @@ impl Render for UpdatesPage {
             .children(self.job.as_ref().map(|j| job::bar(j, cx)))
             .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)))
             .children(self.notices(d, cx))
-            .children(self.target_panel(cx))
-            .map(|r| match view {
-                View::Start => r.child(self.start_state(cx)),
-                View::NeedOwned => r.child(self.need_owned_state(cx)),
-                View::Nothing | View::List => r
-                    .child(self.table(d, cx))
-                    .children(self.near_footer(d, cx))
-                    .child(self.tsv_footer(cx)),
-            })
+            .child(
+                div().id("updates-list").flex_1().min_h_0().overflow_y_scroll().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .children(self.target_panel(cx))
+                        .map(|r| match view {
+                            View::Start => r.child(self.start_state(cx)),
+                            View::NeedOwned => r.child(self.need_owned_state(cx)),
+                            View::Nothing | View::List => r.child(self.table(d, cx)).children(self.near_footer(d, cx)),
+                        })
+                        .when(view != View::NeedOwned, |r| r.child(self.tsv_footer(cx))),
+                ),
+            )
             .into_any_element()
     }
 }

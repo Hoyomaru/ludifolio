@@ -129,20 +129,14 @@ fn cancel<T: JobPage>(page: &mut T, cx: &mut Context<T>) {
 /// 進み具合の帯と「やめる」
 pub fn bar<T: JobPage>(job: &Job, cx: &mut Context<T>) -> Div {
     let pct = if job.total > 0 { job.done as f32 / job.total as f32 } else { 0. };
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .p_2()
-        .rounded_md()
-        .border_1()
-        .border_color(ui::accent())
+    ui::panel()
+        .flex_none()
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(div().flex_1().child(job.message.clone()))
+                .child(div().flex_1().min_w_0().truncate().child(job.message.clone()))
                 .when(job.total > 0, |d| d.child(format!("{} / {}", job.done, job.total)))
                 .child(
                     Button::new("job-cancel")
@@ -154,10 +148,10 @@ pub fn bar<T: JobPage>(job: &Job, cx: &mut Context<T>) -> Div {
         )
         .child(
             div()
-                .h(px(6.))
+                .h(px(4.))
                 .w_full()
-                .rounded_full()
-                .bg(ui::line())
-                .child(div().h_full().rounded_full().bg(ui::accent()).w(relative(pct))),
+                .rounded_sm()
+                .bg(ui::border())
+                .child(div().h_full().rounded_sm().bg(ui::faint_color()).w(relative(pct))),
         )
 }

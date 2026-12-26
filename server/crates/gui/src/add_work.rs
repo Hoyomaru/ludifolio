@@ -7,7 +7,7 @@ use crate::ui;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable, Sizable};
+use gpui_kit::component::{Disableable, Selectable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ludifolio_app::import::{NewWork, NewWorkChoice, NewWorkPreview, Password, StoreTitle, WorkAdded};
@@ -60,7 +60,7 @@ fn preview_lines(p: &NewWorkPreview) -> Vec<String> {
     }
     if !p.same.is_empty() {
         out.push(format!(
-            "同じ番号の作品をもう持っています：{}。新しい版なら、「更新」の画面の「新しい版を取り込む」を使うと、セーブを引き継げます。",
+            "同じ番号の作品をもう持っています：{}。新しい版なら、「更新」の画面の「取り込む…」を使うと、セーブを引き継げます。",
             p.same.join("、")
         ));
     }
@@ -343,8 +343,8 @@ impl AddPanel {
                     ui::buttons().children(self.dirs.iter().enumerate().map(|(i, dir)| {
                         Button::new(("a-dir", i))
                             .label(dir.clone())
-                            .xsmall()
-                            .when(self.dir == i, |b| b.primary())
+                            .small()
+                            .selected(self.dir == i)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.dir = i;
                                 this.look(false, window, cx);
@@ -386,7 +386,7 @@ impl AddPanel {
             .child(
                 ui::buttons().child(
                     Button::new("a-add")
-                        .label("取り込む")
+                        .label("ゲームフォルダに取り込む")
                         .small()
                         .primary()
                         .disabled(busy || !matches!(self.preview, Some(Ok(_))))
@@ -399,17 +399,10 @@ impl AddPanel {
 impl Render for AddPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.job.is_some();
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .rounded_lg()
-            .border_1()
-            .border_color(ui::line_strong())
-            .child(ui::label("作品を取り込む"))
+        ui::panel()
+            .child(ui::panel_title("作品を取り込む"))
             .child(ui::faint(
-                "新しく手に入れた作品のアーカイブ（zip・7z・rar）を、ゲームフォルダに「番号 作品名 v版」の名前で展開します。持っている作品の新しい版は、「更新」の画面から取り込むとセーブを引き継げます。",
+                "zip・7z・rar を、ゲームフォルダに展開します。持っている作品の新しい版は、「更新」の画面から取り込むとセーブを引き継げます。",
             ))
             .children(self.job.as_ref().map(|j| job::bar(j, cx)))
             .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)))

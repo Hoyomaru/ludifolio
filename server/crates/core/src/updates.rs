@@ -561,6 +561,12 @@ pub fn title_of_name(name: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// 画面に出す作品名：フォルダ名から、番号（どこにあっても）・空になったかっこ・版の部分を除く
+pub fn shown_title(name: &str) -> String {
+    let s = crate::title::ci_replace(&crate::dedupe::CODE_CI_RE, name, " ");
+    title_of_name(&crate::title::ci_replace(&crate::rename::EMPTY_BRACKETS_RE, &s, " "))
+}
+
 // ---------- 更新の行 ----------
 
 /// 日付の差がこれまでなら、同じ版とみる。作者が作った日と、お店に出た（AS の日付版の）日は、同じ版でも数日ずれるため。
@@ -728,7 +734,7 @@ fn is_https(url: &str) -> bool {
 /// 画面に渡す形。suggested は「版を ○○ に」に入れる版。undo_log はこの作品の版を直したときの記録（「戻す」に使う）。
 /// スレッドの URL は https のものだけ渡す（javascript: などを画面のリンクにしない）
 /// 更新の画面の 1 行（持っている作品のうち、AS に手元より新しい版があるもの）
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateRowView {
     pub code: String,
@@ -932,6 +938,11 @@ mod tests {
         assert_eq!(title_of_name("FANZA d_123456 架空の海 Ver.1.0 体験版"), "架空の海 体験版");
         assert_eq!(title_of_name("BOOTH 42"), "");
         assert_eq!(title_of_name("架空の旅"), "架空の旅");
+
+        assert_eq!(shown_title("[RJ01000001] 架空の冒険 v1.02"), "架空の冒険");
+        assert_eq!(shown_title("架空の冒険 v1.02 [RJ01000001]"), "架空の冒険");
+        assert_eq!(shown_title("Steam 1234560 架空の空 v1.02"), "架空の空");
+        assert_eq!(shown_title("RJ01000001"), "");
     }
 
     #[test]

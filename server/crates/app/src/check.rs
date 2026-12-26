@@ -550,9 +550,7 @@ fn no_op(app: &App, id: &str) -> Result<(), ApiError> {
     if app.check().ops.contains_key(id) {
         Ok(())
     } else {
-        Err(ApiError::User(
-            "その操作はもうありません。もう一度「消す」を押してください。".into(),
-        ))
+        Err(ApiError::User("その操作はもうありません。もう一度やり直してください。".into()))
     }
 }
 

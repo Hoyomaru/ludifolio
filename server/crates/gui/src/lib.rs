@@ -35,9 +35,9 @@ use arrivals::Replace;
 use bookmark_page::BookmarksPage;
 use check::CheckPage;
 use dedupe::DedupePage;
-use gpui_kit::component::Sizable;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
-use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::component::{Icon, Selectable, Sizable};
 use gpui_kit::*;
 use library::{LibraryPage, Navigate};
 use ludifolio_app::server::{App, BrokenCopy};
@@ -48,16 +48,21 @@ use std::sync::Arc;
 use std::time::Duration;
 use updates::UpdatesPage;
 
-/// 画面の一覧（名前, 道順）
-const PAGES: &[(&str, &str)] = &[
-    ("ライブラリ", "library"),
-    ("更新", "updates"),
-    ("照らし合わせ", "check"),
-    ("フォルダ名", "rename"),
-    ("重なった作品", "dedupe"),
-    ("ブックマーク", "bookmarks"),
-    ("設定", "settings"),
+/// 画面の一覧（名前, 道順, アイコン）
+const PAGES: &[(&str, &str, IconName)] = &[
+    ("ライブラリ", "library", IconName::Library),
+    ("更新", "updates", IconName::RefreshCw),
+    ("照らし合わせ", "check", IconName::ArrowLeftRight),
+    ("フォルダ名", "rename", IconName::FolderPen),
+    ("重なった作品", "dedupe", IconName::Files),
+    ("ブックマーク", "bookmarks", IconName::Bookmark),
+    ("設定", "settings", IconName::Settings),
 ];
+
+/// 左のメニューの幅
+const NAV_W: f32 = 168.;
+/// 画面のまわりの余白
+const PAD: f32 = 20.;
 
 /// 「窓を前に出して」の頼みを見に行く間
 const SHOW_EVERY: Duration = Duration::from_millis(250);
@@ -67,11 +72,13 @@ const BROKEN_EVERY: Duration = Duration::from_secs(5);
 /// 窓を開き、閉じられるまで戻らない
 pub fn run(app: Arc<App>) {
     let api = Api::new(app);
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+    gpui_kit::application().with_assets(ui::Icons).run(move |cx| {
         gpui_kit::init(cx);
         let bounds = Bounds::centered(None, size(px(1100.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            // 横 1920 の画面の半分に置いても、表の列が重ならない幅まで
+            window_min_size: Some(size(px(940.), px(560.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("Ludifolio".into()),
                 ..Default::default()
@@ -288,14 +295,14 @@ impl Shell {
                     .child(
                         Button::new("version-allow")
                             .label("確かめる")
-                            .xsmall()
+                            .small()
                             .primary()
                             .on_click(cx.listener(|this, _, window, cx| this.version_action(Action::Allow, window, cx))),
                     )
                     .child(
                         Button::new("version-deny")
                             .label("確かめない")
-                            .xsmall()
+                            .small()
                             .ghost()
                             .on_click(cx.listener(|this, _, window, cx| this.version_action(Action::Deny, window, cx))),
                     ),
@@ -308,13 +315,13 @@ impl Shell {
                     .child(
                         Button::new("version-changes")
                             .label("変わったこと")
-                            .xsmall()
+                            .small()
                             .on_click(move |_, _, _| open_url(ludifolio_app::version_check::release_page(&up))),
                     )
                     .child(
                         Button::new("version-updated-close")
                             .label("閉じる")
-                            .xsmall()
+                            .small()
                             .ghost()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.updated_shown = None;
@@ -333,14 +340,14 @@ impl Shell {
                 .child(
                     Button::new("version-open")
                         .label("Release を開く")
-                        .xsmall()
+                        .small()
                         .primary()
                         .on_click(move |_, _, _| open_url(url.clone())),
                 )
                 .child(
                     Button::new("version-dismiss")
                         .label("閉じる")
-                        .xsmall()
+                        .small()
                         .ghost()
                         .on_click(cx.listener(|this, _, window, cx| this.version_action(Action::Dismiss, window, cx))),
                 ),
@@ -360,7 +367,7 @@ impl Shell {
                     .child(
                         Button::new("broken-open")
                             .label("保存の置き場を開く")
-                            .xsmall()
+                            .small()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let api = this.api.clone();
                                 cx.background_executor()
@@ -373,7 +380,7 @@ impl Shell {
                     .child(
                         Button::new("broken-close")
                             .label("閉じる")
-                            .xsmall()
+                            .small()
                             .ghost()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.broken_closed = this.broken.iter().map(|b| b.copy.clone()).collect();
@@ -389,13 +396,13 @@ impl Shell {
         let name = route.split('?').next().unwrap_or(route);
         match PAGES.iter().find(|p| p.1 == name) {
             // 重なった作品は ?code=… の番号の組だけを出す
-            Some(&(_, "dedupe")) => {
+            Some(&(_, "dedupe", _)) => {
                 let code = dedupe_model::route_code(route);
                 self.dedupe.update(cx, |p, cx| p.open(code, window, cx));
                 self.page = "dedupe";
                 cx.notify();
             }
-            Some(&(_, r)) => self.show(r, window, cx),
+            Some(&(_, r, _)) => self.show(r, window, cx),
             None => {}
         }
     }
@@ -421,42 +428,63 @@ impl Shell {
         cx.notify();
     }
 
+    /// 左のメニュー。アプリの名前は窓の題にあるので、ここには出さない
     fn nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
             .gap_1()
-            .w(px(180.))
-            .p_3()
+            .w(px(NAV_W))
+            .flex_none()
+            .p_2()
             .border_r_1()
-            .border_color(ui::border())
+            .border_color(ui::line())
             .bg(ui::subtle())
-            .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).mb_3().child("Ludifolio"))
-            .children(PAGES.iter().map(|&(label, route)| {
+            .children(PAGES.iter().map(|&(label, route, icon)| {
+                // Button のラベルは真ん中に寄るので、左にそろえた中身を自分で入れる
                 Button::new(route)
-                    .label(label)
+                    .ghost()
                     .w_full()
-                    .when(self.page == route, |b| b.primary())
-                    .when(self.page != route, |b| b.ghost())
+                    .selected(self.page == route)
+                    .accessibility_label(label)
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(Icon::new(icon).small().text_color(ui::faint_color()))
+                            .child(label),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| this.show(route, window, cx)))
             }))
             .child(div().flex_1())
-            .child(ui::faint(format!("v{}", ludifolio_app::version_check::CURRENT)))
+            .child(ui::faint(format!("v{}", ludifolio_app::version_check::CURRENT)).px_2())
     }
 }
 
 impl Render for Shell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = div().flex_1().min_w_0().min_h_0().p_5();
+        // どの画面も、下の帯や確かめる欄を置いたまま、中だけが自分でスクロールする
+        let page: AnyElement = match self.page {
+            "library" => self.library.clone().into_any_element(),
+            "updates" => self.updates.clone().into_any_element(),
+            "check" => self.check.clone().into_any_element(),
+            "rename" => self.rename.clone().into_any_element(),
+            "dedupe" => self.dedupe.clone().into_any_element(),
+            "bookmarks" => self.bookmarks.clone().into_any_element(),
+            _ => self.settings.clone().into_any_element(),
+        };
         // 右側：上に新しい版の知らせの帯、その下に画面
+        let banners = [self.broken_banner(cx), self.version_banner(cx)];
         let right = div()
             .flex_1()
             .min_w_0()
             .h_full()
             .flex()
             .flex_col()
-            .children(self.broken_banner(cx).map(|b| div().px_5().pt_3().child(b)))
-            .children(self.version_banner(cx).map(|b| div().px_5().pt_3().child(b)));
+            .children(banners.into_iter().flatten().map(|b| div().px(px(PAD)).pt_3().child(b)))
+            .child(div().flex_1().min_w_0().min_h_0().p(px(PAD)).flex().flex_col().child(page));
         div()
             .size_full()
             .flex()
@@ -465,16 +493,6 @@ impl Render for Shell {
             .bg(rgb(0xffffff))
             .text_color(ui::text())
             .child(self.nav(cx))
-            .child(right.map(|d| match self.page {
-                // ライブラリは一覧が自分でスクロールする（見えている所だけを描く）
-                "library" => d.child(content.flex().flex_col().child(self.library.clone())),
-                // 照らし合わせ・フォルダ名・重なった作品・ブックマークは、下の帯や確かめる欄を置いたまま、中だけがスクロールする
-                "check" => d.child(content.flex().flex_col().child(self.check.clone())),
-                "rename" => d.child(content.flex().flex_col().child(self.rename.clone())),
-                "dedupe" => d.child(content.flex().flex_col().child(self.dedupe.clone())),
-                "bookmarks" => d.child(content.flex().flex_col().child(self.bookmarks.clone())),
-                "updates" => d.child(content.id("content").overflow_y_scroll().child(self.updates.clone())),
-                _ => d.child(content.id("content").overflow_y_scroll().child(self.settings.clone())),
-            }))
+            .child(right)
     }
 }

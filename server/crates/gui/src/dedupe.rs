@@ -10,6 +10,7 @@ use crate::library_model::size_text;
 use crate::saves::SavesPanel;
 use crate::ui;
 use chrono::Local;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable, Sizable};
@@ -18,8 +19,15 @@ use gpui_kit::*;
 use ludifolio_app::tools::DedupeDelete;
 use std::collections::BTreeSet;
 
-/// 一度に描く組の数（web の GROUP_LIMIT と同じ。残りは「残りも表示」で出す）
+/// 一度に描く組の数（web の GROUP_LIMIT と同じ。残りは「続きを表示」で出す）
 const GROUP_LIMIT: usize = 100;
+
+/// 列の幅（消す・版・大きさ・セーブ・ごみ箱とフォルダ）
+const CHECK_W: f32 = 36.;
+const VER_W: f32 = 90.;
+const SIZE_W: f32 = 80.;
+const SAVES_W: f32 = 150.;
+const END_W: f32 = 130.;
 
 /// 確かめる欄のボタンで決めること
 #[derive(Clone, Copy)]
@@ -207,15 +215,15 @@ impl DedupePage {
             return;
         }
         let (title, lines, saves) = m::delete_ask(&sel);
-        // セーブのないときは「消す / やめる」
+        // セーブのないときは、消すかやめるかだけ
         let choices = if saves {
             vec![
-                ("写してから消す", Answer::Saves("copy"), true),
-                ("退避だけして消す", Answer::Saves("backup"), false),
+                ("セーブを写してから消す", Answer::Saves("copy"), true),
+                ("セーブを退避だけして消す", Answer::Saves("backup"), false),
                 ("やめる", Answer::Cancel, false),
             ]
         } else {
-            vec![("消す", Answer::Saves("copy"), true), ("やめる", Answer::Cancel, false)]
+            vec![("選んだものを消す", Answer::Saves("copy"), true), ("やめる", Answer::Cancel, false)]
         };
         let ids = sel.iter().map(|it| it.id.clone()).collect();
         let generation = d.generation.clone();
@@ -249,8 +257,8 @@ impl DedupePage {
                         title: format!("次の {n} 件はごみ箱が使えない場所にあるので、消すと元に戻せません"),
                         lines: vec![hard.join("\n")],
                         choices: vec![
-                            ("これらも消す", Answer::Hard(mode, true), false),
-                            ("これらは消さず、ほかだけ消す", Answer::Hard(mode, false), true),
+                            ("元に戻せないものも含めて消す", Answer::Hard(mode, true), false),
+                            ("ごみ箱へ送れるものだけ消す", Answer::Hard(mode, false), true),
                             ("やめる", Answer::Cancel, false),
                         ],
                         ids: asking.ids,
@@ -304,8 +312,8 @@ impl DedupePage {
 
     fn collect_button(&self, id: &'static str, collected: bool, cx: &mut Context<Self>) -> Button {
         Button::new(id)
-            .label(if collected { "探し直す" } else { "探す" })
-            .primary()
+            .label(if collected { "探し直す" } else { "重なりを探す" })
+            .when(!collected, |b| b.primary())
             .disabled(self.job.is_some())
             .on_click(cx.listener(|this, _, window, cx| this.collect(window, cx)))
     }
@@ -331,28 +339,31 @@ impl DedupePage {
                     })
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_saves(window, cx))),
             )
-            .child(self.collect_button("collect", d.collected, cx))
+            // 始める前は、下の案内のほうに同じボタンがある
+            .when(d.collected, |h| h.child(self.collect_button("collect", true, cx)))
     }
 
-    fn intro(&self, cx: &mut Context<Self>) -> Div {
+    fn intro(&self, d: &Data, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .flex_col()
             .gap_1()
-            .child(ui::faint(
-                "同じ作品のフォルダ・アーカイブが 2 つ以上あるものです（番号が同じか、作品名が完全に同じもの。翻訳パッチなどは入れていません）。最初は、版が新しいもの（同じならフォルダ、更新日時が新しいもの）を 1 つ残すように選んであります。セーブのあるものは、消す前にセーブを退避し、残すほうにセーブがなければ写します。",
-            ))
+            .child(ui::faint(if d.collected {
+                "版の新しいほうを残すように選んであります。セーブは、消す前に退避します。"
+            } else {
+                "ゲームフォルダの中から、番号か作品名が同じ作品を探します。見つけただけでは消しません。"
+            }))
             .when(!self.code.is_empty(), |d| {
                 d.child(
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(ui::faint(format!("いまは {} の組だけを出しています。", self.code)))
+                        .child(ui::faint(format!("{} の組だけを出しています。", self.code)))
                         .child(
                             Button::new("show-all")
-                                .label("全部を見る")
-                                .xsmall()
+                                .label("全部の組を出す")
+                                .small()
                                 .ghost()
                                 .on_click(cx.listener(|this, _, window, cx| this.open(String::new(), window, cx))),
                         ),
@@ -365,17 +376,20 @@ impl DedupePage {
         let dir = n.backup_dir.clone();
         let mut buttons = ui::buttons();
         if !dir.is_empty() {
-            buttons = buttons.child(Button::new("open-backup").label("退避先を開く").xsmall().on_click(cx.listener(
-                move |this, _, window, cx| {
-                    let dir = dir.clone();
-                    this.post(move |api| api.open_save_backups(&dir), window, cx)
-                },
-            )));
+            buttons = buttons.child(
+                Button::new("open-backup")
+                    .label("セーブの退避先を開く")
+                    .small()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let dir = dir.clone();
+                        this.post(move |api| api.open_save_backups(&dir), window, cx)
+                    })),
+            );
         }
         buttons = buttons.child(
             Button::new("notice-close")
-                .label("閉じる")
-                .xsmall()
+                .label("知らせを閉じる")
+                .small()
                 .ghost()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.notice = None;
@@ -385,66 +399,50 @@ impl DedupePage {
         Some(ui::notice(n.text.clone(), n.warn).child(div().mt_1().child(buttons)))
     }
 
-    fn empty_box() -> Div {
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_4()
-            .rounded_lg()
-            .border_1()
-            .border_color(ui::line())
-    }
-
     fn table_head() -> Div {
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .px_2()
-            .py_1()
-            .border_b_1()
-            .border_color(ui::line_strong())
-            .text_size(px(12.))
-            .text_color(ui::muted())
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(div().w(px(36.)).flex_none().child("消す"))
+        ui::table_head()
+            .child(div().w(px(CHECK_W)).flex_none().child("消す"))
             .child(div().flex_1().child("場所"))
-            .child(div().w(px(90.)).flex_none().child("版"))
-            .child(div().w(px(80.)).flex_none().child("大きさ"))
-            .child(div().w(px(150.)).flex_none().child("セーブ"))
-            .child(div().w(px(100.)).flex_none())
+            .child(div().w(px(VER_W)).flex_none().child("版"))
+            .child(div().w(px(SIZE_W)).flex_none().child("大きさ"))
+            .child(div().w(px(SAVES_W)).flex_none().child("セーブ"))
+            .child(div().w(px(END_W)).flex_none())
     }
 
-    /// 組の 1 つ（ix0：画面の中で通しの番号の始まり。チェックの id に使う）
-    fn group_card(&self, gi: usize, g: &Group, ix0: usize, cx: &mut Context<Self>) -> Div {
+    /// 組の 1 つ（ix0：画面の中で通しの番号の始まり。行とチェックの id に使う）。行を押すと、消すほうのチェックが切り替わる
+    fn group_box(&self, gi: usize, g: &Group, ix0: usize, cx: &mut Context<Self>) -> Div {
         let now = Local::now().naive_local();
         let busy = self.job.is_some();
         let how = g.items.first().map(|it| it.how.clone()).unwrap_or_default();
-        let mut card = div()
-            .flex()
-            .flex_col()
-            .p_3()
-            .rounded_lg()
-            .border_1()
-            .border_color(ui::line())
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap_2()
-                    .mb_2()
-                    .child(div().font_weight(FontWeight::BOLD).child(g.title()))
-                    .child(div().text_size(px(13.)).text_color(ui::faint_color()).child(how)),
-            )
-            .child(Self::table_head());
+        let mut out = div().flex().flex_col().child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap_2()
+                .px_2()
+                .pt_2()
+                .pb_1()
+                .border_b_1()
+                .border_color(ui::border())
+                .child(div().font_weight(FontWeight::BOLD).child(g.title()))
+                .child(ui::faint(how)),
+        );
         for (k, it) in g.items.iter().enumerate() {
             let marked = self.marked.contains(&it.id);
-            let id = it.id.clone();
+            let (id, id2) = (it.id.clone(), it.id.clone());
             let path = it.path.clone();
             let too_big = it.saves.as_ref().is_some_and(|s| s.too_big);
-            card = card.child(
-                div()
+            // 長いパスは頭しか見えなくなるので、名前と、その上のフォルダを分けて出す
+            let (parent, leaf) = m::split_path(&it.path);
+            out = out.child(
+                ui::click_row(("row", ix0 + k), marked)
+                    .aria_label(leaf.clone())
+                    .aria_selected(marked)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.job.is_none() {
+                            this.toggle(gi, id2.clone(), !marked, cx);
+                        }
+                    }))
                     .flex()
                     .items_center()
                     .gap_3()
@@ -452,68 +450,76 @@ impl DedupePage {
                     .py_2()
                     .border_b_1()
                     .border_color(ui::line())
-                    .when(marked, |d| d.bg(ui::warn_soft()))
                     .child(
-                        div().w(px(36.)).flex_none().child(
+                        ui::row_buttons(("chk-box", ix0 + k)).w(px(CHECK_W)).child(
                             Checkbox::new(("chk", ix0 + k))
                                 .checked(marked)
                                 .disabled(busy)
                                 .on_click(cx.listener(move |this, on: &bool, _, cx| this.toggle(gi, id.clone(), *on, cx))),
                         ),
                     )
-                    // 長いパスは頭しか見えなくなるので、名前と、その上のフォルダを分けて出す
-                    .child({
-                        let (parent, leaf) = m::split_path(&it.path);
+                    .child(
                         div()
-                            .id(("path", ix0 + k))
                             .flex_1()
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .cursor_pointer()
-                            .child(div().truncate().text_color(ui::accent_strong()).child(leaf))
-                            .child(div().truncate().text_size(px(12.)).text_color(ui::faint_color()).child(parent))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                let path = path.clone();
-                                this.post(move |api| api.open_folder(&path), window, cx)
-                            }))
-                    })
-                    .child(div().w(px(90.)).flex_none().truncate().child(it.version.clone()))
-                    .child(div().w(px(80.)).flex_none().child(size_text(it.size)))
+                            .child(div().truncate().child(leaf))
+                            .child(ui::faint(parent).truncate()),
+                    )
+                    .child(div().w(px(VER_W)).flex_none().truncate().child(it.version.clone()))
+                    .child(div().w(px(SIZE_W)).flex_none().child(size_text(it.size)))
                     .child(
                         div()
-                            .w(px(150.))
+                            .w(px(SAVES_W))
                             .flex_none()
                             .when(too_big, |d| d.text_color(ui::warn()))
                             .child(m::save_cell(it.saves.as_ref(), now)),
                     )
                     .child(
                         div()
-                            .w(px(100.))
+                            .w(px(END_W))
                             .flex_none()
-                            .text_size(px(12.))
-                            .text_color(ui::faint_color())
-                            .child(if it.can_recycle { "" } else { "（ごみ箱なし）" }),
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .when(!it.can_recycle, |d| d.child(ui::warn_tag("ごみ箱なし")))
+                            .child(
+                                ui::row_buttons(("folder-box", ix0 + k)).child(
+                                    Button::new(("folder", ix0 + k))
+                                        .icon(IconName::FolderOpen)
+                                        .tooltip("場所を開く")
+                                        .accessibility_label("場所を開く")
+                                        .small()
+                                        .ghost()
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            let path = path.clone();
+                                            this.post(move |api| api.open_folder(&path), window, cx)
+                                        })),
+                                ),
+                            ),
                     ),
             );
         }
-        card
+        out
     }
 
     fn list(&self, d: &Data, cx: &mut Context<Self>) -> Div {
         let shown = d.groups.len().min(self.limit);
         let rest = d.groups.len() - shown;
-        let mut list = div().flex().flex_col().gap_3();
+        // 列の名前は、組ごとに繰り返さず、頭に 1 回だけ出す
+        let mut list = div().flex().flex_col().gap_3().child(Self::table_head());
         let mut ix = 0;
         for (gi, g) in d.groups.iter().take(shown).enumerate() {
-            list = list.child(self.group_card(gi, g, ix, cx));
+            list = list.child(self.group_box(gi, g, ix, cx));
             ix += g.items.len();
         }
         list.when(rest > 0, |l| {
             l.child(
-                div().child(
+                ui::buttons().child(
                     Button::new("more")
-                        .label(format!("残り {rest} 件も表示"))
+                        .label(format!("続きを表示（残り {rest} 組）"))
                         .small()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.limit += GROUP_LIMIT;
@@ -534,6 +540,7 @@ impl DedupePage {
                         .label(label)
                         .small()
                         .when(primary, |b| b.primary())
+                        .when(matches!(ans, Answer::Cancel), |b| b.ghost())
                         .disabled(self.job.is_some() && !matches!(ans, Answer::Cancel))
                         .on_click(cx.listener(move |this, _, window, cx| this.answer(ans, window, cx))),
                 );
@@ -545,21 +552,12 @@ impl DedupePage {
         }
         let sel = d.selected(self.limit, &self.marked);
         Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .border_1()
-                .border_color(ui::line_strong())
-                .bg(ui::surface2())
-                .child(format!("消す {} 件　・　空く容量 {}", sel.len(), size_text(m::freed(&sel))))
+            ui::dock()
+                .child(format!("空く容量 {}", size_text(m::freed(&sel))))
                 .child(div().flex_1())
                 .child(
                     Button::new("delete")
-                        .label("消す…")
+                        .label(format!("選んだ {} 件を消す…", sel.len()))
                         .primary()
                         .disabled(sel.is_empty() || self.job.is_some())
                         .on_click(cx.listener(|this, _, _, cx| this.confirm_delete(cx))),
@@ -576,7 +574,7 @@ impl Render for DedupePage {
                 .child(ui::page_head("重なった作品", ""))
                 .map(|r| match &self.load_error {
                     Some(e) => r.child(ui::error_text(e.clone())).child(
-                        div().child(
+                        ui::buttons().child(
                             Button::new("reload")
                                 .label("読み直す")
                                 .on_click(cx.listener(|this, _, window, cx| this.load(window, cx))),
@@ -595,25 +593,21 @@ impl Render for DedupePage {
             .flex_col()
             .gap_3()
             .child(self.head(d, cx))
-            .child(self.intro(cx))
+            .child(self.intro(d, cx))
             .children(self.job.as_ref().map(|j| job::bar(j, cx)))
             .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)))
             .children(self.notice_box(cx))
-            .children(self.saves.clone())
+            .children(self.saves.clone().map(|p| ui::panel().child(p)))
             .map(|r| {
                 if !d.collected {
-                    r.child(
-                        Self::empty_box()
-                            .child(ui::help("「探す」を押すと、ゲームフォルダの中で重なっている作品を探します。"))
-                            .child(div().child(self.collect_button("collect-empty", false, cx))),
-                    )
+                    r.child(ui::buttons().child(self.collect_button("collect-empty", false, cx)))
                 } else if d.groups.is_empty() {
                     let msg = if self.code.is_empty() {
                         "重なっている作品はありません。".to_string()
                     } else {
                         format!("{} の重なりはありません（「探し直す」で新しく探せます）。", self.code)
                     };
-                    r.child(Self::empty_box().child(ui::help(msg)))
+                    r.child(div().py_4().child(ui::help(msg)))
                 } else {
                     r.child(self.list(d, cx))
                 }
@@ -666,7 +660,7 @@ mod tests {
         (games, w, page)
     }
 
-    /// 「探す」を押し、探し終えて読み直すまで待つ
+    /// 「重なりを探す」を押し、探し終えて読み直すまで待つ
     fn collect(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<DedupePage>) {
         act(cx, w, page, |p, window, cx| p.collect(window, cx));
         wait_until(cx, page, |p| p.job.is_none() && p.data.as_ref().is_some_and(|d| d.collected));
@@ -761,7 +755,7 @@ mod tests {
         act(cx, w, &page, |p, window, cx| p.open("RJ01999999".into(), window, cx));
         assert!(keys(cx, &page).is_empty());
 
-        // It: 「全部を見る」で、全部の組に戻る
+        // It: 「全部の組を出す」で、全部の組に戻る
         act(cx, w, &page, |p, window, cx| p.open(String::new(), window, cx));
         assert_eq!(keys(cx, &page).len(), 2);
     }
@@ -775,7 +769,7 @@ mod tests {
         act(cx, w, &page, |p, _, cx| p.confirm_delete(cx));
         let (title, choices) = asking(cx, &page).unwrap();
         assert!(title.starts_with("1 件を消します"), "{title}");
-        assert_eq!(choices, vec!["写してから消す", "退避だけして消す", "やめる"]);
+        assert_eq!(choices, vec!["セーブを写してから消す", "セーブを退避だけして消す", "やめる"]);
 
         // It: 「やめる」なら、何も消さない
         answer(cx, w, &page, Answer::Cancel);
@@ -793,14 +787,17 @@ mod tests {
         answer(cx, w, &page, Answer::Saves("copy"));
         let (title, choices) = asking(cx, &page).unwrap();
         assert!(title.starts_with("次の 1 件はごみ箱が使えない場所にある"), "{title}");
-        assert_eq!(choices, vec!["これらも消す", "これらは消さず、ほかだけ消す", "やめる"]);
+        assert_eq!(
+            choices,
+            vec!["元に戻せないものも含めて消す", "ごみ箱へ送れるものだけ消す", "やめる"]
+        );
         let lines = read(cx, &page, |p| p.asking.as_ref().unwrap().lines.join("\n"));
         assert!(lines.contains(OLD), "{lines}");
         answer(cx, w, &page, Answer::Cancel);
         assert!(asking(cx, &page).is_none());
         assert!(games.join(OLD).exists());
 
-        // It: 「写してから消す」なら、セーブを退避して残すほうへ写してから消す（ごみ箱は使わない）
+        // It: 「セーブを写してから消す」なら、セーブを退避して残すほうへ写してから消す（ごみ箱は使わない）
         act(cx, w, &page, |p, window, cx| p.load(window, cx));
         act(cx, w, &page, |p, _, cx| p.confirm_delete(cx));
         answer(cx, w, &page, Answer::Saves("copy"));
@@ -848,7 +845,7 @@ mod tests {
         let (games, w, page) = page_with_games(cx, "gui-dedupe-backup", &[OLD, NEW]);
         collect(cx, w, &page);
 
-        // It: 「退避だけして消す」なら、セーブは退避するが、残すほうへは写さない
+        // It: 「セーブを退避だけして消す」なら、セーブは退避するが、残すほうへは写さない
         act(cx, w, &page, |p, _, cx| p.confirm_delete(cx));
         answer(cx, w, &page, Answer::Saves("backup"));
         wait_until(cx, &page, |p| p.job.is_none() && p.notice.is_some());

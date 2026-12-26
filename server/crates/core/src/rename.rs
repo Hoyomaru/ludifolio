@@ -183,7 +183,7 @@ pub fn invoke_folder_rename(targets: &[RenameTarget], log_dir: &Path, links_path
     }
     if let Some(e) = log_error {
         out.notes.push(format!(
-            "名前を変えた記録を最後まで書けませんでした（{}）。「戻す」で戻せないものがあります。",
+            "名前を変えた記録を最後まで書けませんでした（{}）。元の名前に戻せないものがあります。",
             fsx::error_text(&e)
         ));
     }
@@ -281,7 +281,8 @@ pub fn undo_folder_rename(log: &Path, links_path: Option<&Path>) -> Result<UndoR
 /// 新しいフルパスの長さの上限（Windows の 260 文字より少し余裕を持たせる）
 const RENAME_MAX_PATH: i64 = 240;
 
-static EMPTY_BRACKETS_RE: LazyLock<fancy_regex::Regex> = LazyLock::new(|| crate::title::ci_regex(r"\(\s*\)|\[\s*\]|（\s*）|【\s*】"));
+pub(crate) static EMPTY_BRACKETS_RE: LazyLock<fancy_regex::Regex> =
+    LazyLock::new(|| crate::title::ci_regex(r"\(\s*\)|\[\s*\]|（\s*）|【\s*】"));
 
 fn net_len(s: &str) -> i64 {
     crate::identify::net_len(s) as i64

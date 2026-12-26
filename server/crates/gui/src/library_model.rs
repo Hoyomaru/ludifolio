@@ -3,6 +3,7 @@
 use chrono::{Duration, NaiveDateTime};
 use ludifolio_app::library::{CoversTaken, ItemView, LibraryView};
 use ludifolio_app::tools::{RemovePreview, WorksRemoved};
+use ludifolio_app::updates::shown_title;
 use std::cmp::Ordering;
 use std::path::PathBuf;
 use unicode_normalization::UnicodeNormalization;
@@ -40,7 +41,7 @@ pub struct Played {
 
 impl Played {
     /// まだ遊んでいない
-    fn never(&self) -> bool {
+    pub fn never(&self) -> bool {
         self.last.is_none() && self.seconds <= 0
     }
 }
@@ -119,7 +120,7 @@ impl Item {
             key: v.key.clone(),
             path: v.path.clone(),
             name: v.name.clone(),
-            title: v.title.clone(),
+            title: title_of(v),
             code: v.code.clone(),
             version: v.version.clone(),
             version_from: v.version_from.clone(),
@@ -180,6 +181,14 @@ impl Data {
 /// 全角半角・大文字小文字をそろえる（web の fold と同じ）
 pub fn fold(s: &str) -> String {
     s.nfkc().collect::<String>().to_lowercase()
+}
+
+/// アーカイブなら拡張子を外した名前（フォルダ名の「v1.2」などは外さない）
+pub fn without_ext(name: &str, is_archive: bool) -> String {
+    match std::path::Path::new(name).file_stem() {
+        Some(s) if is_archive => s.to_string_lossy().into_owned(),
+        _ => name.to_string(),
+    }
 }
 
 /// 版の書き方：数字だけの版（1.02）に v を付ける。日付（2026-11-20）と v・Ver 付きはそのまま
@@ -271,7 +280,8 @@ pub fn count_text(shown: usize, all: usize) -> String {
     }
 }
 
-/// 番号・版（作品の中から読んだものは、どこからかも）・（作品名と違えば）フォルダ名
+/// 番号・版（作品の中から読んだものは、どこからかも）・アーカイブのままか・フォルダ名。
+/// フォルダ名は、作品名が入っていないときだけ（同じ名前を 2 回出さない）
 pub fn sub_line(it: &Item) -> String {
     let ver = ver_text(&it.version);
     let parts = [
@@ -281,9 +291,23 @@ pub fn sub_line(it: &Item) -> String {
         } else {
             format!("{ver}（{}から）", it.version_from)
         },
-        if it.title != it.name { it.name.clone() } else { String::new() },
+        if it.is_archive { "アーカイブ".into() } else { String::new() },
+        if fold(&it.name).contains(&fold(&it.title)) {
+            String::new()
+        } else {
+            it.name.clone()
+        },
     ];
     parts.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ・ ")
+}
+
+/// 画面に出す作品名。お店の作品名がまだないものはフォルダ名で来るので、番号と版を外す（下の行に別に出すため）
+fn title_of(v: &ItemView) -> String {
+    if v.title != v.name {
+        return v.title.clone();
+    }
+    let title = shown_title(&without_ext(&v.name, v.is_archive));
+    if title.is_empty() { v.name.clone() } else { title }
 }
 
 /// 表紙のない作品の頭文字。[RJ…]・【体験版】・(同人) のような前置きを飛ばし、全角半角をそろえて大文字に
@@ -832,6 +856,30 @@ mod tests {
         assert_eq!((b.cover.as_ref(), b.modified, b.saves.as_ref(), b.size), (None, None, None, -1));
         v.as_received_at = None;
         assert!(!Data::from_view(&v, now).as_received);
+    }
+
+    #[test]
+    fn titles_from_folder_names() {
+        let item = |name: &str, title: &str, is_archive| {
+            let v = ItemView {
+                name: name.into(),
+                title: title.into(),
+                is_archive,
+                ..ItemView::default()
+            };
+            Item::from_view(&v, NaiveDateTime::default())
+        };
+        // お店の作品名があれば、それを出す。フォルダ名に入っていないときだけ、下の行にフォルダ名も出す
+        let it = item("MistyHarbor_Win", "霧の港", false);
+        assert_eq!((it.title.as_str(), sub_line(&it).as_str()), ("霧の港", "MistyHarbor_Win"));
+        // なければ、フォルダ名から番号・版・拡張子を外す
+        let name = "[RJ01000001] 架空の冒険 v1.02";
+        let it = item(name, name, false);
+        assert_eq!((it.title.as_str(), sub_line(&it).as_str()), ("架空の冒険", ""));
+        let it = item("RJ01000001 架空の冒険.zip", "RJ01000001 架空の冒険.zip", true);
+        assert_eq!((it.title.as_str(), sub_line(&it).as_str()), ("架空の冒険", "アーカイブ"));
+        // 番号しかなければ、そのまま
+        assert_eq!(item("RJ01000001", "RJ01000001", false).title, "RJ01000001");
     }
 
     #[test]

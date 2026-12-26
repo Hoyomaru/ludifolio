@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 const NAME_KEY_MIN_LEN: usize = 4;
 const NAME_KEY_MIN_LEN_ASCII: usize = 6;
 
-static CODE_CI_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_regex(crate::patterns::CODE));
+pub(crate) static CODE_CI_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_regex(crate::patterns::CODE));
 static STORE_HEAD_RE: LazyLock<Regex> = LazyLock::new(|| {
     crate::title::ci_regex(
         r"^\s*(?:steam\s+\d+|fanza\s+[a-z0-9_]+|booth\s+\d+|getchu\s+\d+|digiket\s+itm\d+|(?:melonbooks|toranoana|gyutto|fantia)\s+\d+)(?=\s|$)",

@@ -50,7 +50,10 @@ fn saves_outside_the_game_folder() {
     write(&place.join("slot1.json"), "あと");
     let id = srv.read(|app| Ok(tools::save_backups_view(app)))[0].id.clone();
     let p = srv.write(|app| tools::preview_restore_saves(app, &id, &garden));
-    assert_eq!((p.count, p.now_count, p.outside.clone(), p.outside_left), (1, 1, s(&place), false));
+    assert_eq!(
+        (p.count, p.now_count, p.outside.clone(), p.outside_left),
+        (1, 1, vec![s(&place)], false)
+    );
     // 同じ場所を使う、番号のちがう作品だけを知らせる（同じ作品の前の版は知らせない）
     assert_eq!(p.shared, ["[RJ01000071] 架空の川"]);
     srv.job(|app| tools::start_restore_saves(app, &id, &garden));

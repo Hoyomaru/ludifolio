@@ -218,9 +218,13 @@ pub fn set_scans(items: &mut [&mut Item], dirs: &UserDirs) {
         it.size = i64::try_from(scan.size).unwrap_or(i64::MAX);
         it.saves = dedupe::save_info(&scan).map(ItemSaves::from);
         it.outside = outside.map(|o| ItemOutside {
+            saves: o.totals().map(|(count, bytes, latest)| ItemSaves {
+                count: count as i64,
+                bytes: i64::try_from(bytes).unwrap_or(i64::MAX),
+                latest: latest.map(to_local),
+            }),
             engine: o.engine.into(),
             at: o.at,
-            saves: o.saves.map(ItemSaves::from),
         });
     }
 }

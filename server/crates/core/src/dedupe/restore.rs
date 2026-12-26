@@ -3,9 +3,11 @@
 //   ・戻す先に今あるセーブは、先に同じ形で退避してから、まるごと入れ替える（混ぜると、片方のセーブが見えなくなることがあるため）
 //   ・途中で失敗したら、今あったセーブを元に戻す
 //   ・ゲームのフォルダの外（AppData）のセーブは、退避の中の %LOCALLOW%\会社名\作品名 などのフォルダに入れる（outside.rs）。
-//     戻すときは、退避に入っているほうだけを入れ替える（中だけの退避を戻しても、外のセーブには触らない）
+//     Unity の PlayerPrefs（レジストリ）は %HKCU%\PlayerPrefs.json にする（prefs.rs）。
+//     戻すときは、退避に入っているものだけを入れ替える（中だけの退避を戻しても、外のセーブには触らない）
 
-use super::outside::{UserDirs, is_user_dir_mark, outside_saves};
+use super::outside::{OutsideSaves, UserDirs, is_user_dir_mark, outside_saves};
+use super::prefs::{Prefs, load_prefs, prefs_rel, read_prefs, save_prefs, swap_prefs};
 use super::saves::{SaveInfo, game_root, is_game_folder, is_save_dir_name, map_rels, root_prefix, save_info, scan_all, scan_of};
 use super::{copy_save_files, force_remove};
 use crate::fsx;
@@ -17,6 +19,7 @@ use crate::settings::read_json;
 use crate::title::{ci_eq, ci_key};
 use crate::values::{get_ci, ps_string, truthy};
 use chrono::{Local, NaiveDateTime};
+use platform::reg::RegValue;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
@@ -221,11 +224,20 @@ impl RestorePart {
     }
 }
 
+/// 戻す PlayerPrefs（レジストリ）
+#[derive(Debug, Clone)]
+pub struct RestorePrefs {
+    /// 今の値（退避して入れ替える）。鍵は、戻す先のもの
+    pub now: Prefs,
+    pub values: Vec<RegValue>,
+}
+
 /// 戻すときの計画（まだ何も変えていない）
 #[derive(Debug, Clone)]
 pub struct RestorePlan {
     pub target: String,
     pub parts: Vec<RestorePart>,
+    pub prefs: Option<RestorePrefs>,
     /// 退避には入っていない、ゲームのフォルダの外のセーブが今ある（それはそのまま残す）
     pub outside_left: bool,
 }
@@ -250,10 +262,15 @@ fn replaceable(now: Option<SaveInfo>, unreadable: Option<&str>, place: &str) -> 
     Ok(now)
 }
 
-/// 退避の中の、ゲームのフォルダの外のセーブ（files）を戻す計画。logged は、退避したときの場所
-fn outside_part(source: &str, files: &[String], logged: Option<String>, target: &str, dirs: &UserDirs) -> Result<RestorePart, String> {
-    let here = outside_saves(target, dirs);
-    let place = logged.or_else(|| here.as_ref().map(|o| o.at.clone())).and_then(|at| {
+/// 退避の中の、ゲームのフォルダの外のセーブ（files）を戻す計画。logged は退避したときの場所、here は戻す先の今の場所
+fn outside_part(
+    source: &str,
+    files: &[String],
+    logged: Option<String>,
+    here: Option<&OutsideSaves>,
+    dirs: &UserDirs,
+) -> Result<RestorePart, String> {
+    let place = logged.or_else(|| here.map(|o| o.at.clone())).and_then(|at| {
         let head = format!("{at}{SEP}");
         let from: Option<Vec<String>> = files.iter().map(|f| strip_prefix_ci(f, &head).map(str::to_string)).collect();
         from.map(|from| (at, from))
@@ -265,12 +282,12 @@ fn outside_part(source: &str, files: &[String], logged: Option<String>, target: 
     };
     let source = join(source, &at);
     // 版が上がって作品名などが変わっていれば、今の版の場所へ戻す
-    let at = here.as_ref().map_or(at, |o| o.at.clone());
+    let at = here.map_or(at, |o| o.at.clone());
     let root = dirs
         .full(&at)
         .ok_or("この PC の利用者のフォルダ（AppData）が分からないので、戻せません。")?;
     let (now, unreadable) = match here {
-        Some(o) => (o.saves, o.unreadable),
+        Some(o) => (o.saves.clone(), o.unreadable.clone()),
         None => {
             let scan = scan_all(&root, &[]);
             (save_info(&scan), scan.unreadable)
@@ -284,6 +301,20 @@ fn outside_part(source: &str, files: &[String], logged: Option<String>, target: 
         to: from.clone(),
         from,
     })
+}
+
+/// 退避の中の PlayerPrefs を戻す計画。版が上がって作品名などが変わっていれば、今の版の鍵へ戻す
+fn prefs_part(source: &str, here: Option<&OutsideSaves>, dirs: &UserDirs) -> Result<RestorePrefs, String> {
+    let saved = load_prefs(source).map_err(|e| format!("退避した PlayerPrefs（レジストリの分）を読めないので、戻せません（{e}）。"))?;
+    let now = match here.and_then(|o| o.prefs.clone()) {
+        Some(p) => p,
+        // 退避のファイルに書いてある鍵は、PlayerPrefs のある所の中だけを使う
+        None if !dirs.registry().is_empty() && strip_prefix_ci(&saved.key, &format!(r"{}\", dirs.registry())).is_some() => {
+            read_prefs(&saved.key).map_err(|e| format!("{e}。戻せません。"))?
+        }
+        None => return Err("退避した PlayerPrefs（レジストリの分）を、どこへ戻すのか分からないので、戻せません。".into()),
+    };
+    Ok(RestorePrefs { now, values: saved.values })
 }
 
 /// id の退避を target へ戻す計画を立てる。だめなら理由
@@ -311,7 +342,10 @@ pub fn restore_plan(save_dir: &Path, log_dir: &Path, dirs: &UserDirs, id: &str, 
         return Err("そのフォルダにはゲームが見つかりません（.exe・www などがありません）。ゲームのフォルダを選んでください。".into());
     }
     let logged = read_logs(log_dir).backups.remove(&ci_key(&id));
-    let (outside, inside): (Vec<String>, Vec<String>) = saves.files.into_iter().partition(|f| is_outside(f));
+    let here = outside_saves(&target, dirs);
+    let (mut outside, inside): (Vec<String>, Vec<String>) = saves.files.into_iter().partition(|f| is_outside(f));
+    let has_prefs = outside.iter().any(|f| ci_eq(f, &prefs_rel()));
+    outside.retain(|f| !ci_eq(f, &prefs_rel()));
     let has_outside = !outside.is_empty();
     let mut parts = Vec::new();
     if !inside.is_empty() {
@@ -331,10 +365,17 @@ pub fn restore_plan(save_dir: &Path, log_dir: &Path, dirs: &UserDirs, id: &str, 
         });
     }
     if has_outside {
-        parts.push(outside_part(&source, &outside, logged.and_then(|l| l.outside), &target, dirs)?);
+        parts.push(outside_part(
+            &source,
+            &outside,
+            logged.and_then(|l| l.outside),
+            here.as_ref(),
+            dirs,
+        )?);
     }
     Ok(RestorePlan {
-        outside_left: !has_outside && outside_saves(&target, dirs).is_some_and(|o| o.saves.is_some()),
+        prefs: has_prefs.then(|| prefs_part(&source, here.as_ref(), dirs)).transpose()?,
+        outside_left: here.is_some_and(|o| (!has_outside && o.saves.is_some()) || (!has_prefs && o.prefs_in_use().is_some())),
         target,
         parts,
     })
@@ -345,7 +386,7 @@ pub fn restore_plan(save_dir: &Path, log_dir: &Path, dirs: &UserDirs, id: &str, 
 pub struct BackedUp {
     /// 退避したファイルの数
     pub files: usize,
-    /// そのうち、ゲームのフォルダの外（AppData）のもの
+    /// そのうち、ゲームのフォルダの外のもの（AppData のファイルと、PlayerPrefs は 1 個と数える）
     pub outside: usize,
     pub backup_dir: String,
 }
@@ -366,14 +407,15 @@ pub fn backup_saves(target: &str, dirs: &UserDirs, save_dir: &Path, log_dir: &Pa
     let inside = save_info(&scan);
     let outside = outside_saves(target, dirs);
     if let Some(o) = outside.as_ref().filter(|o| o.unreadable.is_some()) {
-        return Err(cannot_read(&o.dir));
+        return Err(cannot_read(o.unreadable.as_deref().unwrap_or(&o.dir)));
     }
     // 退避するもの：(元の場所, 退避の中での置き場, セーブ)
     let from_outside = outside
         .iter()
         .filter_map(|o| o.saves.as_ref().map(|s| (o.dir.as_str(), o.at.as_str(), s)));
     let all: Vec<(&str, &str, &SaveInfo)> = inside.iter().map(|s| (target, "", s)).chain(from_outside).collect();
-    if all.is_empty() {
+    let prefs = outside.as_ref().and_then(OutsideSaves::prefs_in_use);
+    if all.is_empty() && prefs.is_none() {
         return Err(user(match &outside {
             Some(o) => format!("まだセーブがありません（ゲームのフォルダの中と、{} を見ました）。", o.dir),
             None => {
@@ -394,6 +436,7 @@ pub fn backup_saves(target: &str, dirs: &UserDirs, save_dir: &Path, log_dir: &Pa
     let r = all
         .iter()
         .try_for_each(|(from, at, s)| copy_save_files(from, &s.files, &place_in(&backup, at), None).map(|_| ()))
+        .and_then(|()| prefs.map_or(Ok(()), |p| save_prefs(&backup, p)))
         .map_err(|e| format!("セーブを退避できませんでした（{e}）。"))
         .and_then(|()| {
             // 戻す先の候補を出すための記録。done は付けない（作品を消した・動かした記録ではないので）
@@ -412,7 +455,7 @@ pub fn backup_saves(target: &str, dirs: &UserDirs, save_dir: &Path, log_dir: &Pa
         let _ = force_remove(&run.to_string_lossy());
         return Err(user(e));
     }
-    let files = all.iter().map(|(_, _, s)| s.files.len()).sum::<usize>();
+    let files = all.iter().map(|(_, _, s)| s.files.len()).sum::<usize>() + usize::from(prefs.is_some());
     Ok(BackedUp {
         files,
         outside: files - inside.map_or(0, |s| s.files.len()),
@@ -453,7 +496,8 @@ fn restore_saves_with(
     let name = leaf(target);
     let backup = join(&join(&run.to_string_lossy(), &safe_file_name(name)), name);
     let log = log_dir.join(format!("saves-{stamp}.json"));
-    let had = plan.parts.iter().any(|p| !p.now_files().is_empty());
+    let prefs_now = plan.prefs.as_ref().map(|p| &p.now).filter(|p| !p.values.is_empty());
+    let had = prefs_now.is_some() || plan.parts.iter().any(|p| !p.now_files().is_empty());
     // 戻すセーブを置いておく場所。入れ替えは名前の変更だけで済むよう、戻す先の中に作る
     let staging = |p: &RestorePart| join(&p.root, &format!(".ludifolio-saves-{stamp}"));
 
@@ -473,6 +517,9 @@ fn restore_saves_with(
             for p in &plan.parts {
                 copy_save_files(&p.root, p.now_files(), &place_in(&backup, &p.at), None)
                     .map_err(|e| user(format!("今のセーブを退避できなかったので、戻しませんでした（{e}）。")))?;
+            }
+            if let Some(p) = prefs_now {
+                save_prefs(&backup, p).map_err(|e| user(format!("今のセーブを退避できなかったので、戻しませんでした（{e}）。")))?;
             }
             let outside = plan.parts.iter().map(|p| p.at.as_str()).find(|at| !at.is_empty());
             let entry = json!({ "path": target, "kept": target, "done": false, "saveBackup": backup, "saveRoot": root_prefix(target),
@@ -516,6 +563,18 @@ fn restore_saves_with(
         }
         Ok(())
     });
+    // レジストリは最後（ここまでの失敗なら、触らずに済む）
+    let mut prefs_back = None;
+    let swapped = swapped.and_then(|()| {
+        let Some(p) = &plan.prefs else { return Ok(()) };
+        swap_prefs(&p.now, &p.values).inspect_err(|_| {
+            let written = Prefs {
+                values: p.values.clone(),
+                ..p.now.clone()
+            };
+            prefs_back = swap_prefs(&written, &p.now.values).err();
+        })
+    });
     if let Err(e) = swapped {
         // 置いたセーブを消せないと、同じ名前の元のセーブは戻らない（下の写しは、もうあるものを飛ばす）
         let stuck: Vec<String> = placed
@@ -523,11 +582,12 @@ fn restore_saves_with(
             .filter_map(|p| remove(p).err().map(|e| format!("{}：{e}", leaf(p))))
             .collect();
         // 消した分だけ戻る（消していないものは、もうあるので飛ばす）。1 つの場所で失敗しても、ほかの場所は戻す
-        let back: Vec<String> = plan
+        let mut back: Vec<String> = plan
             .parts
             .iter()
             .filter_map(|p| copy_save_files(&place_in(&backup, &p.at), p.now_files(), &p.root, None).err())
             .collect();
+        back.extend(prefs_back);
         clear_staging();
         if let Some(first) = stuck.first() {
             // 元のセーブは退避にしかないかもしれないので、退避と記録は消さない
@@ -553,7 +613,7 @@ fn restore_saves_with(
     }
     clear_staging();
     Ok(Restored {
-        files: placed.len(),
+        files: placed.len() + usize::from(plan.prefs.is_some()),
         backup_dir: if had { backup } else { String::new() },
     })
 }
@@ -787,6 +847,67 @@ mod tests {
         // 利用者のフォルダが分からなければ、始める前に断る
         let e = restore_plan(&c.saves, &c.logs, &UserDirs::default(), &id, &s(&c.game)).unwrap_err();
         assert!(e.contains("AppData"), "{e}");
+        let _ = fs::remove_dir_all(&c.d);
+    }
+
+    /// Unity の PlayerPrefs（レジストリ）も、一緒に退避して戻す。Unity が自分で書く値には触らない
+    #[test]
+    #[cfg(windows)]
+    fn player_prefs_go_together() {
+        use platform::reg;
+        let c = case("backup-prefs");
+        put(&c.game, "Game_Data\\app.info", "架空の会社\n架空の旅: 春");
+        let key = format!(r"{}\架空の会社\架空の旅: 春", c.dirs.registry());
+        let v = |name: &str, data: &[u8]| RegValue {
+            name: name.into(),
+            kind: 3,
+            data: data.to_vec(),
+        };
+        let values = || {
+            let mut all = reg::read(&key).unwrap().unwrap().values;
+            all.sort_by(|a, b| a.name.cmp(&b.name));
+            all.into_iter().map(|v| (v.name, v.data)).collect::<Vec<_>>()
+        };
+        // Unity が書く値だけなら、まだセーブはない
+        reg::change(&key, &[], &[v("Screenmanager Resolution Width_h1", b"1")]).unwrap();
+        assert!(matches!(
+            backup_saves(&s(&c.game), &c.dirs, &c.saves, &c.logs),
+            Err(JobError::User(_))
+        ));
+        reg::change(&key, &[], &[v("章_h2", b"3")]).unwrap();
+        let r = backup_saves(&s(&c.game), &c.dirs, &c.saves, &c.logs).unwrap();
+        assert_eq!((r.files, r.outside), (1, 1));
+        let id = save_backups(&c.saves, &c.logs).remove(0).id;
+
+        // 進めたあとで戻す
+        let later = [v("Screenmanager Resolution Width_h1", b"2"), v("章_h2", b"9"), v("鍵_h3", b"1")];
+        reg::change(&key, &[], &later).unwrap();
+        let plan = restore_plan(&c.saves, &c.logs, &c.dirs, &id, &s(&c.game)).unwrap();
+        assert!(plan.parts.is_empty() && !plan.outside_left);
+        assert_eq!(restore_saves(&plan, &c.saves, &c.logs, NO).unwrap().files, 1);
+        let screen = ("Screenmanager Resolution Width_h1".to_string(), b"2".to_vec());
+        assert_eq!(values(), [screen.clone(), ("章_h2".into(), b"3".to_vec())]);
+
+        // 戻す前の分も、同じように戻せる
+        let before = save_backups(&c.saves, &c.logs).remove(0);
+        assert!(before.before_restore);
+        let plan = restore_plan(&c.saves, &c.logs, &c.dirs, &before.id, &s(&c.game)).unwrap();
+        restore_saves(&plan, &c.saves, &c.logs, NO).unwrap();
+        let after = [screen, ("章_h2".into(), b"9".to_vec()), ("鍵_h3".into(), b"1".to_vec())];
+        assert_eq!(values(), after);
+
+        // 作品の中だけの退避を戻しても、レジストリには触らない
+        let plan = restore_plan(&c.saves, &c.logs, &c.dirs, ID, &s(&c.game)).unwrap();
+        assert!(plan.prefs.is_none() && plan.outside_left);
+
+        // PlayerPrefs のある所の外の鍵が書いてある退避は、戻さない（作品から鍵が分からないとき）
+        let file = c.saves.join(&id).join(prefs_rel());
+        let text = fs::read_to_string(&file).unwrap();
+        fs::write(&file, text.replace("Ludifolio-test-", "ほか-")).unwrap();
+        fs::remove_file(c.game.join(win("Game_Data\\app.info"))).unwrap();
+        let e = restore_plan(&c.saves, &c.logs, &c.dirs, &id, &s(&c.game)).unwrap_err();
+        assert!(e.contains("どこへ戻すのか分からない"), "{e}");
+        reg::delete_tree(c.dirs.registry()).unwrap();
         let _ = fs::remove_dir_all(&c.d);
     }
 

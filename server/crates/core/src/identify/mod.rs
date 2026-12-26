@@ -1,11 +1,13 @@
 // 手元の作品の見分け・中の手がかり・DLsite の検索（owned-identify.ps1 と、owned-dedupe.ps1 の Get-WorkCode）。
 // ネットに送るのは、検索する言葉（ゲームの中の作品名か、フォルダ名を整えたもの）だけ
-// 中の手がかりは inside.rs、検索する言葉と DLsite の検索は search.rs にある。ここには作品の見分けを置く。
+// 中の手がかりは inside.rs、中から読む版は version.rs、検索する言葉と DLsite の検索は search.rs にある。ここには作品の見分けを置く。
 
 mod inside;
 mod search;
+mod version;
 pub use inside::*;
 pub use search::*;
+pub use version::*;
 
 use crate::dedupe::is_game_folder;
 use crate::owned::Candidate;

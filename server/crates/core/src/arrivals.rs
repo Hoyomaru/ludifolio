@@ -461,7 +461,7 @@ impl<'a> Shelf<'a> {
         for i in 1..works.len() {
             let (a, b) = (&self.items[works[i]], &self.items[works[best]]);
             let (ta, tb) = (is_trial_name(&a.name), is_trial_name(&b.name));
-            if (tb && !ta) || (ta == tb && compare_work_version(&a.version, &b.version) == Some(1)) {
+            if (tb && !ta) || (ta == tb && compare_work_version(a.best_version().0, b.best_version().0) == Some(1)) {
                 best = i;
             }
         }
@@ -533,7 +533,7 @@ impl<'a> Shelf<'a> {
             });
             return;
         };
-        let (have, new, old) = (&it.name, &out.version, &it.version);
+        let (have, new, (old, old_from)) = (&it.name, &out.version, it.best_version());
         let ver = folder_version_text(new);
         let (trial, had_trial) = (is_trial_name(name), is_trial_name(have));
         if trial && !had_trial {
@@ -559,6 +559,12 @@ impl<'a> Shelf<'a> {
         };
         out.suggest = suggest.then_some(Suggest::Replace);
         out.lines.push(line);
+        if !had_trial && !old_from.is_empty() && compare_work_version(new, old).is_some() {
+            out.lines.push(format!(
+                "持っているほうの版（{}）は、{old_from}から読んだものです。合っているか、確かめてください。",
+                folder_version_text(old)
+            ));
+        }
         if how != How::Code {
             out.lines.push(how.warning().into());
         }
@@ -864,6 +870,17 @@ mod tests {
         assert_eq!(ask("RJ01000070 架空の館 v1.3", "").0, Some(Suggest::New));
         // 続編は別の作品
         assert_eq!(ask("番号のない庭2 v1.0", "").0, Some(Suggest::New));
+
+        // 持っている作品のフォルダ名に版がなければ、中から読んだ版と比べ、そのことを出す
+        let mut read = shelf_items(&d, &[("RJ01000063 霧の塔", "")]);
+        read[0].inside = Some(crate::identify::InsideVersion {
+            version: "1.4".into(),
+            from: "readme".into(),
+        });
+        let a = Shelf::new(&read, 0.6).advise("RJ01000063_ver1.5", "");
+        assert_eq!(a.suggest, Some(Suggest::Replace));
+        assert!(a.lines.join("\n").contains("版（v1.4）は、説明書から読んだ"), "{:?}", a.lines);
+        assert_eq!(Shelf::new(&read, 0.6).advise("RJ01000063_ver1.4", "").suggest, None);
 
         // 体験版
         assert_eq!(ask("RJ01000060 体験版 v1.5", "").0, None);

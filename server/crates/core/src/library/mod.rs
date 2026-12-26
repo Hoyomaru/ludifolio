@@ -13,7 +13,7 @@ pub use view::*;
 
 use crate::dedupe::{self, SaveInfo, UserDirs};
 use crate::fsx;
-use crate::identify::{work_code, work_units};
+use crate::identify::{InsideVersion, inside_version, version_from_label, work_code, work_units};
 use crate::owned::{Candidates, leaf};
 use crate::pathsep::SEP;
 use crate::rename::strip_prefix_ci;
@@ -78,7 +78,10 @@ pub struct Item {
     pub path: String,
     pub name: String,
     pub code: String,
+    /// フォルダ名から読んだ版（なければ空。画面に出す・比べるのは best_version）
     pub version: String,
+    /// フォルダ名に版がない作品の、中から読んだ版
+    pub inside: Option<InsideVersion>,
     pub is_archive: bool,
     /// まだ数えていなければ -1
     pub size: i64,
@@ -117,7 +120,7 @@ pub struct Catalog {
     pub items: Vec<Item>,
 }
 
-/// 作品の単位（番号のない作品・アーカイブも）を目録の行にする。大きさとセーブはまだ（set_scans で埋める）。
+/// 作品の単位（番号のない作品・アーカイブも）を目録の行にする。大きさ・セーブ・中から読む版はまだ（set_scans で埋める）。
 /// 番号は名前から（RJ番号と、頭の「Steam 番号」などのお店の番号。work_code）。なければ owned（ブックマークで「持っている」になったもの）のうち、その作品か、その中を指すものの番号
 pub fn library_items(cands: &Candidates, game_dirs: &[String], owned: &[updates::OwnedWork]) -> Vec<Item> {
     // パス（小文字）→ 番号。後のものが勝つ（@{} に入れる順）
@@ -153,6 +156,7 @@ pub fn library_items(cands: &Candidates, game_dirs: &[String], owned: &[updates:
             let modified = std::fs::metadata(&u.path).and_then(|m| m.modified()).ok().map(to_local);
             Item {
                 version: folder_version(&name),
+                inside: None,
                 path: u.path,
                 name,
                 code,
@@ -167,13 +171,14 @@ pub fn library_items(cands: &Candidates, game_dirs: &[String], owned: &[updates:
 }
 
 impl Item {
-    /// 今置いたフォルダを目録の行にする（番号と版は名前から。大きさとセーブはまだ）
+    /// 今置いたフォルダを目録の行にする（番号と版は名前から。大きさ・セーブ・中から読む版はまだ）
     pub fn of_folder(path: &str) -> Item {
         let path = path.trim_end_matches(SEP).to_string();
         let name = leaf(&path).to_string();
         Item {
             code: work_code(&name),
             version: folder_version(&name),
+            inside: None,
             modified: std::fs::metadata(&path).and_then(|m| m.modified()).ok().map(to_local),
             is_archive: false,
             size: -1,
@@ -181,6 +186,14 @@ impl Item {
             outside: None,
             name,
             path,
+        }
+    }
+
+    /// 版と、読んだ所の言葉（フォルダ名からなら空）。フォルダ名になければ、作品の中から読んだもの。どちらもなければ空
+    pub fn best_version(&self) -> (&str, &'static str) {
+        match &self.inside {
+            Some(i) if self.version.is_empty() => (&i.version, version_from_label(&i.from)),
+            _ => (&self.version, ""),
         }
     }
 }
@@ -191,11 +204,12 @@ fn name_without_ext(path: &str) -> String {
     l.rfind('.').map_or(l, |i| &l[..i]).to_string()
 }
 
-/// 大きさとセーブ（ゲームのフォルダの外のものも）を数えて埋める（4 つ同時に。OwnedScan.Many）
+/// 大きさとセーブ（ゲームのフォルダの外のものも）を数え、フォルダ名に版がなければ中から読んで埋める（4 つ同時に。OwnedScan.Many）
 pub fn set_scans(items: &mut [&mut Item], dirs: &UserDirs) {
-    let paths: Vec<String> = items.iter().map(|i| i.path.clone()).collect();
+    // (場所, フォルダ名に版があるか)
+    let paths: Vec<(String, bool)> = items.iter().map(|i| (i.path.clone(), !i.version.is_empty())).collect();
     let next = AtomicUsize::new(0);
-    type Found = (dedupe::Scan, Option<dedupe::OutsideSaves>);
+    type Found = (dedupe::Scan, Option<dedupe::OutsideSaves>, Option<InsideVersion>);
     let results: Vec<std::sync::Mutex<Option<Found>>> = paths.iter().map(|_| std::sync::Mutex::new(None)).collect();
     std::thread::scope(|sc| {
         for _ in 0..4.min(paths.len()) {
@@ -205,18 +219,21 @@ pub fn set_scans(items: &mut [&mut Item], dirs: &UserDirs) {
                     if i >= paths.len() {
                         break;
                     }
-                    let s = (dedupe::scan_of(&paths[i]), dedupe::outside_saves(&paths[i], dirs));
+                    let (path, named) = &paths[i];
+                    let inside = if *named { None } else { inside_version(path) };
+                    let s = (dedupe::scan_of(path), dedupe::outside_saves(path, dirs), inside);
                     *results[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
                 }
             });
         }
     });
     for (it, r) in items.iter_mut().zip(results) {
-        let Some((scan, outside)) = r.into_inner().unwrap_or_else(|e| e.into_inner()) else {
+        let Some((scan, outside, inside)) = r.into_inner().unwrap_or_else(|e| e.into_inner()) else {
             continue;
         };
         it.size = i64::try_from(scan.size).unwrap_or(i64::MAX);
         it.saves = dedupe::save_info(&scan).map(ItemSaves::from);
+        it.inside = inside;
         it.outside = outside.map(|o| ItemOutside {
             saves: o.totals().map(|(count, bytes, latest)| ItemSaves {
                 count: count as i64,
@@ -282,12 +299,20 @@ pub fn read_catalog(path: &Path) -> Result<Catalog, crate::error::ReadError> {
         if !truthy(&f("Path")) {
             continue;
         }
-        let outside = f("Outside");
+        let (outside, inside) = (f("Outside"), f("Inside"));
         cat.items.push(Item {
             path: ps_string(&f("Path")),
             name: ps_string(&f("Name")),
             code: ps_string(&f("Code")),
             version: ps_string(&f("Version")),
+            // 4.9.0 までの目録にはない（集め直すと入る）
+            inside: inside.as_object().map(|io| {
+                let of = |name: &str| get_ci(io, name).map(ps_string).unwrap_or_default();
+                InsideVersion {
+                    version: of("Version"),
+                    from: of("From"),
+                }
+            }),
             is_archive: truthy(&f("IsArchive")),
             size: if f("Size").is_null() { -1 } else { num_i64(&f("Size"), -1) },
             modified: parse_date(&f("Modified")),
@@ -313,6 +338,7 @@ pub fn save_catalog(path: &Path, c: &Catalog) -> std::io::Result<()> {
         .map(|i| {
             json!({
                 "Path": i.path, "Name": i.name, "Code": i.code, "Version": i.version, "IsArchive": i.is_archive,
+                "Inside": i.inside.as_ref().map(|v| json!({ "Version": v.version, "From": v.from })),
                 "Size": i.size, "Modified": date_text(i.modified),
                 "Saves": saves_json(i.saves.as_ref()),
                 "Outside": i.outside.as_ref().map(|o| json!({ "Engine": o.engine, "At": o.at, "Saves": saves_json(o.saves.as_ref()) })),
@@ -538,6 +564,7 @@ mod tests {
             name: name.into(),
             code: code.into(),
             version: folder_version(name),
+            inside: None,
             is_archive: false,
             size: -1,
             modified: None,
@@ -588,6 +615,10 @@ mod tests {
             at: r"%LOCALLOW%\架空の会社\作品".into(),
             saves: it.saves.clone(),
         });
+        it.inside = Some(InsideVersion {
+            version: "1.2".into(),
+            from: "readme".into(),
+        });
         let cat = Catalog {
             scanned_at: Some("2026-12-02T00:00:00".into()),
             missing_dirs: vec![r"D:\ない".into()],
@@ -624,6 +655,19 @@ mod tests {
             "{text}"
         );
         assert!(read_notes(&np).unwrap().get("b").is_none());
+    }
+
+    #[test]
+    fn version_from_the_folder_name_comes_first() {
+        let mut it = item(r"C:\g\作品", "作品", "");
+        assert_eq!(it.best_version(), ("", ""));
+        it.inside = Some(InsideVersion {
+            version: "1.2".into(),
+            from: "readme".into(),
+        });
+        assert_eq!(it.best_version(), ("1.2", "説明書"));
+        it.version = "1.3".into();
+        assert_eq!(it.best_version(), ("1.3", ""));
     }
 
     #[test]

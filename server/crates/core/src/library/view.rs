@@ -50,7 +50,10 @@ pub struct ItemView {
     /// 表紙を取ったときのお店の作品名（なければ name）
     pub title: String,
     pub code: String,
+    /// フォルダ名の版。なければ、作品の中から読んだもの
     pub version: String,
+    /// 版を中から読んだときの、読んだ所（「説明書」など。フォルダ名からなら空）
+    pub version_from: String,
     pub is_archive: bool,
     pub exists: bool,
     /// まだ数えていなければ -1
@@ -120,6 +123,7 @@ pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers
                 };
                 format!("/covers/{}{v}", c.file)
             });
+            let (version, version_from) = it.best_version();
             let note = |f: fn(&Note) -> &String| n.map(f).cloned().unwrap_or_default();
             ItemView {
                 playing: sessions.contains_key(&folder_key(&it.path)),
@@ -128,7 +132,8 @@ pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers
                 name: it.name.clone(),
                 title: c.filter(|c| !c.title.is_empty()).map_or(it.name.clone(), |c| c.title.clone()),
                 code: it.code.clone(),
-                version: it.version.clone(),
+                version: version.into(),
+                version_from: version_from.into(),
                 is_archive: it.is_archive,
                 exists: exists(&it.path),
                 size: it.size,

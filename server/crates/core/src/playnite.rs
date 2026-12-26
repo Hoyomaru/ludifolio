@@ -178,6 +178,7 @@ mod tests {
             title: "架空の館".into(),
             code: key.into(),
             version: version.into(),
+            version_from: String::new(),
             is_archive: false,
             exists: true,
             size: 10,

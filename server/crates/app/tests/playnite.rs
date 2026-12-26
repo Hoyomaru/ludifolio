@@ -17,6 +17,7 @@ fn playnite_json_follows_the_library() {
     write(&house.join("Game.exe"), "x");
     write(&garden.join("Game.exe"), "x");
     write(&garden.join("Config.exe"), "x");
+    write(&garden.join("readme.txt"), "番号のない庭 Ver1.04");
     write(&games.join("[RJ01000061] 包みの話.zip"), "zip");
     new_updates_data(&data, &[&games]);
     write_fake_dlsite(
@@ -51,6 +52,8 @@ fn playnite_json_follows_the_library() {
     assert_eq!(g["path"], s(&house));
     assert_eq!((&g["installed"], &g["exes"]), (&json!(true), &json!(["Game.exe"])));
     assert_eq!(game("番号のない庭")["exes"], json!(["Config.exe", "Game.exe"]));
+    // フォルダ名に版がなければ、作品の中から読んだ版
+    assert_eq!((&g["version"], &game("番号のない庭")["version"]), (&json!("1.0"), &json!("1.04")));
 
     // It: exe を選ぶ・表紙を取る・AS の結果が届くと、書き直す
     srv.write(|app| library::launch(app, &s(&garden), "Game.exe"));

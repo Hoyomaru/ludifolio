@@ -133,11 +133,11 @@ test('namesText: 最初の 5 件と、残りの数', () => {
   assert.equal(ops.namesText([]), '');
 });
 
-test('resultText: 結果の一言は、Ludifolio の画面のボタン名（済んだ）にそろえる', () => {
+test('resultText: 結果の一言は、Ludifolio の画面のボタン名（Edge での実行が済んだ）にそろえる', () => {
   const t = ops.resultText('delete', { removed: 2, added: 0, moved: 0, failed: 1 }, {});
   assert.match(t, /2 件を消しました/);
   assert.match(t, /1 件はできませんでした/);
-  assert.match(t, /「済んだ」を押してください/);
+  assert.match(t, /「Edge での実行が済んだ」を押してください/);
   assert.doesNotMatch(t, /OK/);
   assert.match(ops.resultText('move', { removed: 0, added: 0, moved: 3, failed: 0 }, { sub: 'ASで見つかった' }), /3 件を「ASで見つかった」に移しました/);
 });

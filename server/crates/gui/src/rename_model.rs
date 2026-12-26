@@ -90,12 +90,15 @@ impl Row {
         self.can_edit_code && (self.choices.len() > 1 || (self.code.is_empty() && !self.choices.is_empty()))
     }
 
-    /// 番号の欄に出す文字
+    /// 番号の欄に出す文字。作品名は、新しい名前に入っていれば繰り返さない
     pub fn code_text(&self) -> String {
+        if !self.code.is_empty() && self.new_name.contains(&self.code) {
+            return self.code.clone();
+        }
         if !self.code_label.is_empty() {
             return self.code_label.clone();
         }
-        self.choices.first().map(|c| c.label.clone()).unwrap_or_else(|| "—".into())
+        self.choices.first().map(|c| c.label.clone()).unwrap_or_default()
     }
 
     /// 番号を入れる欄に最初に入れておく文字（自分で入れた作品名は入れない）
@@ -205,15 +208,13 @@ pub fn search_urls(term: &str) -> Option<(String, String)> {
 
 /// 名前を変えた結果の文。（文, うまくいかなかったものがあるか）
 pub fn apply_lines(r: &Applied) -> (String, bool) {
-    let log = &r.log;
-    let log_name = log.rsplit(['\\', '/']).next().unwrap_or("");
     let mut lines = vec![format!(
         "{} 件の名前を変えました。{}",
         r.done,
-        if log.is_empty() {
-            String::new()
+        if r.log.is_empty() {
+            ""
         } else {
-            format!("（記録：{log_name}。下の「戻す」で戻せます）")
+            "下の「元の名前に戻す…」で戻せます。"
         }
     )];
     let failed = &r.failed;
@@ -335,7 +336,7 @@ mod tests {
         assert!(d.rows[2].can_pick());
         assert!(d.rows[3].can_pick());
         assert_eq!(d.rows[3].code_text(), "c");
-        assert_eq!(d.rows[0].code_text(), "—");
+        assert_eq!(d.rows[0].code_text(), "");
         assert_eq!(d.rows[4].code_input(), "");
         assert_eq!(d.rows[3].words[0].term, "gamma");
         // 手がかりと様子の文は、なければ空
@@ -389,7 +390,7 @@ mod tests {
             failed: vec![],
             notes: vec![],
         });
-        assert_eq!(t, "2 件の名前を変えました。（記録：rename-1.json。下の「戻す」で戻せます）");
+        assert_eq!(t, "2 件の名前を変えました。下の「元の名前に戻す…」で戻せます。");
         assert!(!warn);
         let failed: Vec<_> = (0..12)
             .map(|i| FailedRename {

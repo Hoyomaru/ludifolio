@@ -3,14 +3,9 @@
 use ludifolio_app::settings::BrowserBookmarks;
 use ludifolio_app::version_check::View;
 
-/// 新しい版の知らせの、今の様子の 1 行（今の版・確かめるか・最後に確かめた時・最新）
+/// 新しい版の知らせの、今の様子の 1 行（今の版・最後に確かめた時・最新）
 pub fn version_summary(v: &View) -> String {
     let current = v.current.as_str();
-    let how = match v.allow {
-        Some(true) => "7 日に 1 回確かめます",
-        Some(false) => "自分からは確かめません",
-        None => "まだ決めていません",
-    };
     let when = v
         .last_check
         .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
@@ -23,7 +18,7 @@ pub fn version_summary(v: &View) -> String {
         (Some(w), Some(_)) => format!("最後に確かめた時：{w}（今の版が最新です）"),
         (Some(w), None) => format!("最後に確かめた時：{w}"),
     };
-    format!("今の版：v{current}。{how}。{latest}")
+    format!("今の版：v{current}。{latest}")
 }
 
 /// ブラウザのブックマーク（…\Bookmarks）か。web 版の /[\\/]Bookmarks$/i と同じ
@@ -105,15 +100,11 @@ mod tests {
 
     #[test]
     fn version_summary_text() {
-        assert_eq!(
-            version_summary(&view(None, None, None)),
-            "今の版：v3.1.0。まだ決めていません。まだ確かめていません"
-        );
+        assert_eq!(version_summary(&view(None, None, None)), "今の版：v3.1.0。まだ確かめていません");
         let checked = |latest: &str| version_summary(&view(Some(true), Some(0), Some(latest)));
         assert!(checked("3.2.0").ends_with("（新しい版 v3.2.0 があります）"), "{}", checked("3.2.0"));
         assert!(checked("3.1.0").ends_with("（今の版が最新です）"));
         assert!(checked("3.0.0").ends_with("（今の版が最新です）"), "Release より手元が新しいとき");
-        assert!(checked("3.1.0").contains("7 日に 1 回確かめます"));
     }
 
     #[test]

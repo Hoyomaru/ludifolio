@@ -102,7 +102,6 @@ pub struct Data {
     pub ran: bool,
     pub ran_at: Option<NaiveDateTime>,
     pub wish_count: i64,
-    pub cand_count: i64,
     pub rows: Vec<Row>,
     pub bookmark_folder: String,
     pub game_dir_count: i64,
@@ -117,7 +116,6 @@ impl Data {
             ran: v.ran,
             ran_at: date_of(&v.ran_at),
             wish_count: v.wish_count as i64,
-            cand_count: v.cand_count as i64,
             rows: v.rows.iter().map(Row::from_view).collect(),
             bookmark_folder: v.bookmark_folder.clone(),
             game_dir_count: v.game_dir_count as i64,
@@ -343,10 +341,10 @@ mod tests {
             default_delete: false,
         };
         let v = CheckView {
+            cand_count: 9,
             ran: true,
             ran_at: Some("2026-12-01T10:20:30".into()),
             wish_count: 3,
-            cand_count: 9,
             missing_dirs: vec![],
             unreadable_dirs: vec![],
             rows: vec![
@@ -377,7 +375,7 @@ mod tests {
         };
         let d = Data::from_view(&v);
         assert!(d.ran && d.ran_at.is_some());
-        assert_eq!((d.wish_count, d.cand_count, d.game_dir_count), (3, 9, 2));
+        assert_eq!((d.wish_count, d.game_dir_count), (3, 2));
         assert_eq!(d.rows[0].path(), "X:\\g\\架空");
         assert!(d.rows[0].has_cand() && d.rows[0].as_cell.is_none());
         assert!(!d.rows[1].has_cand());

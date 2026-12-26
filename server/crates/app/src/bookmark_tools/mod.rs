@@ -371,7 +371,7 @@ pub fn as_move_preview(app: &App, name: &str, target: &str) -> Result<MovePrevie
         .map(|r| r.code.clone())
         .collect();
     if codes.is_empty() {
-        return Err(ApiError::User("まとめる作品がありません（AS で見つかった「持っていない」「たぶん」の作品がありません。AS の結果を読み込んだか確かめてください）。".into()));
+        return Err(ApiError::User("まとめる作品がありません（AS で見つかった「持っていない」「たぶん持っている」の作品がありません。AS の結果を読み込んだか確かめてください）。".into()));
     }
     let plan = move_to_subfolder(Path::new(&file), &s.bookmark_folder, &name, &codes, &app.paths.backups, true).map_err(ApiError::User)?;
     if plan.moved.is_empty() {

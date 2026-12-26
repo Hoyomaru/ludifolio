@@ -36,7 +36,7 @@ pub struct SettingsPage {
     threshold: Entity<InputState>,
     depth_error: Option<String>,
     threshold_error: Option<String>,
-    /// 下に出す知らせ（文, うまくいったか）
+    /// 画面の下に出す知らせ（文, うまくいったか）
     status: Option<(String, bool)>,
     /// 新しい版の知らせと、GitHub に尋ねている途中か
     version: Option<View>,
@@ -91,7 +91,7 @@ impl ListKey {
 
 impl SettingsPage {
     pub fn new(api: Api, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let game_dir = cx.new(|cx| InputState::new(window, cx).placeholder("フォルダのパスを貼り付けて「足す」"));
+        let game_dir = cx.new(|cx| InputState::new(window, cx).placeholder("フォルダのパスを貼り付ける"));
         let depth = cx.new(|cx| InputState::new(window, cx));
         let threshold = cx.new(|cx| InputState::new(window, cx));
         let subs = vec![
@@ -465,32 +465,30 @@ impl SettingsPage {
             .into_any_element()
     }
 
-    fn sources_card(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
-        ui::card("気になるリスト")
-            .child(ui::help("DLsite の作品 URL を読む場所です。ブラウザのブックマーク（Bookmarks ファイル）か、Session Buddy などのエクスポートしたファイルを足せます。"))
+    fn sources_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::section("気になるリスト")
+            .child(ui::help(
+                "気になる作品の URL を読む場所です。ブラウザのブックマークか、Session Buddy などから書き出したファイルを使えます。",
+            ))
             .child(self.path_list(ListKey::Sources, &s.sources, "まだありません。", cx))
             .child(
                 ui::buttons()
                     .child(
                         Button::new("add-browser")
-                            .label("ブラウザのブックマークを足す")
+                            .label("ブラウザのブックマークを足す…")
                             .on_click(cx.listener(|this, _, window, cx| this.show_browser_bookmarks(window, cx))),
                     )
-                    .child(Button::new("add-source-file").label("ファイルを足す…").on_click(cx.listener(|this, _, window, cx| {
-                        this.pick_and_add(false, "気になるリストのファイルを選ぶ", ListKey::Sources, window, cx)
-                    }))),
+                    .child(
+                        Button::new("add-source-file")
+                            .label("ファイルを足す…")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.pick_and_add(false, "気になるリストのファイルを選ぶ", ListKey::Sources, window, cx)
+                            })),
+                    ),
             )
             .when_some(self.chooser.clone(), |card, left| {
                 card.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .p_2()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(ui::border())
+                    ui::buttons()
                         .child(if left.is_empty() {
                             "このPCのブラウザのブックマークは、もう全部入っています。"
                         } else {
@@ -498,30 +496,38 @@ impl SettingsPage {
                         })
                         .children(left.into_iter().enumerate().map(|(i, (label, path))| {
                             let done = format!("{label} を足しました");
-                            Button::new(("browser", i)).label(label).small().on_click(cx.listener(move |this, _, window, cx| {
-                                this.chooser = None;
-                                let path = path.clone();
-                                this.save(
-                                    move |cur| ListKey::Sources.patch(model::with_added(&cur.sources, &path)),
-                                    &done,
-                                    &[],
-                                    window,
-                                    cx,
-                                );
-                            }))
+                            Button::new(("browser", i))
+                                .label(label)
+                                .small()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.chooser = None;
+                                    let path = path.clone();
+                                    this.save(
+                                        move |cur| ListKey::Sources.patch(model::with_added(&cur.sources, &path)),
+                                        &done,
+                                        &[],
+                                        window,
+                                        cx,
+                                    );
+                                }))
                         }))
-                        .child(Button::new("chooser-close").label("閉じる").small().ghost().on_click(cx.listener(|this, _, _, cx| {
-                            this.chooser = None;
-                            cx.notify();
-                        }))),
+                        .child(
+                            Button::new("chooser-close")
+                                .label("やめる")
+                                .small()
+                                .ghost()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.chooser = None;
+                                    cx.notify();
+                                })),
+                        ),
                 )
             })
     }
 
-    fn folder_card(&self, s: &Settings) -> impl IntoElement {
-        let card = ui::card("ブックマークのフォルダ").child(ui::help(
-            "気になる作品を入れているフォルダです。選ぶと、そのフォルダの中だけを読み、消すのもその中だけになります。",
-        ));
+    fn folder_section(&self, s: &Settings) -> impl IntoElement {
+        let card =
+            ui::section("ブックマークのフォルダ").child(ui::help("選ぶと、そのフォルダの中だけを読み、消すのもその中だけになります。"));
         let has_src = s.sources.iter().any(|p| model::is_bookmarks(p));
         if !has_src {
             return card.child(ui::faint("気になるリストにブラウザのブックマークを足すと選べます。"));
@@ -539,48 +545,41 @@ impl SettingsPage {
         })
     }
 
-    fn game_dirs_card(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
-        ui::card("ゲームフォルダ")
-            .child(ui::help(
-                "手元のゲームを置いているフォルダです。この中のフォルダ名・ファイル名と照らし合わせます。",
-            ))
+    fn game_dirs_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::section("ゲームフォルダ")
+            .child(ui::help("手元のゲームを置いているフォルダです。"))
             .child(self.path_list(
                 ListKey::GameDirs,
                 &s.game_dirs,
-                "まだありません。「更新」を使うには 1 つ以上足してください。",
+                "まだありません。ライブラリや更新を使うには、1 つ以上足してください。",
                 cx,
             ))
             .child(
                 ui::buttons()
-                    .child(Button::new("pick-game-dir").label("フォルダを選んで足す…").on_click(
+                    .child(Button::new("pick-game-dir").label("ゲームフォルダを選んで足す…").on_click(
                         cx.listener(|this, _, window, cx| this.pick_and_add(true, "ゲームフォルダを選ぶ", ListKey::GameDirs, window, cx)),
                     ))
                     .child(div().flex_1().min_w(px(200.)).child(Input::new(&self.game_dir)))
                     .child(
                         Button::new("add-game-dir")
-                            .label("足す")
+                            .label("このパスを足す")
                             .on_click(cx.listener(|this, _, window, cx| this.add_typed_game_dir(window, cx))),
                     ),
             )
     }
 
-    fn arrival_dirs_card(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
+    fn arrival_dirs_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
         let downloads = ludifolio_app::shell::downloads_dir()
             .map(|d| d.to_string_lossy().into_owned())
             .filter(|d| !s.arrival_dirs.iter().any(|x| x.to_lowercase() == d.to_lowercase()));
-        ui::card("落とし先")
+        ui::section("落とし先")
             .child(ui::help(
-                "ブラウザやダウンロードのソフトが、アーカイブを置くフォルダです。選ぶと、落とし終えたものがライブラリの「届いたもの」に並びます。いくつでも足せます（中のフォルダも 2 階層下まで見ます）。",
+                "落とし終えたアーカイブを、ライブラリの「届いたもの」に並べます（中のフォルダも 2 階層下まで見ます）。",
             ))
-            .child(self.path_list(
-                ListKey::ArrivalDirs,
-                &s.arrival_dirs,
-                "まだありません。「届いたもの」を使わないなら、このままでかまいません。",
-                cx,
-            ))
+            .child(self.path_list(ListKey::ArrivalDirs, &s.arrival_dirs, "まだありません。", cx))
             .child(
                 ui::buttons()
-                    .child(Button::new("pick-arrival-dir").label("フォルダを選んで足す…").on_click(
+                    .child(Button::new("pick-arrival-dir").label("落とし先を選んで足す…").on_click(
                         cx.listener(|this, _, window, cx| this.pick_and_add(true, "落とし先を選ぶ", ListKey::ArrivalDirs, window, cx)),
                     ))
                     .when_some(downloads, |b, dir| {
@@ -605,7 +604,7 @@ impl SettingsPage {
             .flex()
             .flex_col()
             .gap_1()
-            .mb_3()
+            .mb_2()
             .child(label)
             .child(
                 div()
@@ -618,43 +617,43 @@ impl SettingsPage {
             .child(ui::faint(help))
     }
 
-    fn judge_card(&self) -> impl IntoElement {
-        ui::card("判定")
+    fn judge_section(&self) -> impl IntoElement {
+        ui::section("判定")
             .child(Self::number_field(
                 "見る深さ",
-                "ゲームフォルダの何階層下まで作品を探すか。深いほど時間がかかります。（1〜6）",
+                "ゲームフォルダの何階層下まで作品を探すか（1〜6）。深いほど時間がかかります。",
                 &self.depth,
                 self.depth_error.as_ref(),
             ))
             .child(Self::number_field(
                 "判定の厳しさ",
-                "高いほど、名前がよく似ていないと「持っている」とみなしません。ふつうは 0.60。（0.3〜0.95）",
+                "高いほど、名前がよく似ていないと「持っている」とみなしません（0.3〜0.95。ふつうは 0.60）。",
                 &self.threshold,
                 self.threshold_error.as_ref(),
             ))
     }
 
-    fn playnite_card(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
-        ui::card("Playnite")
+    fn playnite_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::section("Playnite")
             .child(ui::help(
-                "Playnite に作品を並べるプラグイン（使い方は docs の playnite.md）を使うときだけの設定です。選ぶと、ライブラリの「表紙を取る」と、作品を取り込んで表紙を取るときに、サークル・ジャンル・発売日・説明・背景の画像も取ります。送るのは作品の番号だけです。1 作品に 2 秒ほど、画像は 1 枚 0.5 MB ほどです。",
+                "Playnite のプラグインを使うときだけの設定です。表紙を取るときに、サークル・ジャンル・発売日・説明・背景の画像も取ります。送るのは作品の番号だけです。1 作品に 2 秒ほど、画像は 1 枚 0.5 MB ほどです。",
             ))
             .child(
                 Checkbox::new("playnite-info")
-                    .label("Playnite に出す作品情報も取る（DLsite の作品）")
+                    .label("DLsite の作品の、Playnite に出す情報も取る")
                     .checked(s.playnite_info)
                     .on_click(cx.listener(|this, on: &bool, window, cx| this.set_playnite_info(*on, window, cx))),
             )
     }
 
-    fn saves_card(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
-        ui::card("セーブ")
+    fn saves_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::section("セーブ")
             .child(ui::help(
-                "Ludifolio の「起動」か Playnite から遊んだ作品のセーブを、ゲームが終わったときに退避します。前の退避から変わっていなければ、何もしません。戻すのは、ライブラリの作品の「セーブ」です。1 作品につき新しい 10 個を残し、自動で退避したものだけを古いほうから消します。200 MB を超えるセーブは、自動では退避しません。",
+                "Ludifolio の「起動」か Playnite から遊んだ作品だけです。1 作品につき新しい 10 個を残し、自動で退避したものだけを古いほうから消します。200 MB を超えるセーブは退避しません。",
             ))
             .child(
                 Checkbox::new("auto-saves")
-                    .label("遊び終わったら、セーブを自動で退避する")
+                    .label("遊び終わったときに、セーブを自動で退避する")
                     .checked(s.auto_saves)
                     .on_click(cx.listener(|this, on: &bool, window, cx| this.set_auto_saves(*on, window, cx))),
             )
@@ -675,7 +674,7 @@ impl SettingsPage {
 
     fn set_playnite_info(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let text = if on {
-            "保存しました。もう持っている作品の分は、ライブラリの「表紙を取る」を押すと取ります。"
+            "保存しました。もう持っている作品の分は、ライブラリの「…」の「表紙を取る」を押すと取ります。"
         } else {
             "保存しました"
         };
@@ -691,41 +690,36 @@ impl SettingsPage {
         );
     }
 
-    fn version_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let card = ui::card("新しい版のお知らせ").child(ui::help(
-            "Ludifolio の新しい版が出たかを、GitHub に 7 日に 1 回確かめ、出ていれば画面の上に知らせます。GitHub に送るのは確かめる要求だけで、作品やフォルダのことは送りません。入れ替えは自動ではしません。",
+    fn version_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let card = ui::section("新しい版のお知らせ").child(ui::help(
+            "GitHub に、出ている版を問い合わせるだけです。作品やフォルダのことは送りません。入れ替えは自動ではしません。",
         ));
         let Some(v) = self.version.clone() else {
             return card.child(ui::faint("読み込んでいます…"));
         };
         let allowed = v.allow == Some(true);
-        card.child(div().child(model::version_summary(&v)))
-            .when_some(v.last_error.clone(), |d, e| d.child(ui::error_text(e)))
-            .child(
-                ui::buttons()
-                    .child(
-                        Button::new("version-now")
-                            .label(if self.version_busy {
-                                "確かめています…"
-                            } else {
-                                "今すぐ確かめる"
-                            })
-                            .disabled(self.version_busy)
-                            .on_click(cx.listener(|this, _, window, cx| this.version_action(None, window, cx))),
-                    )
-                    .child(
-                        Button::new("version-toggle")
-                            .label(if allowed {
-                                "自分から確かめない"
-                            } else {
-                                "7 日に 1 回確かめる"
-                            })
-                            .ghost()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.version_action(Some(if allowed { Action::Deny } else { Action::Allow }), window, cx)
-                            })),
-                    ),
-            )
+        card.child(
+            Checkbox::new("version-check")
+                .label("7 日に 1 回、新しい版が出ているか確かめる")
+                .checked(allowed)
+                .on_click(cx.listener(|this, on: &bool, window, cx| {
+                    this.version_action(Some(if *on { Action::Allow } else { Action::Deny }), window, cx)
+                })),
+        )
+        .child(model::version_summary(&v))
+        .when_some(v.last_error.clone(), |d, e| d.child(ui::error_text(e)))
+        .child(
+            ui::buttons().child(
+                Button::new("version-now")
+                    .label(if self.version_busy {
+                        "確かめています…"
+                    } else {
+                        "今すぐ確かめる"
+                    })
+                    .disabled(self.version_busy)
+                    .on_click(cx.listener(|this, _, window, cx| this.version_action(None, window, cx))),
+            ),
+        )
     }
 }
 
@@ -738,7 +732,7 @@ enum NumKey {
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _ = window;
-        let head = ui::page_head("設定", "変えるとすぐ保存します。");
+        let head = ui::page_head("設定", "変えると、すぐ保存します");
         let Some(s) = self.s.clone() else {
             return div()
                 .flex()
@@ -747,27 +741,39 @@ impl Render for SettingsPage {
                 .child(head)
                 .map(|d| match &self.load_error {
                     Some(e) => d.child(ui::error_text(e.clone())).child(
-                        Button::new("reload")
-                            .label("読み直す")
-                            .on_click(cx.listener(|this, _, window, cx| this.load(window, cx))),
+                        ui::buttons().child(
+                            Button::new("reload")
+                                .label("読み直す")
+                                .on_click(cx.listener(|this, _, window, cx| this.load(window, cx))),
+                        ),
                     ),
                     None => d.child(ui::faint("読み込んでいます…")),
                 })
                 .into_any_element();
         };
+        let body = div().id("settings-body").flex_1().min_h_0().overflow_y_scroll().child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .max_w(px(760.))
+                .child(self.sources_section(&s, cx))
+                .child(self.folder_section(&s))
+                .child(self.game_dirs_section(&s, cx))
+                .child(self.arrival_dirs_section(&s, cx))
+                .child(self.judge_section())
+                .child(self.saves_section(&s, cx))
+                .child(self.playnite_section(&s, cx))
+                .child(self.version_section(cx)),
+        );
+        // 知らせは、下までスクロールしなくても見えるように、画面の下に置いたままにする
         div()
+            .size_full()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_3()
             .child(head)
-            .child(self.sources_card(&s, cx))
-            .child(self.folder_card(&s))
-            .child(self.game_dirs_card(&s, cx))
-            .child(self.arrival_dirs_card(&s, cx))
-            .child(self.judge_card())
-            .child(self.saves_card(&s, cx))
-            .child(self.playnite_card(&s, cx))
-            .child(self.version_card(cx))
+            .child(body)
             .when_some(self.status.clone(), |d, (text, ok)| d.child(ui::status_line(text, ok)))
             .into_any_element()
     }
@@ -874,7 +880,7 @@ mod tests {
         let typed = read(cx, &page, |p| p.game_dir.clone());
         assert_eq!(cx.read(|cx| typed.read(cx).value().to_string()), "");
 
-        // 空のまま「足す」は何もしない
+        // 空のまま「このパスを足す」を押しても、何もしない
         act(cx, w, &page, |p, _, _| p.status = None);
         act(cx, w, &page, |p, window, cx| p.add_typed_game_dir(window, cx));
         assert_eq!(status(cx, &page), None);

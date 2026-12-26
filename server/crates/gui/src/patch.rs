@@ -4,7 +4,6 @@
 use crate::api::Api;
 use crate::job::{self, CANCELLED, Job, JobPage};
 use crate::library_model::{date, when_text};
-use crate::saves::Work;
 use crate::ui;
 use chrono::Local;
 use gpui_kit::component::button::*;
@@ -17,7 +16,7 @@ use ludifolio_app::shell::FileKind;
 
 pub struct PatchPanel {
     api: Api,
-    work: Work,
+    work: String,
     /// 当ててあるパッチ（読み終えるまで None）
     rows: Option<Vec<PatchView>>,
     source: String,
@@ -45,10 +44,7 @@ fn look_lines(l: &PatchLook) -> Vec<String> {
     } else {
         format!("作品のフォルダの中の「{}」", l.place)
     };
-    let mut out = vec![format!(
-        "当てる場所：{place}　・　上書き {} 個　・　足す {} 個",
-        l.overwrites, l.adds
-    )];
+    let mut out = vec![format!("当てる場所：{place} ・ 上書き {} 個 ・ 足す {} 個", l.overwrites, l.adds)];
     if !l.examples.is_empty() {
         out.push(format!("例：{}", l.examples.join("、")));
     }
@@ -64,13 +60,13 @@ fn look_lines(l: &PatchLook) -> Vec<String> {
     if l.left_out > 0 {
         out.push(format!("説明書など {} 個は、作品に入れません。", l.left_out));
     }
-    out.push("上書きするファイルは、先に退避します。この欄の「元に戻す」で、当てる前に戻せます。".into());
+    out.push("上書きするファイルは、先に退避します。この欄の「当てる前に戻す」で、当てる前に戻せます。".into());
     out
 }
 
 fn done_text(r: &PatchDone) -> String {
     format!(
-        "「{}」を当てました（上書き {} 個・足した {} 個）。うまく動かないときは、下の「元に戻す」で戻せます。",
+        "「{}」を当てました（上書き {} 個・足した {} 個）。うまく動かないときは、下の「当てる前に戻す」で戻せます。",
         r.name, r.overwritten, r.added
     )
 }
@@ -91,7 +87,7 @@ fn undone_text(r: &PatchReverted) -> (String, bool) {
 }
 
 impl PatchPanel {
-    pub fn new(api: Api, work: Work, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(api: Api, work: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let password = cx.new(|cx| InputState::new(window, cx).placeholder("なければ空のまま").masked(true));
         // 欄を閉じたら、展開したものを片付ける
         cx.on_release(|this, cx| {
@@ -142,7 +138,7 @@ impl PatchPanel {
     }
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let path = self.work.path.clone();
+        let path = self.work.clone();
         self.post(move |api| api.patches(&path), window, cx, |this, v, _, _| this.rows = Some(v));
     }
 
@@ -180,7 +176,7 @@ impl PatchPanel {
     fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.look = None;
         self.status = None;
-        let (path, source) = (self.work.path.clone(), self.source.clone());
+        let (path, source) = (self.work.clone(), self.source.clone());
         let password = Password::new(&self.password.read(cx).value());
         job::start_with(
             self,
@@ -227,7 +223,7 @@ impl PatchPanel {
 
     fn undo(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.status = None;
-        let path = self.work.path.clone();
+        let path = self.work.clone();
         job::start_with(
             self,
             move |api: &Api| api.start_patch_undo(&path, &id),
@@ -249,10 +245,10 @@ impl PatchPanel {
     fn row(&self, ix: usize, r: &PatchView, cx: &mut Context<Self>) -> Div {
         let id = r.id.clone();
         let what = if r.unfinished {
-            "途中で止まりました。「元に戻す」を押すと、当てる前に戻ります。".to_string()
+            "途中で止まりました。「当てる前に戻す」を押すと、当てる前に戻ります。".to_string()
         } else {
             format!(
-                "当てた日 {}　・　上書き {} 個　・　足した {} 個",
+                "当てた日 {} ・ 上書き {} 個 ・ 足した {} 個",
                 when_text(date(&r.at), Local::now().naive_local()),
                 r.overwritten,
                 r.added
@@ -274,7 +270,7 @@ impl PatchPanel {
             )
             .child(
                 Button::new(("p-undo", ix))
-                    .label("元に戻す")
+                    .label("当てる前に戻す")
                     .small()
                     .disabled(self.job.is_some())
                     .on_click(cx.listener(move |this, _, window, cx| this.undo(id.clone(), window, cx))),
@@ -286,7 +282,7 @@ impl PatchPanel {
             ui::buttons()
                 .child(
                     Button::new("p-ok")
-                        .label("当てる")
+                        .label("パッチを当てる")
                         .small()
                         .when(l.overwrites > 0, |b| b.primary())
                         .on_click(cx.listener(|this, _, window, cx| this.apply(window, cx))),
@@ -309,13 +305,8 @@ impl Render for PatchPanel {
             .flex()
             .flex_col()
             .gap_2()
-            .p_3()
-            .rounded_lg()
-            .border_1()
-            .border_color(ui::line_strong())
-            .child(ui::label(format!("「{}」のパッチ", self.work.title)))
             .child(ui::faint(
-                "翻訳パッチなど、作品に上書きするファイルのアーカイブを当てます。選ぶと先に中を調べ、確かめてから当てます。",
+                "選ぶと、先に何が上書きされるかを調べます。当てるのは、確かめたあとです。",
             ))
             .child(
                 ui::buttons()
@@ -367,7 +358,6 @@ impl Render for PatchPanel {
 mod tests {
     // use super::* にしない（gpui_kit::* の test が、標準の #[test] を上書きしてしまう）
     use super::{PatchPanel, look_lines};
-    use crate::saves::Work;
     use crate::testkit::{act, api, open, read, temp_dir, wait_until};
     use gpui_kit::TestAppContext;
     use ludifolio_app::settings::SettingsPatch;
@@ -396,10 +386,7 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        let work = Work {
-            path: game.to_string_lossy().into_owned(),
-            title: "架空の旅".into(),
-        };
+        let work = game.to_string_lossy().into_owned();
         let (w, page) = open(cx, |window, cx| PatchPanel::new(api.clone(), work, window, cx));
 
         // 調べただけでは、作品は変わらない

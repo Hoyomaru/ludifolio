@@ -422,7 +422,7 @@ fn rename_refusals_and_code_set() {
     );
     assert_eq!(
         srv.refused(|app| tools::set_rename_code(app, 99, &v.generation, "RJ01000021")),
-        "その行はもうありません。「対象を集める」からやり直してください。"
+        "その行はもうありません。「集め直す」からやり直してください。"
     );
 
     // It: 名前を変えると、失敗がなければ failed は空

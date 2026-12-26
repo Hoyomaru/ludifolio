@@ -18,7 +18,7 @@ enum Stage {
     Working(String),
     /// 拡張機能がまだ入っていない（入れるフォルダ）
     NeedExtension(String),
-    /// Edge で DLsite のページを開いた。「済んだ」を待っている
+    /// Edge で DLsite のページを開いた。「Edge での実行を終えた」を待っている
     Edge,
 }
 
@@ -212,7 +212,7 @@ fn open_step<T: WritePage>(page: &mut T, window: &mut Window, cx: &mut Context<T
     );
 }
 
-/// 「済んだ」：Edge がブックマークを書き出すのを待ち、次の回へ
+/// 「Edge での実行を終えた」：Edge がブックマークを書き出すのを待ち、次の回へ
 fn step_done<T: WritePage>(page: &mut T, window: &mut Window, cx: &mut Context<T>) {
     let Some(e) = page.write().as_ref().and_then(|w| w.edge.as_ref()) else {
         return;
@@ -284,15 +284,16 @@ pub fn panel<T: WritePage>(w: &Write, cx: &mut Context<T>) -> Div {
             "Edge の拡張機能を入れてください（最初の 1 回だけ）",
             &[
                 "Edge のブックマークは、Edge の拡張機能「Ludifolio」に書き換えてもらいます（Ludifolio が直接書き換えると、同期で元に戻されてしまうため）。".into(),
-                "1. Edge のアドレス欄に edge://extensions と入れて開く　2. 左の「開発者モード」をオンにする　3. 「展開して読み込み」を押し、次のフォルダを選ぶ".into(),
-                dir.clone(),
+                "1. Edge のアドレス欄に edge://extensions と入れて開く".into(),
+                "2. 左の「開発者モード」をオンにする".into(),
+                format!("3. 「展開して読み込み」を押し、このフォルダを選ぶ：{dir}"),
             ],
         )
         .child(
             ui::buttons()
                 .child(
                     Button::new("bm-ext-ok")
-                        .label("入れました")
+                        .label("拡張機能を入れたので続ける")
                         .small()
                         .primary()
                         .on_click(cx.listener(|this, _, window, cx| extension_ready(this, window, cx))),
@@ -301,6 +302,7 @@ pub fn panel<T: WritePage>(w: &Write, cx: &mut Context<T>) -> Div {
                     Button::new("bm-ext-cancel")
                         .label("やめる")
                         .small()
+                        .ghost()
                         .on_click(cx.listener(|this, _, window, cx| cancel(this, window, cx))),
                 ),
         ),
@@ -314,7 +316,7 @@ pub fn panel<T: WritePage>(w: &Write, cx: &mut Context<T>) -> Div {
             ui::confirm_box(
                 format!("Edge で DLsite のページを開きました{part}"),
                 &[
-                    "ページの右下に出る内容を確かめて「実行する」を押し、結果が出たら、ここの「済んだ」を押してください。".into(),
+                    "ページの右下に出る内容を確かめて「実行する」を押し、結果が出たら、ここの「Edge での実行が済んだ」を押してください。".into(),
                     "ページに何も出ないときは、拡張機能が入っているか確かめてください。".into(),
                 ],
             )
@@ -322,7 +324,7 @@ pub fn panel<T: WritePage>(w: &Write, cx: &mut Context<T>) -> Div {
                 ui::buttons()
                     .child(
                         Button::new("bm-step-done")
-                            .label("済んだ")
+                            .label("Edge での実行が済んだ")
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, window, cx| step_done(this, window, cx))),
@@ -331,6 +333,7 @@ pub fn panel<T: WritePage>(w: &Write, cx: &mut Context<T>) -> Div {
                         Button::new("bm-step-stop")
                             .label("やめる")
                             .small()
+                            .ghost()
                             .on_click(cx.listener(|this, _, window, cx| edge_end(this, true, window, cx))),
                     ),
             )
@@ -632,7 +635,7 @@ mod tests {
             p.write.as_ref().is_some_and(|w| matches!(w.stage, Stage::NeedExtension(_)))
         });
 
-        // 「入れました」で覚えてから頼み直し、Edge で 1 回目を開いた欄を出す（テストではブラウザを開かない）
+        // 「拡張機能を入れたので続ける」で覚えてから頼み直し、Edge で 1 回目を開いた欄を出す（テストではブラウザを開かない）
         act(cx, w, &page, extension_ready);
         wait_until(cx, &page, |p| p.write.as_ref().is_some_and(|w| matches!(w.stage, Stage::Edge)));
         assert!(api.settings().unwrap().extension_ready);
@@ -641,7 +644,7 @@ mod tests {
             assert_eq!((e.step, e.steps), (0, 1));
         });
 
-        // Edge がブックマークを書き出した（作り物）あとで「済んだ」を押すと、変わったと知らせて終える
+        // Edge がブックマークを書き出した（作り物）あとで「Edge での実行を終えた」を押すと、変わったと知らせて終える
         std::thread::sleep(Duration::from_millis(50));
         write_bookmarks(
             &bm,

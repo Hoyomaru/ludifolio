@@ -18,7 +18,7 @@ use chrono::Local;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable, Sizable};
+use gpui_kit::component::{Disableable, Selectable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ludifolio_app::shell::FileKind;
@@ -30,6 +30,13 @@ const POLL: Duration = Duration::from_secs(5);
 
 /// 一覧に最初に出す行の数（web の ROW_LIMIT と同じ）
 const ROW_LIMIT: usize = 300;
+
+/// 列の幅（作品の列のいちばん狭い幅・判定・手元の候補・似かた・消す）。窓が狭いときは、手元の候補の列から縮める
+const WORK_MIN_W: f32 = 190.;
+const STATUS_W: f32 = 150.;
+const CAND_W: f32 = 240.;
+const SCORE_W: f32 = 44.;
+const DEL_W: f32 = 36.;
 
 /// AS の欄の幅
 fn as_width(next: bool) -> f32 {
@@ -459,7 +466,7 @@ impl CheckPage {
     fn run_button(&self, id: &'static str, ran: bool, cx: &mut Context<Self>) -> Button {
         Button::new(id)
             .label(if ran { "照らし合わせ直す" } else { "照らし合わせる" })
-            .primary()
+            .when(!ran, |b| b.primary())
             .disabled(self.job.is_some() || self.write.is_some())
             .on_click(cx.listener(|this, _, window, cx| this.run(false, false, window, cx)))
     }
@@ -467,10 +474,9 @@ impl CheckPage {
     fn head(&self, d: &Data, cx: &mut Context<Self>) -> Div {
         let meta = if d.ran {
             format!(
-                "{}　・　気になるリスト {} 作品　・　手元 {} 件",
-                when_text(d.ran_at, Local::now().naive_local()),
+                "気になるリスト {} 作品（{} に照らし合わせました）",
                 d.wish_count,
-                d.cand_count
+                when_text(d.ran_at, Local::now().naive_local())
             )
         } else {
             String::new()
@@ -481,34 +487,64 @@ impl CheckPage {
             .gap_2()
             .child(ui::page_head("照らし合わせ", meta))
             .child(div().flex_1())
-            .when(d.ran, |h| h.child(div().w(px(240.)).child(Input::new(&self.search))))
-            .child(self.run_button("run", d.ran, cx))
+            // 始める前は、下の案内のほうに同じボタンがある
+            .when(d.ran, |h| {
+                h.child(div().w(px(240.)).child(Input::new(&self.search)))
+                    .child(self.run_button("run", true, cx))
+            })
     }
 
-    fn settings_line(d: &Data, cx: &mut Context<Self>) -> Div {
+    /// 今の設定と、AS を使う操作
+    fn settings_line(&self, d: &Data, cx: &mut Context<Self>) -> Div {
         let folder = if d.bookmark_folder.is_empty() {
             "ブックマーク全体"
         } else {
             d.bookmark_folder.as_str()
         };
+        let not_owned = m::summary(&d.rows)[2];
         div()
             .flex()
-            .flex_wrap()
             .items_center()
-            .gap_1()
-            .child(ui::faint(format!(
-                "ブックマークのフォルダ：{folder}　・　ゲームフォルダ {} か所　・　判定の厳しさ {:.2}",
-                d.game_dir_count, d.threshold
-            )))
+            .gap_2()
+            .child(
+                div().min_w_0().child(
+                    ui::faint(format!(
+                        "ブックマークのフォルダ：{folder} ・ ゲームフォルダ {} か所 ・ 判定の厳しさ {:.2}",
+                        d.game_dir_count, d.threshold
+                    ))
+                    .truncate(),
+                ),
+            )
             .child(
                 Button::new("to-settings")
-                    .label("設定で変える")
-                    .xsmall()
+                    .label("設定を開く")
+                    .small()
                     .ghost()
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate("settings".into())))),
             )
+            .child(div().flex_1())
+            .when(d.ran, |row| {
+                row.child(
+                    Button::new("as-search")
+                        .label("持っていない作品を AS で検索")
+                        .small()
+                        .disabled(not_owned == 0)
+                        .on_click(cx.listener(|this, _, window, cx| this.search_not_owned(window, cx))),
+                )
+                .child(
+                    Button::new("as-move")
+                        .label("AS で見つかった作品をまとめる…")
+                        .small()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.mover = true;
+                            this.move_name.update(cx, |st, cx| st.focus(window, cx));
+                            cx.notify();
+                        })),
+                )
+            })
     }
 
+    /// 判定ごとの数（押すと、それだけにする）
     fn chips(&self, d: &Data, cx: &mut Context<Self>) -> Div {
         let n = m::summary(&d.rows);
         let mut row = div().flex().flex_wrap().items_center().gap_2();
@@ -523,7 +559,7 @@ impl CheckPage {
                 Button::new(("chip", i))
                     .label(format!("{} {count}", key.label()))
                     .small()
-                    .when(on, |b| b.primary())
+                    .selected(on)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.only = if this.only == Some(key) { None } else { Some(key) };
                         this.limit = ROW_LIMIT;
@@ -531,30 +567,13 @@ impl CheckPage {
                     })),
             );
         }
-        row.child(div().flex_1())
-            .child(
-                Button::new("as-search")
-                    .label("持っていない作品を AS で検索")
-                    .small()
-                    .disabled(n[2] == 0)
-                    .on_click(cx.listener(|this, _, window, cx| this.search_not_owned(window, cx))),
-            )
-            .child(
-                Button::new("as-move")
-                    .label("AS で見つかった作品をまとめる…")
-                    .small()
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.mover = true;
-                        this.move_name.update(cx, |st, cx| st.focus(window, cx));
-                        cx.notify();
-                    })),
-            )
+        row
     }
 
     fn mover_box(&self, cx: &mut Context<Self>) -> Div {
         ui::confirm_box(
             "AS で見つかった作品をフォルダにまとめる",
-            &["AS で見つかった「持っていない」「たぶん」の作品のブックマークを、ブックマークのフォルダの中のサブフォルダに移します（気になるリストからは外れません）。AS の結果は「持っていない作品を AS で検索」から直接届きます。届かなかったときは、AS Patch Finder で保存した結果（TSV）を読み込んでください。".into()],
+            &["まだ持っていない作品のうち、AS で見つかったもののブックマークを、サブフォルダに移します（気になるリストからは外れません）。".into()],
         )
         .child(ui::label("まとめる先のフォルダ名"))
         .child(
@@ -570,11 +589,11 @@ impl CheckPage {
                 )
                 .child(
                     Button::new("move-tsv")
-                        .label("AS の結果（TSV）を読み込む…")
+                        .label("保存した AS の結果を読み込む…")
                         .small()
                         .on_click(cx.listener(|this, _, window, cx| this.read_tsv(window, cx))),
                 )
-                .child(Button::new("move-close").label("閉じる").small().ghost().on_click(cx.listener(|this, _, _, cx| {
+                .child(Button::new("move-close").label("やめる").small().ghost().on_click(cx.listener(|this, _, _, cx| {
                     this.mover = false;
                     cx.notify();
                 }))),
@@ -590,8 +609,8 @@ impl CheckPage {
                 ui::notice(n.text.clone(), n.warn).child(
                     div().mt_1().child(
                         Button::new(("notice-close", i))
-                            .label("閉じる")
-                            .xsmall()
+                            .label("知らせを閉じる")
+                            .small()
                             .ghost()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.set_notice(key, String::new(), false);
@@ -603,17 +622,6 @@ impl CheckPage {
             .collect()
     }
 
-    fn empty_box() -> Div {
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_4()
-            .rounded_lg()
-            .border_1()
-            .border_color(ui::line())
-    }
-
     // ---------- 一覧 ----------
 
     /// AS の結果の欄。次の候補を見ているときは、手元の候補の場所も使って大きく出す
@@ -621,63 +629,49 @@ impl CheckPage {
         let Some(a) = &r.as_cell else { return div() };
         let mut cell = div().flex().flex_wrap().items_center().gap_1().child(m::as_text(a));
         if a.patch {
-            cell = cell.child(ui::tag("翻訳あり", Some(ui::ok_soft()), ui::ok_color(), None, true));
+            cell = cell.child("・ 翻訳あり");
         }
         if !a.mark.is_empty() {
-            cell = cell.child(ui::tag(a.mark.clone(), Some(ui::line()), ui::muted(), None, false));
+            cell = cell.child(ui::faint(a.mark.clone()));
         }
         if a.found && a.by_title {
-            cell = cell.child(ui::tag(
-                "作品名で見つかった（要確認）",
-                Some(ui::warn_soft()),
-                ui::warn(),
-                None,
-                false,
-            ));
+            cell = cell.child(ui::warn_tag("作品名で見つかった（要確認）"));
         }
         cell.when_some(safe_url(&a.url).filter(|_| next), |c, url| {
             c.child(
-                Button::new(("as-open", ix))
-                    .label("AS を開く")
-                    .xsmall()
-                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
+                ui::row_buttons(("as-buttons", ix)).child(
+                    Button::new(("as-open", ix))
+                        .label("AS のスレッド")
+                        .small()
+                        .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
+                ),
             )
         })
     }
 
     fn table_head(has_as: bool, next: bool) -> Div {
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .px_2()
-            .py_1()
-            .border_b_1()
-            .border_color(ui::line_strong())
-            .text_size(px(12.))
-            .text_color(ui::muted())
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(div().w(px(150.)).flex_none().child("判定"))
-            .child(div().flex_1().child("作品"))
+        ui::table_head()
+            .child(div().flex_1().min_w(px(WORK_MIN_W)).child("作品"))
+            .child(div().w(px(STATUS_W)).flex_none().child("判定"))
             .when(!next, |d| {
-                d.child(div().w(px(240.)).flex_none().child("手元の候補"))
-                    .child(div().w(px(44.)).flex_none().child("似かた"))
+                d.child(div().w(px(CAND_W)).min_w_0().child("手元の候補"))
+                    .child(div().w(px(SCORE_W)).flex_none().child("似かた"))
             })
             .when(has_as, |d| d.child(div().w(px(as_width(next))).flex_none().child("AS")))
-            .child(div().w(px(36.)).flex_none().child("消す"))
+            .child(div().w(px(DEL_W)).flex_none().child("消す"))
     }
 
-    fn status_tag(r: &Row) -> Div {
-        let (bg, fg) = match r.status.as_str() {
-            "owned" => (ui::ok_soft(), ui::ok_color()),
-            "maybe" => (ui::warn_soft(), ui::warn()),
-            _ => (ui::subtle(), ui::muted()),
-        };
+    /// 判定。札にするのは、確かめてほしい「たぶん持っている」だけ
+    fn status_text(r: &Row) -> Div {
         let label = format!("{}{}", m::status_label(&r.status), if r.confirmed { "（確かめた）" } else { "" });
-        ui::tag(label, Some(bg), fg, None, true)
+        match r.status.as_str() {
+            "maybe" => div().flex().child(ui::warn_tag(label)),
+            "notowned" => div().text_color(ui::faint_color()).child(label),
+            _ => div().child(label),
+        }
     }
 
-    fn row_line(&self, ix: usize, r: &Row, d: &Data, has_as: bool, cx: &mut Context<Self>) -> Div {
+    fn row_line(&self, ix: usize, r: &Row, d: &Data, has_as: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let is_open = self.open.as_deref() == Some(r.code.as_str());
         let code = r.code.clone();
         let next = self.only.is_some_and(Only::is_next);
@@ -689,26 +683,39 @@ impl CheckPage {
                 .text_color(ui::faint_color())
                 .child(format!("いちばん近い {}", r.near))
         } else {
-            div().text_color(ui::faint_color()).child("—")
+            div()
         };
         let del: AnyElement = if r.status == "notowned" {
             div().into_any_element()
         } else {
             let c = r.code.clone();
-            Checkbox::new(("del", ix))
-                .checked(self.del.contains(&r.code))
-                .disabled(self.write.is_some())
-                .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                    if *on {
-                        this.del.insert(c.clone());
-                    } else {
-                        this.del.remove(&c);
-                    }
-                    cx.notify();
-                }))
+            ui::row_buttons(("del-box", ix))
+                .child(
+                    Checkbox::new(("del", ix))
+                        .checked(self.del.contains(&r.code))
+                        .disabled(self.write.is_some())
+                        .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                            if *on {
+                                this.del.insert(c.clone());
+                            } else {
+                                this.del.remove(&c);
+                            }
+                            cx.notify();
+                        })),
+                )
                 .into_any_element()
         };
-        div()
+        ui::click_row(("row", ix), is_open)
+            .aria_label(r.title.clone())
+            .aria_expanded(is_open)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.open = if this.open.as_deref() == Some(code.as_str()) {
+                    None
+                } else {
+                    Some(code.clone())
+                };
+                cx.notify();
+            }))
             .flex()
             .items_center()
             .gap_3()
@@ -716,40 +723,24 @@ impl CheckPage {
             .py_2()
             .border_b_1()
             .border_color(ui::line())
-            .when(is_open, |d| d.bg(ui::surface2()))
-            .child(div().w(px(150.)).flex_none().child(Self::status_tag(r)))
             .child(
                 div()
-                    .id(("toggle", ix))
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(WORK_MIN_W))
+                    .overflow_hidden()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open = if this.open.as_deref() == Some(code.as_str()) {
-                            None
-                        } else {
-                            Some(code.clone())
-                        };
-                        cx.notify();
-                    }))
-                    .child(div().text_color(ui::faint_color()).child(if is_open { "▾" } else { "▸" }))
+                    .child(ui::chevron(is_open))
                     .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(r.title.clone()))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(12.))
-                            .text_color(ui::faint_color())
-                            .child(r.code.clone()),
-                    ),
+                    .child(ui::faint(r.code.clone()).flex_none()),
             )
+            .child(Self::status_text(r).w(px(STATUS_W)).flex_none())
             .when(!next, |line| {
-                line.child(div().w(px(240.)).flex_none().min_w_0().child(cand))
+                line.child(div().w(px(CAND_W)).min_w_0().child(cand))
                     .child(
                         div()
-                            .w(px(44.))
+                            .w(px(SCORE_W))
                             .flex_none()
                             .child(if r.has_cand() { m::score_word(r.score, d.threshold) } else { "" }),
                     )
@@ -763,7 +754,7 @@ impl CheckPage {
                         .child(self.as_cell(ix, r, next, cx)),
                 )
             })
-            .child(div().w(px(36.)).flex_none().child(del))
+            .child(div().w(px(DEL_W)).flex_none().child(del))
     }
 
     fn detail(&self, r: &Row, cx: &mut Context<Self>) -> Div {
@@ -826,26 +817,30 @@ impl CheckPage {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(ui::label("この候補は"))
+                .child(ui::label("この候補が合っているか"))
                 .child(
                     ui::buttons()
                         .child(
                             Button::new("d-same")
-                                .label("この作品で合っている")
+                                .label("この作品だと覚える")
                                 .small()
                                 .on_click(cx.listener(move |this, _, window, cx| this.link(c1.clone(), true, window, cx))),
                         )
                         .child(
                             Button::new("d-other")
-                                .label("別の作品")
+                                .label("別の作品だと覚える")
                                 .small()
                                 .on_click(cx.listener(move |this, _, window, cx| this.link(c2.clone(), false, window, cx))),
                         ),
                 )
                 .child(ui::faint(format!(
-                    "似かた {}（{}）。覚えた対応は、次から照らし合わせに使います。",
+                    "似かた {}{}。覚えたことは、次の照らし合わせから使います。",
                     r.score,
-                    if r.how.is_empty() { "—" } else { r.how.as_str() }
+                    if r.how.is_empty() {
+                        String::new()
+                    } else {
+                        format!("（{}）", r.how)
+                    }
                 )))
         });
         div()
@@ -854,14 +849,14 @@ impl CheckPage {
             .p_3()
             .border_b_1()
             .border_color(ui::line())
-            .bg(ui::surface2())
+            .bg(ui::subtle())
             .child(left)
             .children(right)
     }
 
     fn table(&self, d: &Data, cx: &mut Context<Self>) -> Div {
         if self.rows.is_empty() {
-            return Self::empty_box().child(ui::help("当てはまる作品はありません。"));
+            return div().py_4().child(ui::help("当てはまる作品はありません。"));
         }
         let has_as = d.has_as();
         let next = self.only.is_some_and(Only::is_next);
@@ -896,8 +891,8 @@ impl CheckPage {
         }
         if let Some(a) = &self.asking {
             let ok = match a.ask {
-                Ask::Delete(_) => "消す",
-                Ask::Move(_) => "移す",
+                Ask::Delete(_) => "ブックマークから消す",
+                Ask::Move(_) => "フォルダへ移す",
             };
             return Some(
                 ui::confirm_box(a.title.clone(), &a.lines).child(
@@ -913,6 +908,7 @@ impl CheckPage {
                             Button::new("ask-cancel")
                                 .label("やめる")
                                 .small()
+                                .ghost()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.asking = None;
                                     cx.notify();
@@ -927,16 +923,7 @@ impl CheckPage {
         }
         let hidden = self.hidden_checks(d);
         Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .border_1()
-                .border_color(ui::line_strong())
-                .bg(ui::surface2())
+            ui::dock()
                 .child(format!(
                     "チェックした {n} 作品{}",
                     if hidden > 0 {
@@ -968,7 +955,7 @@ impl Render for CheckPage {
                 .child(ui::page_head("照らし合わせ", ""))
                 .map(|r| match &self.load_error {
                     Some(e) => r.child(ui::error_text(e.clone())).child(
-                        div().child(
+                        ui::buttons().child(
                             Button::new("reload")
                                 .label("読み直す")
                                 .on_click(cx.listener(|this, _, window, cx| this.load(false, window, cx))),
@@ -987,19 +974,16 @@ impl Render for CheckPage {
             .flex_col()
             .gap_3()
             .child(self.head(d, cx))
-            .child(Self::settings_line(d, cx))
+            .child(self.settings_line(d, cx))
             .children(self.job.as_ref().map(|j| job::bar(j, cx)))
             .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)))
             .children(self.notices(cx))
             .map(|r| {
                 if !d.ran {
-                    r.child(
-                        Self::empty_box()
-                            .child(ui::help(
-                                "気になるリスト（ブラウザのブックマークなど）の作品を、ゲームフォルダの中と照らし合わせて、持っているかどうかを判定します。",
-                            ))
-                            .child(div().child(self.run_button("run-empty", false, cx))),
-                    )
+                    r.child(ui::help(
+                        "ブックマークに入れた作品を、ゲームフォルダの中と比べて、もう持っているかを調べます。",
+                    ))
+                    .child(ui::buttons().child(self.run_button("run-empty", false, cx)))
                 } else {
                     r.child(self.chips(d, cx))
                         .when(self.mover, |r| r.child(self.mover_box(cx)))

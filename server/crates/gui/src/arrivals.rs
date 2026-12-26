@@ -1,14 +1,14 @@
 // ライブラリの「届いたもの」の欄：設定の落とし先に落とし終えたアーカイブを並べ、取り込み方を勧める。
 // ここでは取り込まない。ボタンを押すと、ライブラリの画面（library.rs）に Choice で頼み、今ある欄
-// （「作品を取り込む」・「更新」の「新しい版を取り込む」・作品の「パッチ」）に、選んだアーカイブを入れて開く。
+// （「作品を取り込む」・「更新」の「新しい版を取り込む」・作品の「パッチを当てる…」）に、選んだアーカイブを入れて開く。
 // 落とし先は、窓が前にある間だけ、少しおきに見る（しまってある間にディスクやネットワークのドライブを起こさない）
 
 use crate::api::Api;
 use crate::library_model::{date, size_text, when_text};
 use crate::ui;
 use chrono::Local;
-use gpui_kit::component::Sizable;
 use gpui_kit::component::button::*;
+use gpui_kit::component::{Selectable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ludifolio_app::arrivals::{Arrival, ArrivalWork, ArrivalsView, Pick, Suggest};
@@ -239,14 +239,14 @@ impl ArrivalsPanel {
             })
             .child(
                 Button::new(("ar-later", ix))
-                    .label("あとで")
+                    .label("あとで決める")
                     .small()
                     .ghost()
                     .on_click(cx.listener(move |this, _, window, cx| this.later(pick.clone(), window, cx))),
             )
             .child(
                 Button::new(("ar-hide", ix))
-                    .label("出さない")
+                    .label("一覧に出さない")
                     .small()
                     .ghost()
                     .on_click(cx.listener(move |this, _, window, cx| this.hide(vec![hide.clone()], window, cx))),
@@ -266,8 +266,8 @@ impl ArrivalsPanel {
                     let path = a.path.clone();
                     Button::new(SharedString::from(format!("ar-work-{ix}-{i}")))
                         .label(w.name.clone())
-                        .xsmall()
-                        .when(now == i, |b| b.primary())
+                        .small()
+                        .selected(now == i)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.chosen.insert(path.clone(), i);
                             cx.notify();
@@ -282,8 +282,7 @@ impl ArrivalsPanel {
             .flex_col()
             .gap_1()
             .py_2()
-            .border_b_1()
-            .border_color(ui::line())
+            .when(ix > 0, |d| d.border_t_1().border_color(ui::line()))
             .child(div().font_weight(FontWeight::SEMIBOLD).truncate().child(a.name.clone()))
             .child(ui::faint(sub_line(a, Local::now().naive_local())))
             .children(a.lines.iter().map(|l| div().child(l.clone())))
@@ -298,8 +297,12 @@ impl ArrivalsPanel {
         }
         let head = ui::buttons().child(ui::faint(format!("出さないもの {} 件", d.hidden.len()))).child(
             Button::new("ar-show-hidden")
-                .label(if self.show_hidden { "隠す" } else { "見る" })
-                .xsmall()
+                .label(if self.show_hidden {
+                    "出さないものを隠す"
+                } else {
+                    "出さないものを見る"
+                })
+                .small()
                 .ghost()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.show_hidden = !this.show_hidden;
@@ -311,8 +314,8 @@ impl ArrivalsPanel {
         let head = head.when(self.show_hidden && mine.len() > 1, |h| {
             h.child(
                 Button::new("ar-unhide-all")
-                    .label(format!("「出さない」にした {} 件を全部また出す", mine.len()))
-                    .xsmall()
+                    .label(format!("出さないことにした {} 件を、全部一覧に戻す", mine.len()))
+                    .small()
                     .ghost()
                     .on_click(cx.listener(move |this, _, window, cx| this.unhide(mine.clone(), window, cx))),
             )
@@ -328,8 +331,8 @@ impl ArrivalsPanel {
                     .child(div().flex_1().min_w_0().truncate().child(p.path.clone()))
                     .child(
                         Button::new(("ar-unhide", ix))
-                            .label("また出す")
-                            .xsmall()
+                            .label("一覧に戻す")
+                            .small()
                             .on_click(cx.listener(move |this, _, window, cx| this.unhide(vec![path.clone()], window, cx))),
                     )
             }))
@@ -377,8 +380,8 @@ impl ArrivalsPanel {
                 o.child(
                     ui::buttons().child(
                         Button::new("ar-hide-all")
-                            .label(format!("今ある {} 件を全部「出さない」にする", all.len()))
-                            .xsmall()
+                            .label(format!("今ある {} 件を、全部一覧に出さない", all.len()))
+                            .small()
                             .ghost()
                             .on_click(cx.listener(move |this, _, window, cx| this.hide(all.clone(), window, cx))),
                     ),
@@ -391,15 +394,8 @@ impl ArrivalsPanel {
 
 impl Render for ArrivalsPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let root = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .rounded_lg()
-            .border_1()
-            .border_color(ui::line_strong())
-            .child(ui::label("届いたもの"))
+        let root = ui::panel()
+            .child(ui::panel_title("届いたもの"))
             .children(self.error.clone().map(ui::error_text));
         let Some(d) = &self.data else {
             return root.when(self.error.is_none(), |r| r.child(ui::faint("読み込んでいます…")));
@@ -407,7 +403,7 @@ impl Render for ArrivalsPanel {
         if d.dirs.is_empty() {
             return root
                 .child(ui::help(
-                    "落とし先のフォルダを選ぶと、落とし終えたアーカイブ（zip・7z・rar）をここに並べ、取り込み方を勧めます。",
+                    "落とし先のフォルダを選ぶと、落とし終えたアーカイブ（zip・7z・rar）がここに並びます。",
                 ))
                 .child(
                     ui::buttons().child(
@@ -420,7 +416,7 @@ impl Render for ArrivalsPanel {
                 );
         }
         root.child(ui::faint(
-            "落とし先に落とし終えたアーカイブです。名前から、取り込み方を勧めます。ボタンを押しても、すぐには取り込みません（次の欄で確かめてから進めます）。",
+            "ボタンを押しても、すぐには取り込みません。次の欄で確かめてから進めます。",
         ))
         .child(self.list(d, cx))
     }

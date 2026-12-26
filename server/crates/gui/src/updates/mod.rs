@@ -835,14 +835,14 @@ mod tests {
             "{waiting}"
         );
 
-        // It: 同じ版らしいものは、「並べる」で後ろに出る
+        // It: 同じ版らしいものは、「同じ版らしい作品も並べる」で後ろに出る
         act(cx, w, &page, |p, _, cx| {
             p.show_near = true;
             p.refresh_rows(cx);
         });
         assert_eq!(codes(cx, &page), vec![BRAVE_CODE.to_string(), SEA_CODE.to_string()]);
 
-        // It: 「同じ版だった」を押すと済んだものになり、「戻す」で戻る
+        // It: 「同じ版だった」を押すと済んだものになり、「未確認に戻す」で戻る
         act(cx, w, &page, |p, window, cx| p.mark_same(BRAVE_CODE.into(), true, window, cx));
         wait_until(cx, &page, |p| p.row(BRAVE_CODE).is_some_and(|r| r.done()));
         assert_eq!(codes(cx, &page), vec![SEA_CODE.to_string(), BRAVE_CODE.to_string()]);

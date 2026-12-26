@@ -41,7 +41,7 @@ pub fn mark_views() -> Vec<MarkView> {
 }
 
 /// ライブラリの 1 行（画面に渡す形）
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemView {
     /// 印とメモの鍵（番号。なければパス）

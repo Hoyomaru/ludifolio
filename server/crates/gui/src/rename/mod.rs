@@ -1,6 +1,6 @@
 // 「フォルダ名」の画面：手元のフォルダ・ファイルの名前を「RJ番号 正式な作品名 v版」にそろえる。変えた記録から戻す。
 // web 版との違い：
-// - 番号の候補は、行の「選ぶ・入れる…」で開く欄にボタンで並べる（web は行の中の選ぶ欄）
+// - 番号の候補は、行を押すと開く欄にボタンで並べる（web は行の中の選ぶ欄）
 // - 確かめる欄（検索するか・作品名を取るか・名前を変えるか・戻すか）は、画面の下（「名前を変える」の帯の所）に出す
 // - 知らせ（web のトーストと帯）は、画面の上に並べて出す
 // - 集めたらすぐ一覧を出し、そのあとで検索するか・作品名を取るかを確かめる（web は全部終わってから一覧を出す）
@@ -10,13 +10,17 @@ mod view;
 
 use crate::api::Api;
 use crate::job::{self, CANCELLED, Job, JobPage};
+use crate::library_model::when_text;
 use crate::rename_model::{self as m, Data, Row};
+use chrono::Local;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use std::collections::BTreeSet;
 
 /// 一覧に最初に出す行の数（web の ROW_LIMIT と同じ）
 const ROW_LIMIT: usize = 300;
+/// 変えた記録を最初に出す数
+const LOG_LIMIT: usize = 5;
 
 /// 画面の上の帯（web の banner。key が同じものは置き換える）
 struct Notice {
@@ -70,6 +74,7 @@ pub struct RenamePage {
     chosen: BTreeSet<i64>,
     edit: Option<Edit>,
     limit: usize,
+    log_limit: usize,
     job: Option<Job>,
     asking: Option<Asking>,
     code_input: Entity<InputState>,
@@ -117,6 +122,7 @@ impl RenamePage {
             chosen: BTreeSet::new(),
             edit: None,
             limit: ROW_LIMIT,
+            log_limit: LOG_LIMIT,
             job: None,
             asking: None,
             code_input,
@@ -249,7 +255,7 @@ impl RenamePage {
                     .into(),
                 "検索しなくても、一覧で自分で番号を入れられます。".into(),
             ],
-            ok: "検索する",
+            ok: "DLsite で検索する",
             no: "検索しない",
         });
     }
@@ -263,8 +269,8 @@ impl RenamePage {
             ask: Ask::Titles,
             title: format!("正式な作品名を取るため、番号 {need} 件を送ります"),
             lines: vec!["新しい名前に使う正式な作品名を、DLsite（Steam・FANZA・BOOTH・Getchu・DiGiket・メロンブックス・とらのあな・Gyutto・Fantia の作品はそのお店）から取ります。送るのは番号だけです。".into()],
-            ok: "送る",
-            no: "送らない",
+            ok: "番号を送って作品名を取る",
+            no: "取らない",
         });
     }
 
@@ -282,7 +288,7 @@ impl RenamePage {
                             this.set_notice(
                                 "rename",
                                 format!(
-                                    "DLsite につながらないことが続いたので、検索を止めました（{} 件まで調べました）。ネットにつながっているか確かめてから、もう一度「対象を集める」を押すと、残りを検索します。",
+                                    "DLsite につながらないことが続いたので、検索を止めました（{} 件まで調べました）。ネットにつながっているか確かめてから、もう一度「集め直す」を押すと、残りを検索します。",
                                     r.searched
                                 ),
                                 true,
@@ -349,7 +355,7 @@ impl RenamePage {
         cx.notify();
     }
 
-    /// 番号の欄の「決める」：空なら作品名を入れる欄へ
+    /// 番号の欄の「この番号にする」：空なら作品名を入れる欄へ
     fn code_ok(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.edit.as_ref().map(|e| e.id) else { return };
         let t = self.code_input.read(cx).value().trim().to_string();
@@ -423,6 +429,18 @@ impl RenamePage {
         );
     }
 
+    /// 行を押したとき：番号を選ぶ・入れる欄を開く（開いていれば閉じる）
+    fn press(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.job.is_some() {
+            self.status = Some((job::BUSY.into(), false));
+        } else if self.edit.as_ref().is_some_and(|e| e.id == id) {
+            self.edit = None;
+        } else {
+            self.open_editor(id, Mode::Code, "", String::new(), window, cx);
+        }
+        cx.notify();
+    }
+
     /// 番号が決まったあと：作品名が要れば入れる欄を開く。そうでなく変えられるようになったらチェックを付ける
     fn code_decided(&mut self, id: i64, need_title: bool, store: String, window: &mut Window, cx: &mut Context<Self>) {
         if need_title {
@@ -468,7 +486,7 @@ impl RenamePage {
             title: format!("{} 件のフォルダ・ファイルの名前を変えます", ids.len()),
             lines: vec![
                 "ゲームを起動中のものは変えられません。閉じてから進めてください。".into(),
-                "変えた記録を残すので、この画面の下の「戻す」で元に戻せます。".into(),
+                "変えたあとも、この画面の下の「元の名前に戻す…」で戻せます。".into(),
             ],
             ask: Ask::Apply(ids, self.generation()),
             ok: "名前を変える",
@@ -479,10 +497,14 @@ impl RenamePage {
 
     fn confirm_undo(&mut self, log: &m::Log, cx: &mut Context<Self>) {
         self.asking = Some(Asking {
-            title: format!("「{}」の {} 件を元の名前に戻します", log.name, log.count),
+            title: format!(
+                "{} に変えた {} 件を、元の名前に戻します",
+                when_text(log.at, Local::now().naive_local()),
+                log.count
+            ),
             lines: vec!["ゲームを起動中のものは戻せません。".into()],
             ask: Ask::Undo(log.path.clone()),
-            ok: "戻す",
+            ok: "元の名前に戻す",
             no: "やめる",
         });
         cx.notify();
@@ -604,7 +626,7 @@ mod tests {
         (games, w, page)
     }
 
-    /// 「対象を集める」を押し、確かめる欄が出るまで待つ
+    /// 「名前を変えるものを集める」を押し、確かめる欄が出るまで待つ
     fn collect(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<RenamePage>) {
         act(cx, w, page, |p, window, cx| p.collect(window, cx));
         wait_until(cx, page, |p| p.job.is_none() && p.asking.is_some());
@@ -815,10 +837,8 @@ mod tests {
         // 記録から元の名前に戻せる
         let log = read(cx, &page, |p| p.data.as_ref().unwrap().logs[0].clone());
         act(cx, w, &page, |p, _, cx| p.confirm_undo(&log, cx));
-        assert_eq!(
-            asking_title(cx, &page),
-            Some(format!("「{}」の 1 件を元の名前に戻します", log.name))
-        );
+        let title = asking_title(cx, &page).unwrap();
+        assert!(title.ends_with("に変えた 1 件を、元の名前に戻します"), "{title}");
         answer(cx, w, &page, true);
         wait_until(cx, &page, |p| {
             p.notices.iter().any(|n| n.text.starts_with("1 件を元の名前に戻しました。"))

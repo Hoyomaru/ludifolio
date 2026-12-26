@@ -1,14 +1,18 @@
 // 「更新」の画面の中身（描かない計算）。テストはこのファイルの下
 
-use crate::library_model::{date_of, fold, ver_text};
+use crate::library_model::{date_of, fold, ver_text, without_ext};
 use chrono::NaiveDateTime;
 use ludifolio_app::import::{Imported, NewVersionPreview};
+use ludifolio_app::updates::shown_title;
 use ludifolio_app::updates::{AsHandoff, ByDate, SAME_WITHIN_DAYS, UpdateRowView, UpdatesView};
 
 /// 1 行：持っている作品のうち、AS に手元より新しい版があるものと、日付から見てあるかもしれないもの
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     pub code: String,
+    /// 一覧に出す名前（label_of）
+    pub label: String,
+    /// AS のスレッド名
     pub title: String,
     pub name: String,
     pub path: String,
@@ -36,6 +40,7 @@ impl Row {
     pub fn from_view(v: &UpdateRowView) -> Row {
         Row {
             code: v.code.clone(),
+            label: label_of(v),
             title: v.title.clone(),
             name: v.name.clone(),
             path: v.path.clone(),
@@ -79,11 +84,16 @@ impl Row {
             _ => Group::New,
         }
     }
+}
 
-    /// 出す名前（作品名がなければフォルダ名）
-    pub fn label(&self) -> &str {
-        if self.title.is_empty() { &self.name } else { &self.title }
-    }
+/// 一覧に出す名前：手元のフォルダ名から、番号と版を外したもの。AS のスレッド名は、投稿者や日付などが付いていて長いので、
+/// 番号だけのフォルダのときに使う
+fn label_of(v: &UpdateRowView) -> String {
+    let name = without_ext(&v.name, v.is_archive);
+    [shown_title(&name), v.title.clone()]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or(name)
 }
 
 /// 一覧の組。この順に並べる
@@ -101,21 +111,22 @@ pub enum Group {
     Done,
 }
 
-/// 組の見出し。before は前の行の組（一覧の頭なら None）、count は並べているその組の数。
+/// 組の見出しと補足。before は前の行の組（一覧の頭なら None）、count は並べているその組の数。
 /// 日付で比べたものがないうちは、見出しを出さない
-pub fn heading(before: Option<Group>, group: Group, count: usize) -> Option<String> {
-    match group {
-        _ if before == Some(group) => None,
-        Group::New => None,
-        Group::Maybe => Some(format!(
-            "新しい版かもしれないもの {count}（手元のファイルの日付と、AS の日付で比べました）"
-        )),
-        Group::Dlsite => Some(format!(
-            "DLsite に、もっと新しい版が出ているもの {count}（AS にもあるかは、スレッドで確かめてください）"
-        )),
-        Group::Near => Some(format!("同じ版らしいもの {count}（日付の差が小さい）")),
-        Group::Done => matches!(before, Some(Group::Maybe | Group::Dlsite | Group::Near)).then(|| format!("済んだもの {count}")),
-    }
+pub fn heading(before: Option<Group>, group: Group, count: usize) -> Option<(String, &'static str)> {
+    let (title, note) = match group {
+        _ if before == Some(group) => return None,
+        Group::New => return None,
+        Group::Maybe => ("新しい版かもしれないもの", "手元のファイルの日付と、AS の日付で比べました"),
+        Group::Dlsite => (
+            "DLsite に、もっと新しい版が出ているもの",
+            "AS にもあるかは、スレッドで確かめてください",
+        ),
+        Group::Near => ("同じ版らしいもの", "日付の差が小さい"),
+        Group::Done if matches!(before, None | Some(Group::New | Group::Done)) => return None,
+        Group::Done => ("済んだもの", ""),
+    };
+    Some((format!("{title} {count}"), note))
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -234,21 +245,19 @@ pub fn date_line(d: &ByDate) -> String {
     parts.join("　・　")
 }
 
-/// 日付で比べた行を開いたときの、わけと、次にすること
+/// 日付で比べた行を開いたときの、見分け方と、次にすること（日付で比べたことは、組の見出しに書いてある）
 pub fn date_help(d: &ByDate) -> String {
     if d.same {
         let place = if d.dlsite { "DLsite" } else { "AS" };
         return format!("同じ版だと確かめました。{place} にもっと新しい日付のものが出たら、また並びます。");
     }
-    let why = if !d.dlsite {
-        "版の番号では比べられないので、日付で比べました。"
-    } else if d.posted_after() {
-        "AS のスレッドからは版が比べられないので、DLsite の作品ページの更新情報と比べました。スレッドはその更新のあとに投稿されているので、新しい版が入っていそうです。"
-    } else {
-        "AS のスレッドからは版が比べられないので、DLsite の作品ページの更新情報と比べました。スレッドはその更新より前に投稿されているので、あとから差し替えられていなければ、入っているのは前の版です。"
+    let thread = match () {
+        _ if !d.dlsite || d.posted.is_empty() => "",
+        _ if d.posted_after() => "スレッドは DLsite の更新のあとに投稿されているので、新しい版が入っていそうです。",
+        _ => "スレッドは DLsite の更新より前に投稿されているので、差し替えられていなければ、入っているのは前の版です。",
     };
     format!(
-        "{why}手元の日付は、作品の中のいちばん新しいファイルのものです。「スレッド」を開いて確かめ、同じ版なら「同じ版だった」を押してください（もっと新しい版が出るまで、一覧の終わりへ移します）。"
+        "{thread}手元の日付は、作品の中のいちばん新しいファイルのものです。同じ版なら「同じ版だった」を押してください（もっと新しい版が出るまで、一覧の終わりへ移します）。"
     )
 }
 
@@ -284,22 +293,13 @@ pub fn version_line(r: &Row) -> String {
     format!("フォルダ名 {folder}　・　AS の最新 {latest}")
 }
 
-/// 「手元 → AS の最新」。分からない方は —
+/// 「手元 → AS の最新」。分からないほうは「不明」
 pub fn version_arrow(local: &str, latest: &str) -> String {
     let t = |v: &str| {
         let s = ver_text(v);
-        if s.is_empty() { "—".to_string() } else { s }
+        if s.is_empty() { "不明".to_string() } else { s }
     };
     format!("{} → {}", t(local), t(latest))
-}
-
-/// 版を直すボタンの文言
-pub fn fix_label(suggested: &str) -> String {
-    if suggested.is_empty() {
-        "版を入れる…".into()
-    } else {
-        format!("版を {suggested} に")
-    }
 }
 
 /// 作品名・RJ 番号・フォルダ名に、絞り込みの言葉を含む行（rows の番号）。
@@ -499,10 +499,10 @@ mod tests {
         assert!(d.received_at.is_some() && d.checking && !d.done && d.done_at.is_none());
         assert_eq!(d.missing_dirs, vec!["X:\\Games".to_string()]);
         assert_eq!((d.rows.len(), d.todo()), (2, 1));
-        assert_eq!(d.rows[0].label(), "架空の作品");
+        assert_eq!(d.rows[0].label, "架空の作品");
         assert_eq!(d.rows[0].suggested, "v1.10");
         assert!(d.rows[0].by_title);
-        assert_eq!(d.rows[1].label(), "フォルダ名");
+        assert_eq!(d.rows[1].label, "フォルダ名");
         assert_eq!(view(&d), View::List);
         assert_eq!(view(&Data::default()), View::Start);
         let mut d2 = Data {
@@ -514,11 +514,27 @@ mod tests {
         assert_eq!(view(&d2), View::Nothing);
     }
 
+    /// 一覧の名前は手元のもの。番号だけのフォルダなら、AS のスレッド名
+    #[test]
+    fn row_labels() {
+        let label = |name: &str, is_archive, title: &str| {
+            label_of(&UpdateRowView {
+                name: name.into(),
+                is_archive,
+                title: title.into(),
+                ..Default::default()
+            })
+        };
+        assert_eq!(label("架空の冒険 v1.02 [RJ01000001]", false, "[スレッド] 冒険"), "架空の冒険");
+        assert_eq!(label("架空の冒険 v1.02 [RJ01000001].zip", true, ""), "架空の冒険");
+        assert_eq!(label("RJ01000001", false, "[スレッド] 冒険"), "[スレッド] 冒険");
+        assert_eq!(label("RJ01000001", false, ""), "RJ01000001");
+    }
+
     #[test]
     fn version_texts() {
         assert_eq!(version_arrow("1.02", "1.10"), "v1.02 → v1.10");
-        assert_eq!(version_arrow("", "2026-11-20"), "— → 2026-11-20");
-        assert_eq!(fix_label("v1.10"), "版を v1.10 に");
+        assert_eq!(version_arrow("", "2026-11-20"), "不明 → 2026-11-20");
         let mut r = Row {
             inside_ver: "1.02".into(),
             version_from: "説明書".into(),
@@ -540,7 +556,6 @@ mod tests {
         );
         h.version_inside = 2;
         assert!(handed_text(&h).contains("3 作品。うち 2 作品は、作品の中から読んだ版）"));
-        assert_eq!(fix_label(""), "版を入れる…");
     }
 
     #[test]
@@ -599,7 +614,7 @@ mod tests {
                 .iter()
                 .map(|&i| {
                     let g = d.rows[i].group();
-                    heading(before.replace(g), g, 1).map(|h| h.split('（').next().unwrap().to_string())
+                    heading(before.replace(g), g, 1).map(|h| h.0)
                 })
                 .collect()
         };
@@ -629,6 +644,7 @@ mod tests {
         assert!(
             heading(Some(Group::New), Group::Dlsite, 1)
                 .unwrap()
+                .0
                 .starts_with("DLsite に、もっと新しい版が出ているもの 1")
         );
         assert_eq!(
@@ -646,7 +662,7 @@ mod tests {
             ..by
         };
         assert_eq!(date_line(&old), "DLsite の更新 2024-02-03（v1.05）　・　AS のスレッド 2024-01-01");
-        assert!(date_help(&old).contains("その更新より前に投稿"));
+        assert!(date_help(&old).contains("更新より前に投稿"));
         assert_eq!(found_text(&d), "新しい版がある作品は 1 です。");
         assert_eq!(near_text(&d, false), "");
     }

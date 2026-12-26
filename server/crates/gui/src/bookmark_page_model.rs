@@ -9,6 +9,8 @@ use ludifolio_app::bookmark_tools::{BackupsView, BulkPreview, Restored};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Backup {
     pub name: String,
+    /// どのブラウザのものか（わからなければ空）
+    pub browser: String,
     pub at: Option<NaiveDateTime>,
 }
 
@@ -28,6 +30,7 @@ impl Backups {
                 .iter()
                 .map(|b| Backup {
                     name: b.name.clone(),
+                    browser: b.browser.clone(),
                     at: date(&b.at),
                 })
                 .collect(),
@@ -74,7 +77,7 @@ pub fn nothing_text(lines: &[String]) -> String {
 /// バックアップで戻す前に確かめる行
 pub fn restore_lines(b: &Backup, file: &str, now: NaiveDateTime) -> Vec<String> {
     vec![
-        format!("バックアップ：{}（{}）", b.name, when_text(b.at, now)),
+        format!("戻す時点：{}（{}）", when_text(b.at, now), b.name),
         format!("戻し先：{}", file_label(file)),
         "今のブックマークも念のためバックアップしてから戻します。ブラウザは終了しておいてください（Edge は、窓を全部閉じても裏で動き続けることがあります）。".into(),
     ]
@@ -138,6 +141,7 @@ mod tests {
             b.items,
             vec![Backup {
                 name: "Bookmarks-Edge-20261201-090000.json".into(),
+                browser: "Edge".into(),
                 at: Some(at("2026-12-01T09:00:00")),
             }]
         );
@@ -176,10 +180,11 @@ mod tests {
     fn restore_texts() {
         let b = Backup {
             name: "Bookmarks-1.json".into(),
+            browser: String::new(),
             at: Some(at("2026-11-30T08:00:00")),
         };
         let lines = restore_lines(&b, EDGE, now());
-        assert_eq!(lines[0], "バックアップ：Bookmarks-1.json（昨日 8:00）");
+        assert_eq!(lines[0], "戻す時点：昨日 8:00（Bookmarks-1.json）");
         assert_eq!(lines[1], "戻し先：Edge（Default）");
         assert!(lines[2].contains("ブラウザは終了しておいてください"));
         let file = String::from("D:\\b.json");

@@ -1,6 +1,7 @@
 // Ludifolio のライブラリを Playnite に並べるプラグイン。
 //   足す・場所を直す：GetGames（Playnite が GameId で照らし合わせ、新しいものを足し、前からあるものは場所と「導入済み」を直す）
 //   残りを合わせる：OnLibraryUpdated（版・タグ・大きさと、変わった作品名・表紙・リンク、空の欄に入れる作品情報。Playnite は 2 回目からは直さない）
+//   開いたままでも合わせる：Look（playnite.json が書き変わったら、足す・合わせるを自分でする。Playnite の更新を始める口はプラグインにない）
 //   起動：GetPlayActions（そのときの playnite.json から探すので、フォルダ名が変わった直後でも動く）
 // Ludifolio のデータは読むだけで、書かない
 using System;
@@ -10,6 +11,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Playnite.SDK;
 using Playnite.SDK.Events;
 using Playnite.SDK.Models;
@@ -25,7 +27,21 @@ namespace Ludifolio.Playnite
 
         private static readonly ILogger logger = LogManager.GetLogger();
 
+        /// <summary>playnite.json が書き変わったかを見る間</summary>
+        private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(5);
+
+        /// <summary>Playnite の更新の終わりを待つ長さ（終わりの知らせが来なかったときのため）</summary>
+        private static readonly TimeSpan UpdateLimit = TimeSpan.FromMinutes(30);
+
         private readonly LudifolioSettings settings;
+        private readonly CatalogWatch watch = new CatalogWatch();
+        private DispatcherTimer timer;
+
+        /// <summary>作品を足すところを 1 つずつにする（Playnite の更新と重なって、同じ作品を 2 つ足さない）</summary>
+        private readonly object adding = new object();
+
+        /// <summary>Playnite がライブラリを更新し始めたとき（GetGames から OnLibraryUpdated まで）</summary>
+        private DateTime? updating;
 
         /// <summary>変えない（変えると、Playnite に入っている作品がこのプラグインのものでなくなる）</summary>
         public override Guid Id { get; } = Guid.Parse("f925e9ab-5cad-4eba-9c1d-95f77b73bab4");
@@ -96,6 +112,11 @@ namespace Ludifolio.Playnite
 
         public override IEnumerable<GameMetadata> GetGames(LibraryGetGamesArgs args)
         {
+            // 画面とは別のスレッドで呼ばれる
+            lock (adding)
+            {
+                updating = DateTime.UtcNow;
+            }
             var c = ReadCatalogOrNotify(out var file);
             return c == null ? new List<GameMetadata>() : c.Games.Select(g => ToMetadata(file, g)).ToList();
         }
@@ -139,12 +160,21 @@ namespace Ludifolio.Playnite
 
         public override void OnLibraryUpdated(OnLibraryUpdatedEventArgs args)
         {
-            // 読めなかったわけは、GetGames がもう知らせている。読めないときに「作品が全部なくなった」とみなさない
-            var c = ReadCatalog(out var file, out _);
-            if (c == null)
+            lock (adding)
             {
-                return;
+                updating = null;
             }
+            // 読めなかったわけは、GetGames がもう知らせている。読めないときに「作品が全部なくなった」とみなさない。
+            // 写したことにはしない（このあとの Look が、GetGames より後に書き変わった分も拾う）
+            var c = ReadCatalog(out var file, out _);
+            if (c != null)
+            {
+                TrySync(file, c);
+            }
+        }
+
+        private void TrySync(string file, Catalog c)
+        {
             try
             {
                 Sync(file, c);
@@ -210,6 +240,20 @@ namespace Ludifolio.Playnite
         {
             var changed = SetTag(game, UpdateTag, now.Update);
             changed |= SetTag(game, TranslatedTag, now.Translated);
+            // 場所と「導入済み」は、Playnite が更新するときと同じ直し方
+            if (!game.OverrideInstallState)
+            {
+                if (game.IsInstalled != now.Installed)
+                {
+                    game.IsInstalled = now.Installed;
+                    changed = true;
+                }
+                if (!string.Equals(game.InstallDirectory, now.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    game.InstallDirectory = now.Path;
+                    changed = true;
+                }
+            }
             if ((game.Version ?? "") != (now.Version ?? ""))
             {
                 game.Version = now.Version;
@@ -315,6 +359,87 @@ namespace Ludifolio.Playnite
             }
             game.TagIds = ids;
             return true;
+        }
+
+        // ---------- 開いたままでも合わせる ----------
+
+        public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
+        {
+            // 画面と同じスレッドで動くので、OnLibraryUpdated とは重ならない
+            timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = LookEvery };
+            timer.Tick += (s, e) => Look();
+            timer.Start();
+        }
+
+        public override void OnApplicationStopped(OnApplicationStoppedEventArgs args)
+        {
+            timer?.Stop();
+        }
+
+        /// <summary>playnite.json が書き変わっていれば、作品を足し、残りを合わせる</summary>
+        private void Look()
+        {
+            var file = Catalog.FindFile(settings.Folder);
+            if (file == null || !watch.Look(file, out var at))
+            {
+                return;
+            }
+            lock (adding)
+            {
+                if (updating != null && DateTime.UtcNow - updating < UpdateLimit)
+                {
+                    return;
+                }
+                Catalog c;
+                try
+                {
+                    c = Catalog.Read(file);
+                }
+                catch (InvalidDataException)
+                {
+                    // 次に書き変わるまで、同じ知らせを出し直さない
+                    watch.Done(at);
+                    ReadCatalogOrNotify(out _);
+                    return;
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                {
+                    logger.Warn(e, "playnite.json をまだ読めません（次に見たときに、また試します）");
+                    return;
+                }
+                watch.Done(at);
+                PlayniteApi.Notifications.Remove(NoticeId);
+                using (PlayniteApi.Database.BufferedUpdate())
+                {
+                    AddNew(file, c);
+                    TrySync(file, c);
+                }
+            }
+        }
+
+        /// <summary>まだ Playnite にない作品を足す（Playnite が更新するときと同じ足し方。インポートの除外リストにあるものは足さない）</summary>
+        private void AddNew(string file, Catalog c)
+        {
+            var db = PlayniteApi.Database;
+            var skip = new HashSet<string>(db.Games.Where(g => g.PluginId == Id && g.GameId != null).Select(g => g.GameId), StringComparer.OrdinalIgnoreCase);
+            skip.UnionWith(db.ImportExclusions.Where(x => x.LibraryId == Id && x.GameId != null).Select(x => x.GameId));
+            var status = PlayniteApi.ApplicationSettings.CompletionStatus.DefaultStatus;
+            foreach (var g in c.Games.Where(g => !skip.Contains(g.Id)))
+            {
+                try
+                {
+                    var game = db.ImportGame(ToMetadata(file, g), this);
+                    if (status != Guid.Empty)
+                    {
+                        game.CompletionStatusId = status;
+                        db.Games.Update(game);
+                    }
+                }
+                catch (Exception e)
+                {
+                    logger.Error(e, "作品を足せません");
+                }
+            }
         }
 
         // ---------- 起動 ----------

@@ -113,6 +113,37 @@ namespace Ludifolio.Playnite.Tests
         }
 
         [TestMethod]
+        public void WaitsUntilTheFileSettles()
+        {
+            var file = Save("{}");
+            var time = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+            void Write(int seconds) => File.SetLastWriteTimeUtc(file, time.AddSeconds(seconds));
+            Write(0);
+            var w = new CatalogWatch();
+            // 初めて見たときも、1 回待つ。写すまでは、見るたびに「写すとき」
+            Assert.IsFalse(w.Look(file, out _));
+            Assert.IsTrue(w.Look(file, out _));
+            Assert.IsTrue(w.Look(file, out var at));
+            w.Done(at);
+            Assert.IsFalse(w.Look(file, out _));
+            // 続けて書き変わっている間は写さない
+            Write(1);
+            Assert.IsFalse(w.Look(file, out _));
+            Write(2);
+            Assert.IsFalse(w.Look(file, out _));
+            Assert.IsTrue(w.Look(file, out at));
+            // 写している間に書き変わったら、もう一度
+            Write(3);
+            w.Done(at);
+            Assert.IsFalse(w.Look(file, out _));
+            Assert.IsTrue(w.Look(file, out at));
+            w.Done(at);
+            // 消えても、壊れない（日時は 1601 年になる）
+            File.Delete(file);
+            Assert.IsFalse(w.Look(file, out _));
+        }
+
+        [TestMethod]
         public void RemembersWhatWasCopied()
         {
             var game = Catalog.Read(Path.Combine(AppContext.BaseDirectory, "sample.json")).Games[0];

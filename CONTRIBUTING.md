@@ -101,9 +101,10 @@ Ludifolio のライブラリを Playnite 10 に並べるプラグインです（
 
 | ファイル | 内容 |
 |---|---|
-| `LudifolioPlugin.cs` | Playnite とのやりとり（足す・合わせる・起動・メニュー） |
+| `LudifolioPlugin.cs` | Playnite とのやりとり（足す・合わせる・開いたままでも合わせる・起動・メニュー） |
 | `LudifolioSettings.cs` | 設定（Ludifolio のフォルダ）と、その画面 |
 | `Catalog.cs` | `playnite.json` を読む。形を決めているのは `server/crates/core/src/playnite.rs` |
+| `CatalogWatch.cs` | `playnite.json` が書き変わったかを見る（Playnite を開いたままでも合わせるため） |
 | `Synced.cs` | 前に写した中身の控え（Playnite で手で直したもの・空にしたものを戻さないため） |
 | `extension.yaml` | プラグインの名前と版。プラグインを変えたら `Version` を上げる（Ludifolio の版とは別） |
 | `Ludifolio.Playnite.csproj` | 組み立ての設定。`PlayniteSDK` の版は、いちばん古い対応の Playnite を決めるので、要るときだけ上げる（Dependabot に入れていない） |

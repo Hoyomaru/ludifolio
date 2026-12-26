@@ -1,4 +1,4 @@
-<!-- プラグインのうち、Playnite の部品を使わないファイル（Catalog.cs・Synced.cs）のテスト。Linux でも回せるように .NET で動かす。
+<!-- プラグインのうち、Playnite の部品を使わないファイル（Catalog.cs・CatalogWatch.cs・Synced.cs）のテスト。Linux でも回せるように .NET で動かす。
      回し方：dotnet test playnite/tests -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Catalog.cs" Link="Catalog.cs" />
+    <Compile Include="..\CatalogWatch.cs" Link="CatalogWatch.cs" />
     <Compile Include="..\Synced.cs" Link="Synced.cs" />
     <None Include="sample.json" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="MSTest" Version="[4.5.3]" />

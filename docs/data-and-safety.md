@@ -12,6 +12,7 @@
 | `library-notes.json` | 印・メモ・起動する exe |
 | `covers` | 表紙と、設定で選んだときは、[Playnite に出す作品情報](playnite.md#サークルジャンル発売日説明背景も出す)（`info.json`）と背景の画像 |
 | `playnite.json` | [Playnite のプラグイン](playnite.md)に渡す、ライブラリの写し。消しても、次に Ludifolio を開くと作り直します |
+| `playnite-played.json` | Playnite のプラグインが書く、[Playnite の記録](playnite.md#playnite-の記録で片付ける)（プレイ状況・遊んだ日と時間）。消しても、次に Playnite を開くと作り直します |
 | `as-results.json` | 前回の AS の結果と、集めた持っている作品 |
 | `dlsite-search-cache.json` | DLsite の検索結果 |
 | `bookmark-backups` | ブックマークのバックアップ |

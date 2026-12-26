@@ -153,6 +153,30 @@ namespace Ludifolio.Playnite.Tests
         }
 
         [TestMethod]
+        public void WritesWhatLudifolioReads()
+        {
+            // 同じ見本を、読む側（server\crates\core\src\playnite.rs）のテストも見る
+            var games = new[]
+            {
+                new PlayedGame { Id = @"path:c:\ゲーム\番号のない庭", Status = "", Last = PlayedGame.LastText(null) },
+                new PlayedGame { Id = "RJ01000060", Status = "クリア/全部", Last = PlayedGame.LastText(new DateTime(2026, 12, 1, 21, 5, 0)), Seconds = 5400 },
+                new PlayedGame { Id = null },
+            };
+            Assert.IsTrue(PlayedFile.Write(dir, games));
+            var file = Path.Combine(dir, PlayedFile.FileName);
+            Assert.AreEqual(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "played.json")).TrimEnd(), File.ReadAllText(file));
+            // 変わらなければ書かない。変われば差し替え、途中のものを残さない
+            Assert.IsFalse(PlayedFile.Write(dir, games.Reverse()));
+            games[0].Seconds = 60;
+            Assert.IsTrue(PlayedFile.Write(dir, games));
+            StringAssert.Contains(File.ReadAllText(file), "\"seconds\":60,");
+            Assert.HasCount(1, Directory.GetFiles(dir));
+            // 世界の時刻で持っていても、手元の時刻で書く
+            var utc = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+            Assert.AreEqual(utc.ToLocalTime().ToString("s"), PlayedGame.LastText(utc));
+        }
+
+        [TestMethod]
         public void RemembersWhatWasCopied()
         {
             var game = Catalog.Read(Path.Combine(AppContext.BaseDirectory, "sample.json")).Games[0];

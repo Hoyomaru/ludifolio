@@ -18,6 +18,7 @@ use crate::values::{get_ci, truthy};
 use crate::work_info;
 use chrono::{DateTime, Local};
 use ludifolio_core::pathsep::SEP;
+use ludifolio_core::playnite::read_played;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -209,7 +210,8 @@ fn rows_of(app: &App, cat: &Catalog) -> Result<(Option<String>, Vec<ItemView>), 
     let notes = read_notes(&app.paths.library_notes)?;
     // 表紙は見た目だけなので、読めなくても一覧は出す（書くのは「表紙を取る」だけで、そちらは読めなければ止まる）
     let covers = covers::read_cover_index(&app.paths.covers).unwrap_or_default();
-    let items = library_dtos(&cat.items, info.as_ref(), &notes, &covers, &app.play().sessions);
+    let played = read_played(&app.paths.playnite_played);
+    let items = library_dtos(&cat.items, info.as_ref(), &notes, &covers, &app.play().sessions, &played);
     Ok((st.received_at, items))
 }
 

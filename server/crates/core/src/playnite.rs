@@ -1,6 +1,7 @@
 // Playnite に渡すライブラリの写し（data\playnite.json）の中身。読むのは Playnite のプラグイン（playnite\）。
 // 形を変えるときは、プラグインの読む所（playnite\Catalog.cs）も同じ PR で直す。前のプラグインで読めなくなる変え方なら FORMAT を上げる。
-// いつ書くかは crates/app の playnite.rs にある
+// いつ書くかは crates/app の playnite.rs にある。
+// 逆向きに、プラグインが書く Playnite の記録（data\playnite-played.json。プレイ状況・遊んだ日と時間）を読む所も、ここに置く
 
 use crate::covers::cover_key;
 use crate::dedupe::compare_work_version;
@@ -8,8 +9,9 @@ use crate::library::{ItemView, game_exes};
 use crate::stores;
 use crate::title::{ci_eq, ci_key};
 use crate::work_info::WorkInfos;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::Path;
 
 /// 形の番号。プラグインは、知っている番号より大きければ読まずに知らせる
 pub const FORMAT: u32 = 1;
@@ -164,6 +166,53 @@ fn choose_exes(list: Vec<String>, saved: &str) -> Vec<String> {
     }
 }
 
+// ---------- Playnite の記録 ----------
+
+/// 読める形の番号（playnite-played.json。書くのは playnite\Played.cs）
+const PLAYED_FORMAT: u32 = 1;
+
+/// Playnite の記録の、作品 1 つ
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Played {
+    /// 作品の鍵（playnite.json の id）
+    pub id: String,
+    /// 自分で付けたプレイ状況の名前（Playnite で自由に変えられる。はじめのまま・遊ぶと自動で付くものは空）
+    pub status: String,
+    /// 最後に遊んだ日時（2026-12-01T21:05:00 の形。まだなら空）
+    pub last: String,
+    /// 遊んだ時間（秒）
+    pub seconds: i64,
+}
+
+/// 作品の鍵 → 記録（大文字小文字は区別しない）
+#[derive(Debug, Clone, Default)]
+pub struct PlayedWorks(HashMap<String, Played>);
+
+impl PlayedWorks {
+    pub fn get(&self, key: &str) -> Option<&Played> {
+        self.0.get(&ci_key(key))
+    }
+}
+
+/// playnite-played.json を読む。ない・読めない・形が新しすぎるときは空（書くのは Playnite のほうなので、直さない）
+pub fn read_played(path: &Path) -> PlayedWorks {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct File {
+        format: u32,
+        games: Vec<Played>,
+    }
+    let f: File = crate::settings::read_json(path)
+        .ok()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    if f.format != PLAYED_FORMAT {
+        return PlayedWorks::default();
+    }
+    PlayedWorks(f.games.into_iter().map(|g| (ci_key(&g.id), g)).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,7 +240,42 @@ mod tests {
             memo: String::new(),
             exe: String::new(),
             playing: false,
+            playnite: None,
         }
+    }
+
+    #[test]
+    fn reads_what_the_plugin_writes() {
+        // It: プラグインのテストが書く形と比べる見本（playnite\tests\played.json）を読める
+        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../playnite/tests/played.json");
+        let p = read_played(&sample);
+        assert_eq!(
+            p.get("rj01000060"),
+            Some(&Played {
+                id: "RJ01000060".into(),
+                status: "クリア/全部".into(),
+                last: "2026-12-01T21:05:00".into(),
+                seconds: 5400,
+            })
+        );
+        let garden = p.get(r"path:C:\ゲーム\番号のない庭").unwrap();
+        assert_eq!((garden.status.as_str(), garden.last.as_str(), garden.seconds), ("", "", 0));
+        assert_eq!(p.get("RJ01000099"), None);
+        // ない・壊れている・新しすぎるときは、記録がないとみなす（ファイルはそのまま）
+        let d = crate::testutil::temp_dir("playnite-played");
+        let f = d.join("played.json");
+        assert_eq!(read_played(&f).get("RJ01"), None);
+        for text in [
+            "",
+            "{",
+            "[]",
+            r#"{"format":2,"games":[{"id":"RJ01"}]}"#,
+            r#"{"format":1,"games":5}"#,
+        ] {
+            std::fs::write(&f, text).unwrap();
+            assert_eq!(read_played(&f).get("RJ01"), None, "{text}");
+        }
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
     }
 
     #[test]

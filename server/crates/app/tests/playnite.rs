@@ -98,6 +98,20 @@ fn playnite_json_follows_the_library() {
     srv.write(|app| settings::update(app, &off));
     assert!(wait_until(15, || read()["autoSaves"] == false));
 
+    // It: プラグインが書いた Playnite の記録を、同じ番号の作品に付ける
+    write(
+        &data.join("playnite-played.json"),
+        r#"{"format":1,"games":[{"id":"rj01000060","last":"2026-12-01T21:05:00","seconds":5400,"status":"クリア済み"}]}"#,
+    );
+    let items = srv.read(library::view).items;
+    let played = |path: &std::path::Path| items.iter().find(|i| i.path == s(path)).unwrap().playnite.clone();
+    let p = played(&house).unwrap();
+    assert_eq!(
+        (p.status.as_str(), p.last.as_deref(), p.seconds),
+        ("クリア済み", Some("2026-12-01T21:05:00"), 5400)
+    );
+    assert_eq!(played(&garden), None);
+
     // It: 変わらなければ書き直さない（プラグインが、変わったものと取りちがえないように）
     let modified = || std::fs::metadata(&file).unwrap().modified().unwrap();
     let before = modified();

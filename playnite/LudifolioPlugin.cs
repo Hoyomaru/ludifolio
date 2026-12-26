@@ -4,7 +4,8 @@
 //   開いたままでも合わせる：Look（playnite.json が書き変わったら、足す・合わせるを自分でする。Playnite の更新を始める口はプラグインにない）
 //   起動：GetPlayActions（そのときの playnite.json から探すので、フォルダ名が変わった直後でも動く）
 //   遊び終わったら：OnGameStopped（Ludifolio の exe に、その作品のセーブの退避を頼む）
-// Ludifolio のデータは読むだけで、書かない
+//   Playnite の記録を渡す：WritePlayed（プレイ状況・遊んだ日と時間が変わったら、data\playnite-played.json に書く）
+// Ludifolio のデータは読むだけで、書くのは playnite-played.json だけ
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -43,6 +44,9 @@ namespace Ludifolio.Playnite
 
         /// <summary>Playnite がライブラリを更新し始めたとき（GetGames から OnLibraryUpdated まで）</summary>
         private DateTime? updating;
+
+        /// <summary>作品の記録が変わった（まだ playnite-played.json に書いていない）。知らせは、画面とは別のスレッドからも来る</summary>
+        private volatile bool playedChanged = true;
 
         /// <summary>変えない（変えると、Playnite に入っている作品がこのプラグインのものでなくなる）</summary>
         public override Guid Id { get; } = Guid.Parse("f925e9ab-5cad-4eba-9c1d-95f77b73bab4");
@@ -366,15 +370,23 @@ namespace Ludifolio.Playnite
 
         public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
         {
+            var games = PlayniteApi.Database.Games;
+            games.ItemUpdated += (s, e) => PlayedMayChange(e.UpdatedItems.Select(u => u.NewData));
+            games.ItemCollectionChanged += (s, e) => PlayedMayChange(e.AddedItems.Concat(e.RemovedItems));
             // 画面と同じスレッドで動くので、OnLibraryUpdated とは重ならない
             timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = LookEvery };
-            timer.Tick += (s, e) => Look();
+            timer.Tick += (s, e) =>
+            {
+                Look();
+                WritePlayed();
+            };
             timer.Start();
         }
 
         public override void OnApplicationStopped(OnApplicationStoppedEventArgs args)
         {
             timer?.Stop();
+            WritePlayed();
         }
 
         /// <summary>playnite.json が書き変わっていれば、作品を足し、残りを合わせる</summary>
@@ -440,6 +452,45 @@ namespace Ludifolio.Playnite
                 {
                     logger.Error(e, "作品を足せません");
                 }
+            }
+        }
+
+        // ---------- Playnite の記録を渡す ----------
+
+        private void PlayedMayChange(IEnumerable<Game> games)
+        {
+            if (games.Any(g => g.PluginId == Id))
+            {
+                playedChanged = true;
+            }
+        }
+
+        /// <summary>作品の記録が変わっていれば、playnite-played.json に書く。書けなければ、次に変わったときに、また書く</summary>
+        private void WritePlayed()
+        {
+            var file = playedChanged ? Catalog.FindFile(settings.Folder) : null;
+            if (file == null)
+            {
+                return;
+            }
+            playedChanged = false;
+            try
+            {
+                // 新しく足した作品や、遊んだ作品に、Playnite が自動で付けるプレイ状況は、自分で付けたものとみなさない
+                var auto = PlayniteApi.ApplicationSettings.CompletionStatus;
+                var games = PlayniteApi.Database.Games.Where(g => g.PluginId == Id).Select(g => new PlayedGame
+                {
+                    Id = g.GameId,
+                    Status = g.CompletionStatusId == auto.DefaultStatus || g.CompletionStatusId == auto.PlayedStatus ? "" : g.CompletionStatus?.Name ?? "",
+                    Last = PlayedGame.LastText(g.LastActivity),
+                    Seconds = (long)Math.Min(g.Playtime, long.MaxValue),
+                });
+                PlayedFile.Write(Path.GetDirectoryName(file), games);
+            }
+            catch (Exception e)
+            {
+                // 見るだけの記録なので、知らせは出さない
+                logger.Error(e, "playnite-played.json を書けません");
             }
         }
 

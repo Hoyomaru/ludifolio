@@ -1,5 +1,6 @@
 // ゲームのフォルダの外（AppData）にあるセーブ。保存先はゲームエンジンごとに決まりがあるので、作品の中の手がかりから割り出す：
-//   ・Unity：*_Data\app.info の会社名と作品名 → %LOCALLOW%\会社名\作品名（Unity の Application.persistentDataPath）
+//   ・Unity：*_Data\app.info の会社名と作品名 → %LOCALLOW%\会社名\作品名（Unity の Application.persistentDataPath）と、
+//     レジストリの PlayerPrefs（prefs.rs）
 //   ・Unreal Engine：<名前>\Content\Paks → %LOCALAPPDATA%\<名前>\Saved\SaveGames
 //   ・Ren'Py：game\options.rpy の config.save_directory → %APPDATA%\RenPy\<それ>。読めなければ、game\saves と同じセーブのある所
 //     （Ren'Py は同じセーブを両方に書き、新しいほうを読む）
@@ -7,6 +8,7 @@
 //   ・GameMaker：data.win があれば %LOCALAPPDATA%\<exe の名前>（今あるときだけ）
 // ここは場所を割り出して読むだけ。書くのは退避したセーブを戻すとき（restore.rs）だけで、作品を消しても、ここのものは消さない
 
+use super::prefs::{Prefs, read_prefs};
 use super::saves::{SaveInfo, game_root, is_game_folder, save_info, scan_all, sub_dirs};
 use crate::identify::{name_without_ext, read_text_any_encoding, unity_app_info};
 use crate::pathsep::SEP;
@@ -18,22 +20,27 @@ use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::LazyLock;
+use std::time::SystemTime;
 
 const LOCAL_LOW: &str = "%LOCALLOW%";
 const ROAMING: &str = "%APPDATA%";
 const LOCAL: &str = "%LOCALAPPDATA%";
+/// レジストリの HKEY_CURRENT_USER（PlayerPrefs）
+pub(super) const REGISTRY: &str = "%HKCU%";
 
 /// 退避の中で、ゲームのフォルダの外のセーブを入れるフォルダの名前か
 pub fn is_user_dir_mark(name: &str) -> bool {
-    [LOCAL_LOW, ROAMING, LOCAL].iter().any(|m| ci_eq(m, name))
+    [LOCAL_LOW, ROAMING, LOCAL, REGISTRY].iter().any(|m| ci_eq(m, name))
 }
 
-/// 利用者のフォルダ（分からないものは空。そこにあるセーブは見ない）
+/// 利用者のフォルダと、レジストリの場所（分からないものは空。そこにあるセーブは見ない）
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct UserDirs {
     local_low: String,
     roaming: String,
     local: String,
+    /// PlayerPrefs の鍵（会社名\作品名）のある所。ふだんは Software
+    registry: String,
 }
 
 impl UserDirs {
@@ -50,6 +57,7 @@ impl UserDirs {
             },
             roaming: env("APPDATA"),
             local,
+            registry: "Software".into(),
         }
     }
 
@@ -60,7 +68,13 @@ impl UserDirs {
             local_low: d("LocalLow"),
             roaming: d("Roaming"),
             local: d("Local"),
+            registry: format!(r"Software\Ludifolio-test-{}", base.to_string_lossy().replace(['\\', '/', ':'], "_")),
         }
+    }
+
+    /// PlayerPrefs の鍵のある所（テストの後始末で消す）
+    pub fn registry(&self) -> &str {
+        &self.registry
     }
 
     /// 「%LOCALLOW%\会社名\作品名」の形を、本当の場所にする。利用者のフォルダの外を指すもの・分からないものは None
@@ -83,6 +97,8 @@ pub struct Place {
     pub at: String,
     /// 直下のもののうち、セーブでないもの（記録・キャッシュ）
     skip: &'static [&'static str],
+    /// PlayerPrefs の鍵（Unity だけ）
+    prefs_key: Option<String>,
 }
 
 impl Place {
@@ -91,6 +107,7 @@ impl Place {
             engine,
             at: parts.join(SEP.to_string().as_str()),
             skip,
+            prefs_key: None,
         }
     }
 }
@@ -161,8 +178,13 @@ pub fn place_of(work: &str, dirs: &UserDirs) -> Option<Place> {
         return None;
     }
     if let Some((company, product)) = unity_app_info(&root) {
-        let (company, product) = (folder_name(&company)?, folder_name(&product)?);
-        return Some(Place::new("Unity", &[LOCAL_LOW, &company, &product], UNITY_SKIP));
+        let (c, p) = (folder_name(&company)?, folder_name(&product)?);
+        // レジストリの鍵の名前に使えないのは \ だけ
+        let key = !dirs.registry.is_empty() && ![&company, &product].iter().any(|n| n.contains('\\'));
+        return Some(Place {
+            prefs_key: key.then(|| format!(r"{}\{company}\{product}", dirs.registry)),
+            ..Place::new("Unity", &[LOCAL_LOW, &c, &p], UNITY_SKIP)
+        });
     }
     if let Some(name) = renpy_name(&root, dirs) {
         return Some(Place::new("Ren'Py", &[ROAMING, "RenPy", &name], &[]));
@@ -212,8 +234,27 @@ pub struct OutsideSaves {
     pub dir: String,
     /// 中のセーブ（dir からの相対パス。なければ None）
     pub saves: Option<SaveInfo>,
+    /// Unity の作品の PlayerPrefs（値がないこともある）
+    pub prefs: Option<Prefs>,
     /// 開けなかった場所（最初の 1 つ）
     pub unreadable: Option<String>,
+}
+
+impl OutsideSaves {
+    /// 値のある PlayerPrefs
+    pub fn prefs_in_use(&self) -> Option<&Prefs> {
+        self.prefs.as_ref().filter(|p| !p.values.is_empty())
+    }
+
+    /// ファイルと PlayerPrefs（1 個と数える）を合わせた、数・大きさ・最後に書いた日時。どちらもなければ None
+    pub fn totals(&self) -> Option<(usize, u64, Option<SystemTime>)> {
+        let files = self.saves.as_ref().map(|s| (s.count, s.bytes, s.latest));
+        let prefs = self.prefs_in_use().map(|p| (1, p.bytes(), p.modified));
+        [files, prefs]
+            .into_iter()
+            .flatten()
+            .reduce(|a, b| (a.0 + b.0, a.1 + b.1, a.2.max(b.2)))
+    }
 }
 
 /// 作品（フォルダ）の、ゲームのフォルダの外のセーブ。場所が分かれば、セーブがまだなくても返す
@@ -221,11 +262,20 @@ pub fn outside_saves(work: &str, dirs: &UserDirs) -> Option<OutsideSaves> {
     let p = place_of(work, dirs)?;
     let dir = dirs.full(&p.at)?;
     let scan = scan_all(&dir, p.skip);
+    let mut unreadable = scan.unreadable.as_ref().map(|x| join(&dir, x));
+    let prefs = p.prefs_key.and_then(|key| match read_prefs(&key) {
+        Ok(x) => Some(x),
+        Err(_) => {
+            unreadable.get_or_insert(format!("レジストリの {key}"));
+            None
+        }
+    });
     Some(OutsideSaves {
         engine: p.engine,
         at: p.at,
         saves: save_info(&scan),
-        unreadable: scan.unreadable,
+        prefs,
+        unreadable,
         dir,
     })
 }

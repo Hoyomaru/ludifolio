@@ -33,6 +33,23 @@ pub trait HideWindow {
     fn hide_window(&mut self) -> &mut Self;
 }
 
+/// レジストリの値の 1 つ
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegValue {
+    pub name: String,
+    /// 種類（REG_DWORD は 4、REG_BINARY は 3 など）
+    pub kind: u32,
+    pub data: Vec<u8>,
+}
+
+/// レジストリの鍵の中身
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegKey {
+    pub values: Vec<RegValue>,
+    /// 最後に書いた日時
+    pub modified: Option<std::time::SystemTime>,
+}
+
 /// 何を選ぶか
 #[derive(Clone, Debug)]
 pub enum Pick {

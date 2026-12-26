@@ -9,10 +9,12 @@ use crate::owned::leaf;
 use crate::server::{ApiError, App};
 use crate::settings;
 use crate::title::ci_eq;
+use chrono::{DateTime, Local};
 use ludifolio_core::pathsep::SEP;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
+use std::time::SystemTime;
 
 /// 退避したセーブの 1 つ
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -57,6 +59,8 @@ pub fn save_backups_view(app: &App) -> Vec<SaveBackupView> {
 pub struct OutsideView {
     pub engine: &'static str,
     pub dir: String,
+    /// Unity の PlayerPrefs があれば、レジストリの場所
+    pub registry: Option<String>,
     /// セーブの数と、最後に書いた日時（まだなければ 0 と空）
     pub count: usize,
     pub latest: String,
@@ -65,12 +69,23 @@ pub struct OutsideView {
 /// 作品（フォルダ path）の、ゲームのフォルダの外の保存先。エンジンの決まりから割り出せなければ None
 pub fn outside_view(app: &App, path: &str) -> Option<OutsideView> {
     let o = dedupe::outside_saves(path, &app.paths.user_dirs)?;
+    let (count, _, latest) = o.totals().unwrap_or_default();
     Some(OutsideView {
         engine: o.engine,
-        count: o.saves.as_ref().map_or(0, |s| s.count),
-        latest: o.saves.as_ref().map(|s| s.latest_text()).unwrap_or_default(),
+        count,
+        latest: latest.map(time_text).unwrap_or_default(),
+        registry: o.prefs_in_use().map(|p| registry_text(&p.key)),
         dir: o.dir,
     })
+}
+
+fn time_text(t: SystemTime) -> String {
+    DateTime::<Local>::from(t).format("%Y-%m-%dT%H:%M:%S").to_string()
+}
+
+/// レジストリの鍵を、画面に出す形にする
+fn registry_text(key: &str) -> String {
+    format!(r"レジストリの HKEY_CURRENT_USER\{key}")
 }
 
 /// 今のセーブを退避した結果（裏の処理 backup-saves の結果）
@@ -131,8 +146,8 @@ pub struct RestorePreview {
     /// 戻す先に今あるセーブの数と、最後に書いた日時（なければ 0 と空）
     pub now_count: usize,
     pub now_latest: String,
-    /// 一緒に入れ替える、ゲームのフォルダの外の場所（なければ空）
-    pub outside: String,
+    /// 一緒に入れ替える、ゲームのフォルダの外の場所（AppData とレジストリ）
+    pub outside: Vec<String>,
     /// outside を使う、ほかの作品の名前（戻すと、そちらのセーブも入れ替わる）
     pub shared: Vec<String>,
     /// 退避には入っていない、ゲームのフォルダの外のセーブが今ある（そのまま残る）
@@ -146,17 +161,27 @@ fn plan(app: &App, id: &str, target: &str) -> Result<RestorePlan, ApiError> {
 pub fn preview_restore_saves(app: &App, id: &str, target: &str) -> Result<RestorePreview, ApiError> {
     let p = plan(app, id, target)?;
     let now = || p.parts.iter().filter_map(|x| x.now.as_ref());
-    let outside = p.parts.iter().find(|x| !x.at.is_empty());
+    let prefs_now = p.prefs.as_ref().map(|x| &x.now).filter(|x| !x.values.is_empty());
+    let latest = now().map(|s| s.latest).chain(prefs_now.map(|x| x.modified)).max().flatten();
+    let files = p.parts.iter().find(|x| !x.at.is_empty());
+    let outside: Vec<String> = files
+        .map(|x| x.root.clone())
+        .into_iter()
+        .chain(p.prefs.as_ref().map(|x| registry_text(&x.now.key)))
+        .collect();
     Ok(RestorePreview {
-        count: p.parts.iter().map(|x| x.to.len()).sum(),
+        count: p.parts.iter().map(|x| x.to.len()).sum::<usize>() + usize::from(p.prefs.is_some()),
         place: p.parts.first().and_then(|x| x.to.first()).cloned().unwrap_or_default(),
-        now_count: now().map(|s| s.count).sum(),
-        now_latest: now().max_by_key(|s| s.latest).map(|s| s.latest_text()).unwrap_or_default(),
-        shared: match outside {
-            Some(o) => works_sharing(app, &o.at, &p.target)?,
-            None => Vec::new(),
+        now_count: now().map(|s| s.count).sum::<usize>() + usize::from(prefs_now.is_some()),
+        now_latest: latest.map(time_text).unwrap_or_default(),
+        shared: if outside.is_empty() {
+            Vec::new()
+        } else {
+            let at = files.map(|x| x.at.clone());
+            let at = at.or_else(|| dedupe::place_of(&p.target, &app.paths.user_dirs).map(|x| x.at));
+            at.map_or(Ok(Vec::new()), |at| works_sharing(app, &at, &p.target))?
         },
-        outside: outside.map(|o| o.root.clone()).unwrap_or_default(),
+        outside,
         outside_left: p.outside_left,
         target: p.target,
     })

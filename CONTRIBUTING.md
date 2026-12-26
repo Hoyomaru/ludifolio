@@ -39,7 +39,7 @@ Rust の Cargo の Workspace です。根の `server/Cargo.toml` に、依存の
 | `http` | HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動が、開いている窓を前に出す。`-Work` で頼まれた作品も渡す）・`GET /api/ping` だけで、ほかは 404。要求を `dispatch` に渡し、答えに安全のための見出しを付ける |
 | `core` | 判定などの中身。画面・HTTP・App の状態は持たない。Linux でもテストする |
 | `net` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
-| `platform` | OS の部品。`sys`（名前付き Mutex・プロセス・文字コード・ごみ箱・ファイルを開く など）と `ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では `src/windows/`、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。ほかのクレートは `platform::sys::…` のように直接呼ぶ |
+| `platform` | OS の部品。`sys`（名前付き Mutex・プロセス・文字コード・ごみ箱・ファイルを開く など）・`reg`（レジストリの利用者の鍵）・`ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では `src/windows/`、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。ほかのクレートは `platform::sys::…` のように直接呼ぶ |
 
 いろいろな画面で使う core の部品は、`title.rs`（作品名の整え・似かた・RJ番号）、`stores.rs`（お店の番号・作品名・表紙の取り方）、`owned.rs`（手元の候補集め・照らし合わせ・`links.json`）、`fsx.rs`（ファイルの読み書き）、`jobs.rs`（裏の処理）、`playtime.rs`（遊んでいる作品の見張り）、`covers.rs`（表紙）、`work_info.rs`（Playnite に出す作品情報）です。
 
@@ -55,7 +55,7 @@ Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした
 | 　届いたもの | `arrivals.rs`（取り込みは下の欄と「更新」に渡す） | `arrivals.rs` | `arrivals.rs` |
 | 　作品を取り込む | `add_work.rs` | `import/new_work.rs`・`import/expand.rs`（展開） | `rename.rs`（名前） |
 | 　パッチ | `patch.rs` | `import/patch.rs` | `patching.rs` |
-| 　セーブ | `saves.rs`（「重なった作品」でも使う） | `tools/saves.rs` | `dedupe/saves.rs`・`dedupe/outside.rs`（AppData の保存先）・`dedupe/restore.rs` |
+| 　セーブ | `saves.rs`（「重なった作品」でも使う） | `tools/saves.rs` | `dedupe/saves.rs`・`dedupe/outside.rs`（AppData の保存先）・`dedupe/prefs.rs`（Unity の PlayerPrefs）・`dedupe/restore.rs` |
 | 　片付ける | `library.rs` | `tools/cleanup.rs` | `dedupe/cleanup.rs` |
 | 　Playnite に渡す写し | （画面はない） | `playnite.rs`（いつ書くか） | `playnite.rs`（中身の形） |
 | 更新 | `updates/`・`updates_model.rs` | `updates.rs`・`import/mod.rs`（新しい版の取り込み） | `updates.rs` |

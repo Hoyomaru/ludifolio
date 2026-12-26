@@ -59,7 +59,11 @@ fn when(text: &str) -> String {
 fn ask_lines(p: &RestorePreview) -> Vec<String> {
     let mut out = vec![
         format!("戻す先：{}", p.target),
-        format!("戻すファイル：{} 個（{} など）", p.count, p.place),
+        if p.place.is_empty() {
+            format!("戻すもの：{} 個", p.count)
+        } else {
+            format!("戻すもの：{} 個（{} など）", p.count, p.place)
+        },
     ];
     out.push(if p.now_count > 0 {
         format!(
@@ -71,7 +75,7 @@ fn ask_lines(p: &RestorePreview) -> Vec<String> {
         "戻す先に、今セーブはありません。".into()
     });
     if !p.outside.is_empty() {
-        out.push(format!("ゲームのフォルダの外のセーブも入れ替えます：{}", p.outside));
+        out.push(format!("ゲームのフォルダの外のセーブも入れ替えます：{}", p.outside.join("、")));
     }
     if !p.shared.is_empty() {
         out.push(format!(
@@ -80,7 +84,9 @@ fn ask_lines(p: &RestorePreview) -> Vec<String> {
         ));
     }
     if p.outside_left {
-        out.push("この退避には、ゲームのフォルダの外（AppData）のセーブが入っていません。外のセーブは、そのまま残ります。".into());
+        out.push(
+            "ゲームのフォルダの外（AppData やレジストリ）に、この退避に入っていないセーブがあります。それは、そのまま残ります。".into(),
+        );
     }
     out.push("ゲームを閉じてから押してください。".into());
     out
@@ -109,6 +115,12 @@ fn outside_text(o: &OutsideView) -> String {
         "この作品（{}）は、ゲームのフォルダの外にもセーブを置きます（{now}）。一緒に退避して、一緒に戻します。",
         o.engine
     )
+}
+
+/// ゲームのフォルダの外の保存先
+fn outside_places(o: &OutsideView) -> String {
+    let registry = o.registry.as_ref().map(|r| format!("、{r}")).unwrap_or_default();
+    format!("場所：{}{registry}", o.dir)
 }
 
 /// 行の見出し（どうして退避したか）
@@ -381,7 +393,7 @@ impl Render for SavesPanel {
                             "翻訳パッチを当てる前や、分かれ道の前に退避しておくと、いつでもそこまで戻せます。戻すときは、今あるセーブを先に退避してから入れ替えます。",
                         ))
                         .children(self.outside.as_ref().map(|o| ui::faint(outside_text(o))))
-                        .children(self.outside.as_ref().map(|o| ui::faint(format!("場所：{}", o.dir))))
+                        .children(self.outside.as_ref().map(|o| ui::faint(outside_places(o))))
                         .child(
                             ui::buttons().child(
                                 Button::new("s-backup")

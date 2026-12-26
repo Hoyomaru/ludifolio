@@ -203,6 +203,45 @@ mod tests {
     }
 
     #[test]
+    fn plugin_reads_the_same_shape() {
+        // It: 書く形が、プラグインのテストが読む見本（playnite\tests\sample.json）と同じ
+        let house = Game {
+            id: "RJ01000060".into(),
+            title: "架空の館".into(),
+            version: "1.0".into(),
+            path: r"C:\ゲーム\RJ01000060 架空の館 v1.0".into(),
+            installed: true,
+            exes: vec!["Config.exe".into(), "Game.exe".into()],
+            cover: "covers/RJ01000060.jpg".into(),
+            cover_at: "2026-12-01T10%3A00%3A00".into(),
+            store: "DLsite".into(),
+            links: vec![Link {
+                name: "DLsite".into(),
+                url: "https://example.com/RJ01000060".into(),
+            }],
+            update: true,
+            translated: true,
+            size: 1_234_567_890_123,
+            saved_exe: "Game.exe".into(),
+        };
+        let garden = Game {
+            id: r"path:c:\ゲーム\番号のない庭".into(),
+            title: "番号のない庭".into(),
+            path: r"C:\ゲーム\番号のない庭".into(),
+            size: -1,
+            ..Game::default()
+        };
+        let e = Export {
+            format: FORMAT,
+            ludifolio: r"C:\ludifolio\Ludifolio.exe".into(),
+            games: vec![house, garden],
+        };
+        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../playnite/tests/sample.json");
+        let sample = std::fs::read_to_string(sample).unwrap().replace("\r\n", "\n");
+        assert_eq!(serde_json::to_string_pretty(&e).unwrap(), sample.trim_end());
+    }
+
+    #[test]
     fn one_game_for_each_number() {
         let (old, new) = (item("RJ01000060", "1.9"), item("RJ01000060", "1.10"));
         let mut gone = item("RJ01000060", "2.0");

@@ -3,7 +3,7 @@
 Ludifolio を直す人のための手引きです。使い方は [README](README.md) と [docs/](docs/README.md) に、大きな作り替えで決めたこととそのわけは [開発の経緯](docs/dev/history.md) にあります。AI のエージェントに頼むときは、[AGENTS.md](AGENTS.md) と [頼み方の例](docs/dev/prompts.md) も見てください。
 
 - [進め方](#進め方)
-- [ファイル](#ファイル)：[アプリ](#アプリserver)・[画面とファイル](#画面とファイル)・[拡張機能](#拡張機能extension)・[文書](#文書)・[GitHub と道具](#github-と道具)
+- [ファイル](#ファイル)：[アプリ](#アプリserver)・[画面とファイル](#画面とファイル)・[拡張機能](#拡張機能extension)・[Playnite のプラグイン](#playnite-のプラグインplaynite)・[文書](#文書)・[GitHub と道具](#github-と道具)
 - 決まりごと：[文字コード](#文字コード)・[ファイルの保存](#ファイルの保存)・[フォルダを動かす消す操作](#フォルダを動かす消す操作)・[作品の番号とお店](#作品の番号とお店)
 - [テスト](#テスト)：[サーバー（Rust）](#サーバーrust)・[拡張機能](#拡張機能のテストと組み立て)・[CI](#ci)
 - [版を出す](#版を出す)・[拡張機能の版と ID](#拡張機能の版と-id)・[片付け](#片付け)
@@ -19,6 +19,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 |---|---|
 | `server/` | `server/` で `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings`・`cargo test` |
 | `extension/` | `extension/` で `npm test`・`npm run typecheck`・`npm run build`、根で lint |
+| `playnite/` | 根で `dotnet build playnite -c Release` と `dotnet test playnite/tests`。形（`playnite.json`）を変えたら `server/` の `cargo test` も |
 | `tools/clean.js` | 根で `node --test "tests/*.test.js"` と lint |
 | 文書だけ | `server/` で `cargo test -p ludifolio-core --test repo_files`（リンクの先があるか・もうないファイルを案内していないか） |
 
@@ -93,6 +94,25 @@ Edge の拡張機能「Ludifolio」の元です。WXT で組み立て、`npm run
 - ブラウザの API は、`wxt/browser` の `browser` を `import` して使います（`chrome.*` は使いません）
 - AS Patch Finder の保存（`auto`）は、必ず `mutateAuto(a => …)` を通して変えます。直接書き換えると、AS のタブを 2 つ開いたときに、もう片方の結果や設定を消します
 - 保存の形（`apf-*`）は変えません。変えると、使っている人の保存が読めなくなります
+
+### Playnite のプラグイン（`playnite/`）
+
+Ludifolio のライブラリを Playnite 10 に並べるプラグインです（C#。Playnite 10 に合わせて .NET Framework 4.6.2）。Ludifolio が書く `data\playnite.json` を読むだけで、Ludifolio とは直接つながりません。
+
+| ファイル | 内容 |
+|---|---|
+| `LudifolioPlugin.cs` | Playnite とのやりとり（足す・合わせる・起動・メニュー） |
+| `LudifolioSettings.cs` | 設定（Ludifolio のフォルダ）と、その画面 |
+| `Catalog.cs` | `playnite.json` を読む。形を決めているのは `server/crates/core/src/playnite.rs` |
+| `Synced.cs` | 前に写した中身の控え（Playnite で手で直したものを戻さないため） |
+| `extension.yaml` | プラグインの名前と版。プラグインを変えたら `Version` を上げる（Ludifolio の版とは別） |
+| `Ludifolio.Playnite.csproj` | 組み立ての設定。`PlayniteSDK` の版は、いちばん古い対応の Playnite を決めるので、要るときだけ上げる（Dependabot に入れていない） |
+| `tests/` | Playnite の部品を使わないファイルのテスト（MSTest）。`sample.json` は `playnite.json` の見本で、Rust のテストも読み、形がずれたら落ちる |
+
+- `playnite.json` に欄を足すのはかまいません（古いプラグインは読み飛ばします）。前のプラグインで読めなくなる変え方なら、`playnite.rs` の `FORMAT` と `Catalog.KnownFormat` を上げます
+- プラグインの番号（`LudifolioPlugin.Id` と `extension.yaml` の `Id`）は変えません。変えると、使っている人の Playnite に入っている作品が、このプラグインのものでなくなります
+- 本物の Playnite で試すときは、`Playnite.DesktopApp.exe --userdatadir <一時フォルダ>` で起動し、その中の `Extensions\Ludifolio\` に組み立てた物を置きます。ふだんのライブラリには触りません（Playnite は 1 つしか動かないので、先に閉じておく）
+- Playnite 11 は .NET 10 で、プラグインの書き方も変わります。出たら作り直すので、薄いままにしておきます
 
 ### 文書
 
@@ -236,7 +256,7 @@ push と PR で、`.github/workflows/ci.yml` が次を回します。**必須の
 | ジョブ | すること |
 |---|---|
 | `changes` | 変わったのが文書だけかなどを見分け、要らないジョブを飛ばす |
-| `js`（Ubuntu） | 拡張機能のテスト・型・組み立て、手元の道具のテストと構文、lint |
+| `js`（Ubuntu） | 拡張機能のテスト・型・組み立て、Playnite のプラグインの組み立てとテスト、手元の道具のテストと構文、lint |
 | `build`（Windows） | exe の組み立て（`--release`）、ターミナルの窓を出さない exe か、ライセンスの一覧が作れるか |
 | `rust`（Windows） | 書き方（rustfmt・clippy）と Rust のテスト全部（nextest） |
 | `linux`（Ubuntu） | Linux で組み立てて、Linux で回せるテスト |
@@ -255,7 +275,7 @@ push と PR で、`.github/workflows/ci.yml` が次を回します。**必須の
    - 下書きの Release を作り、説明は CHANGELOG のその版の欄にします（`docs/…` などのリンクは、そのタグの中を指すように直します）
    - ZIP を 2 つ付けてから公開します：`Ludifolio-X.Y.Z-windows-x64.zip` と、同じ中身の `Ludifolio-windows-x64.zip`（README から `releases/latest/download/` でいつも最新を取るため）
 
-ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです：`Ludifolio.exe`・`extension`（組み立てた物）・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`（`cargo about` で作る）。入れる物を変えるときは、`release.yml` の `git archive` の行（拡張機能は、その下の `extension/` に入れる所）を直します。
+ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです：`Ludifolio.exe`・`extension`（組み立てた物）・`playnite/Ludifolio.pext`（組み立てたプラグインをまとめた物）・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`（`cargo about` で作る）。入れる物を変えるときは、`release.yml` の `git archive` の行（拡張機能は、その下の `extension/` に入れる所）を直します。
 
 付け直したいときは、Actions の画面で「Release」をタグを指定して動かします（ZIP は置き換え、説明はそのまま）。`release.yml` を変えたときは、`dry_run` にチェックを付けて動かすと、組み立てだけを試せます。
 

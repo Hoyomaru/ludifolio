@@ -11,6 +11,7 @@ description: ludifolio の新しい版（vX.Y.Z）を出す手順。版の番号
 2. 番号をそろえる（ちがうと `repo_files.rs` が落ちる）
    - `extension/package.json` の `version`（WXT が manifest の版にする）
    - `server/Cargo.toml` の `[workspace.package]` の `version`（`server/Cargo.lock` も `cargo build` で直る）
+   - Playnite のプラグイン（`playnite/`）を前の版から変えていれば、`playnite/extension.yaml` の `Version` も上げる（Ludifolio の版とは別の番号）
 3. `CHANGELOG.md` の「## [未リリース]」を「## [X.Y.Z] - YYYY-MM-DD」に変え、上に空の「## [未リリース]」を作る。いちばん下のリンクの行も足す
    - 欄の中身は使う人に向けて書く（Release の説明になる）。中身が空なら先に埋める
 4. 2 と 3 を PR にしてマージする（`.agents/skills/pr`）。題は「リリース：CHANGELOG の未リリースを X.Y.Z にする」

@@ -129,6 +129,12 @@ impl LibraryPage {
         let sort_select = cx.new(|cx| SelectState::new(labels(m::SORTS), Some(IndexPath::new(0)), window, cx));
         let arrivals = cx.new(|cx| ArrivalsPanel::new(api.clone(), window, cx));
         let subs = vec![
+            // ほか（Playnite など）で遊んで戻ってきたとき
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.check_playing(window, cx);
+                }
+            }),
             cx.observe(&arrivals, |_, _, cx| cx.notify()),
             cx.subscribe_in(&arrivals, window, |this, _, ev: &ArrivalChoice, window, cx| {
                 this.take_arrival(ev.clone(), window, cx)
@@ -323,6 +329,25 @@ impl LibraryPage {
                     break;
                 }
             }
+        })
+        .detach();
+    }
+
+    /// 「遊んでいる」の印を今すぐ合わせる（ほかから起動したものも。並びと見ている場所は動かさない）
+    fn check_playing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.data.is_none() {
+            return;
+        }
+        let api = self.api.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            // 印だけのことなので、読めなければ何もしない（一覧を開くときに知らせる）
+            let Ok(playing) = cx.background_executor().spawn(async move { api.playing() }).await else {
+                return;
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.set_playing(&playing, cx);
+                this.watch_play(window, cx);
+            });
         })
         .detach();
     }
@@ -1785,6 +1810,21 @@ mod tests {
         });
         assert!(read(cx, &page, |p| p.choose.is_none()));
         assert!(read(cx, &page, |p| p.item_at(&garden).unwrap().playing));
+    }
+
+    #[gpui_kit::test]
+    fn games_started_elsewhere_get_the_playing_mark(cx: &mut TestAppContext) {
+        let (_api, w, page) = page_with_games(cx, "gui-library-outside");
+        collect(cx, w, &page);
+        let house = path_of(cx, &page, HOUSE);
+        let playing = |cx: &mut TestAppContext| read(cx, &page, |p| p.item_at(&house).unwrap().playing);
+        act(cx, w, &page, |p, window, cx| p.check_playing(window, cx));
+        assert!(!playing(cx));
+        // ほかから起動して窓に戻ると、読み直さずに印が付く
+        let _game = ludifolio_core::testutil::RunningGame::start(&Path::new(&house).join("Game.exe"));
+        act(cx, w, &page, |p, window, cx| p.check_playing(window, cx));
+        assert!(playing(cx));
+        assert!(read(cx, &page, |p| p.watching));
     }
 
     #[gpui_kit::test]

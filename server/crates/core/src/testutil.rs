@@ -1,4 +1,4 @@
-// テストで使う部品：テストごとの一時フォルダ（短い名前は platform::sys::short_path）
+// テストで使う部品：テストごとの一時フォルダ（短い名前は platform::sys::short_path）と、動いているゲームの作り物
 
 use std::path::PathBuf;
 use std::sync::Once;
@@ -41,6 +41,32 @@ pub fn long_temp_dir(name: &str) -> PathBuf {
     let d = temp_dir(name);
     let c = std::fs::canonicalize(&d).unwrap().to_string_lossy().into_owned();
     PathBuf::from(c.strip_prefix(r"\\?\").unwrap_or(&c))
+}
+
+/// ほか（Playnite など）から起動されて動いているゲームの作り物：PING.EXE を exe の名前で写して動かす。手放すと終わらせる
+#[cfg(windows)]
+pub struct RunningGame(std::process::Child);
+
+#[cfg(windows)]
+impl RunningGame {
+    pub fn start(exe: &std::path::Path) -> RunningGame {
+        let system = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"));
+        std::fs::copy(system.join("System32").join("PING.EXE"), exe).unwrap();
+        let child = std::process::Command::new(exe)
+            .args(["-n", "120", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        RunningGame(child)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for RunningGame {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// Windows の形（\ 区切り）で書いたパスを、この OS の区切りに直す（Windows ではそのまま）

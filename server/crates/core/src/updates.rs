@@ -7,6 +7,7 @@
 // 名前を変えた・戻したあとはライブラリの目録も直し、遊んでいる途中の作品の名前は変えない（library.rs・playtime.rs）
 
 use crate::bookmark_file::ps_compact_json;
+use crate::dedupe::version_date;
 use crate::error::ApiError;
 use crate::fsx;
 use crate::identify::{INSIDE_PARALLEL, inside_version, parallel_map, version_from_label, work_code};
@@ -19,7 +20,8 @@ use crate::stores::is_store_code;
 use crate::title::{NET_W, ci_eq, ci_group, ci_key, ci_replace, lower_invariant, upper_invariant};
 use crate::values::{fold_ordinal, get_ci, items, ps_string, truthy};
 use crate::wishlist::{Wish, read_wishlist};
-use chrono::{Local, NaiveDateTime};
+use crate::work_date::work_date;
+use chrono::{Local, NaiveDate, NaiveDateTime};
 use fancy_regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -229,6 +231,7 @@ pub fn from_as_rows(head: &[String], rows: &[Vec<String>]) -> Result<AsInfo, Str
 // Owned: 持っている作品 / OwnedAt: それを集めた日時 / MissingDirs: そのとき見つからなかったゲームフォルダ / UnreadableDirs: 開けなかったフォルダ
 // CheckStartedAt: 「AS で更新を調べる」で AS に渡した日時 / Done・DoneAt: AS Patch Finder が全部調べ終えたか・その日時
 // Logs: 版を直した作品の RJ番号 → 戻すための記録（rename-logs の中のファイル）
+// Same: 日付から見て「新しい版かも」と出たが、同じ版だと確かめた作品の RJ番号 → そのときの新しいほうの日付
 // WishHead・WishRows・WishReceivedAt: 「持っていない作品を AS で検索」の結果（直接届いたものか、照らし合わせの画面で読み込んだもの）
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -240,6 +243,8 @@ pub struct OwnedWork {
     pub version: String,
     /// 版を中から読んだときの、読んだ所（identify::VERSION_FROM の値。フォルダ名からなら空）
     pub version_from: String,
+    /// 中のファイルの日付から推した、手元の版の日（work_date。「2023-11-12」の形。わからなければ空）
+    pub file_date: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -256,6 +261,8 @@ pub struct WebState {
     pub done_at: Option<String>,
     /// RJ 番号 → 記録ファイル（鍵は大文字小文字を区別しない）
     pub logs: Vec<(String, String)>,
+    /// RJ 番号 → 同じ版だと確かめたときの、新しいほうの日付（鍵は大文字小文字を区別しない）
+    pub same: Vec<(String, String)>,
     pub wish_head: Vec<String>,
     pub wish_rows: Vec<Vec<String>>,
     pub wish_received_at: Option<String>,
@@ -266,10 +273,24 @@ impl WebState {
         self.logs.iter().find(|(k, _)| ci_eq(k, code)).map_or("", |(_, v)| v.as_str())
     }
     pub fn set_log(&mut self, code: &str, log: String) {
-        match self.logs.iter_mut().find(|(k, _)| ci_eq(k, code)) {
-            Some(x) => x.1 = log,
-            None => self.logs.push((code.to_string(), log)),
+        set_pair(&mut self.logs, code, log);
+    }
+    fn same_of(&self, code: &str) -> &str {
+        self.same.iter().find(|(k, _)| ci_eq(k, code)).map_or("", |(_, v)| v.as_str())
+    }
+    /// 同じ版だと確かめた（date は新しいほうの日付）。None なら取り消す
+    pub fn set_same(&mut self, code: &str, date: Option<&str>) {
+        match date {
+            Some(d) => set_pair(&mut self.same, code, d.to_string()),
+            None => self.same.retain(|(k, _)| !ci_eq(k, code)),
         }
+    }
+}
+
+fn set_pair(list: &mut Vec<(String, String)>, code: &str, value: String) {
+    match list.iter_mut().find(|(k, _)| ci_eq(k, code)) {
+        Some(x) => x.1 = value,
+        None => list.push((code.to_string(), value)),
     }
 }
 
@@ -305,6 +326,11 @@ fn parse_state(v: &Value) -> WebState {
             s.set_log(k, ps_string(v));
         }
     }
+    if let Some(Value::Object(same)) = get("Same") {
+        for (k, v) in same {
+            s.set_same(k, Some(&ps_string(v)));
+        }
+    }
     if let Some(x) = get("Head") {
         s.head = str_list(x);
     }
@@ -328,6 +354,7 @@ fn parse_state(v: &Value) -> WebState {
                     name: f("Name"),
                     version: f("Version"),
                     version_from: f("VersionFrom"),
+                    file_date: f("FileDate"),
                 }
             })
             .collect();
@@ -342,15 +369,21 @@ pub fn read_web_state(path: &Path) -> Result<WebState, crate::error::ReadError> 
 
 /// 書く（字下げしない。AS の結果が数千行あると、字下げでファイルが何倍にもなる）
 pub fn save_web_state(path: &Path, s: &WebState) -> std::io::Result<()> {
-    let logs: Map<String, Value> = s.logs.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+    let map = |list: &[(String, String)]| -> Map<String, Value> { list.iter().map(|(k, v)| (k.clone(), json!(v))).collect() };
     let owned: Vec<Value> = s
         .owned
         .iter()
-        .map(|o| json!({ "Code": o.code, "Path": o.path, "Name": o.name, "Version": o.version, "VersionFrom": o.version_from }))
+        .map(|o| {
+            json!({
+                "Code": o.code, "Path": o.path, "Name": o.name, "Version": o.version, "VersionFrom": o.version_from,
+                "FileDate": o.file_date,
+            })
+        })
         .collect();
     let o = json!({
         "ReceivedAt": s.received_at, "OwnedAt": s.owned_at,
-        "CheckStartedAt": s.check_started_at, "Done": s.done, "DoneAt": s.done_at, "Logs": logs,
+        "CheckStartedAt": s.check_started_at, "Done": s.done, "DoneAt": s.done_at, "Logs": map(&s.logs),
+        "Same": map(&s.same),
         "WishReceivedAt": s.wish_received_at, "WishHead": s.wish_head, "WishRows": s.wish_rows,
         "Head": s.head, "Rows": s.rows, "Owned": owned, "MissingDirs": s.missing_dirs, "UnreadableDirs": s.unreadable_dirs,
     });
@@ -483,6 +516,34 @@ pub fn fill_inside_versions(owned: &mut [OwnedWork]) {
     }
 }
 
+/// 作品のファイルの日付から、手元の版の日を推して入れる（版の番号では比べられない作品を、AS の日付版と比べるため）。
+/// stop が真になったら、残りは調べない
+pub fn fill_file_dates(owned: &mut [OwnedWork], stop: impl Fn() -> bool + Sync) {
+    let paths: Vec<String> = owned.iter().map(|o| o.path.clone()).collect();
+    let dates = parallel_map(&paths, INSIDE_PARALLEL, |p| if stop() { String::new() } else { file_date_of(p) });
+    for (o, d) in owned.iter_mut().zip(dates) {
+        o.file_date = d;
+    }
+}
+
+fn file_date_of(path: &str) -> String {
+    work_date(path).map(|d| d.to_string()).unwrap_or_default()
+}
+
+/// 中身が変わった作品（paths。新しい版を取り込んだ・パッチを当てた など）の日付を読み直す。戻り値: 変わったか
+pub fn refresh_file_dates(st: &mut WebState, paths: &[String]) -> bool {
+    let trim = |p: &str| p.trim_end_matches(SEP).to_string();
+    let mut changed = false;
+    for o in &mut st.owned {
+        if paths.iter().any(|p| ci_eq(&trim(p), &trim(&o.path))) {
+            let d = file_date_of(&o.path);
+            changed |= d != o.file_date;
+            o.file_date = d;
+        }
+    }
+    changed
+}
+
 /// フォルダ名から、AS で検索する作品名を作る：頭のお店の番号と、版の部分を除く
 pub fn title_of_name(name: &str) -> String {
     let s = crate::dedupe::without_store_code(name);
@@ -494,6 +555,43 @@ pub fn title_of_name(name: &str) -> String {
 }
 
 // ---------- 更新の行 ----------
+
+/// 日付の差がこれまでなら、同じ版とみる。作者が作った日と、お店に出た（AS の日付版の）日は、同じ版でも数日ずれるため。
+/// 手元の作品で数えた差は、0〜6 日に固まり、その次は 13 日から先に離れていた
+pub const SAME_WITHIN_DAYS: i64 = 7;
+
+/// 版の番号では比べられない作品を、日付で比べた答え（新しいほうが後の日付のときだけ作る）
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ByDate {
+    /// 手元のファイルの日付
+    pub local: String,
+    /// AS の日付版の日付
+    pub latest: String,
+    /// 何日あとか
+    pub days: i64,
+    /// 差が小さく、同じ版らしい（SAME_WITHIN_DAYS まで）
+    pub near: bool,
+    /// 同じ版だと確かめた（「同じ版だった」を押した。もっと新しい日付のものが出たら外れる）
+    pub same: bool,
+}
+
+/// 版の番号で比べられたか、比べるものがなければ None。手元のほうが後の日付か、同じ日でも None
+fn by_date(o: &OwnedWork, i: &AsItem, same: &str) -> Option<ByDate> {
+    if ["手元と同じ版", "手元の方が新しい"].iter().any(|c| ci_eq(&i.cmp, c)) {
+        return None;
+    }
+    let latest = version_date(&version_key(&i.version))?;
+    let local: NaiveDate = o.file_date.parse().ok()?;
+    let days = (latest - local).num_days();
+    (days > 0).then(|| ByDate {
+        local: local.to_string(),
+        latest: latest.to_string(),
+        days,
+        near: days <= SAME_WITHIN_DAYS,
+        same: same.parse::<NaiveDate>().is_ok_and(|d| latest <= d),
+    })
+}
 
 #[derive(Debug, Clone)]
 struct UpdateRow {
@@ -510,19 +608,27 @@ struct UpdateRow {
     title: String,
     by_title: bool,
     fixed: bool,
+    by_date: Option<ByDate>,
 }
 
-/// 持っている作品のうち、AS の結果で「新しい版あり」のものを並べる。
+/// 持っている作品のうち、AS の結果で「新しい版あり」のものと、日付から見て新しい版かもしれないもの（by_date）を並べる。
 /// フォルダ名の版が AS の最新と同じものは fixed（直した）にして後ろへ
 /// （比べたときの手元の版とは比べない。AS Patch Finder で手で入れた版は、フォルダ名と違うことがあるため）
-fn update_rows(owned: &[OwnedWork], info: &AsInfo) -> Vec<UpdateRow> {
-    let mut rows: Vec<UpdateRow> = owned
+fn update_rows(st: &WebState, info: &AsInfo) -> Vec<UpdateRow> {
+    let mut rows: Vec<UpdateRow> = st
+        .owned
         .iter()
         .filter(|o| !o.code.is_empty())
         .filter_map(|o| {
-            let i = info.get(&o.code).filter(|i| ci_eq(&i.cmp, "新しい版あり"))?;
+            let i = info.get(&o.code)?;
             let folder_ver = folder_version(&o.name);
             let fk = version_key(&folder_ver);
+            let fixed = !fk.is_empty() && ci_eq(&fk, &version_key(&i.version));
+            let by_date = if ci_eq(&i.cmp, "新しい版あり") || (fixed && compared_by_date(i)) {
+                None
+            } else {
+                Some(by_date(o, i, st.same_of(&o.code))?)
+            };
             let inside = !o.version_from.is_empty();
             Some(UpdateRow {
                 inside_ver: if inside { o.version.clone() } else { String::new() },
@@ -531,18 +637,31 @@ fn update_rows(owned: &[OwnedWork], info: &AsInfo) -> Vec<UpdateRow> {
                 path: o.path.clone(),
                 name: o.name.clone(),
                 is_archive: Path::new(&o.path).is_file(),
-                fixed: !fk.is_empty() && ci_eq(&fk, &version_key(&i.version)),
+                fixed,
                 folder_ver,
                 local_ver: i.local_ver.clone(),
                 latest: i.version.clone(),
                 url: i.url.clone(),
                 title: i.title.clone(),
                 by_title: i.by_title,
+                by_date,
             })
         })
         .collect();
-    rows.sort_by_key(|r| (r.fixed, ci_key(&r.code)));
+    let group = |r: &UpdateRow| match &r.by_date {
+        _ if r.fixed => 3,
+        Some(d) if d.same => 3,
+        Some(d) if d.near => 2,
+        Some(_) => 1,
+        None => 0,
+    };
+    rows.sort_by_key(|r| (group(r), ci_key(&r.code)));
     rows
+}
+
+/// 日付で比べる作品か（AS で調べたときには、版で比べられなかった）。フォルダ名を AS の日付版にしたあとも「直した」で残すため
+fn compared_by_date(i: &AsItem) -> bool {
+    (i.cmp.is_empty() || ci_eq(&i.cmp, "手元と比べられない")) && version_date(&version_key(&i.version)).is_some()
 }
 
 fn is_https(url: &str) -> bool {
@@ -576,6 +695,8 @@ pub struct UpdateRowView {
     pub undo_log: String,
     /// フォルダ名に入れる版の案（AS の最新から）
     pub suggested: String,
+    /// 版の番号では比べられず、日付で比べたもの（版で比べたものは None）
+    pub by_date: Option<ByDate>,
 }
 
 fn update_dto(r: &UpdateRow, undo_log: &str) -> UpdateRowView {
@@ -599,6 +720,7 @@ fn update_dto(r: &UpdateRow, undo_log: &str) -> UpdateRowView {
         } else {
             folder_version_text(&r.latest)
         },
+        by_date: r.by_date.clone(),
     }
 }
 
@@ -608,10 +730,7 @@ pub fn update_dtos(st: &WebState) -> Result<Vec<UpdateRowView>, String> {
         return Ok(Vec::new());
     }
     let info = from_as_rows(&st.head, &st.rows)?;
-    Ok(update_rows(&st.owned, &info)
-        .iter()
-        .map(|r| update_dto(r, st.log_of(&r.code)))
-        .collect())
+    Ok(update_rows(st, &info).iter().map(|r| update_dto(r, st.log_of(&r.code))).collect())
 }
 
 /// AS に渡してから 24 時間たつまでで、まだ調べ終わっていなければ「調べている途中」
@@ -696,8 +815,9 @@ pub fn follow_folder_changes(st: &mut WebState, moves: &[(String, String)], remo
             }
             touched.push(o.code.clone());
             if !kept.is_empty() {
-                // 中から読んだ版は、消したほうのもの
+                // 中から読んだ版と日付は、消したほうのもの
                 o.version_from.clear();
+                o.file_date.clear();
                 set_owned_path(o, &trim(kept));
             }
             !kept.is_empty()
@@ -772,9 +892,84 @@ mod tests {
             ..OwnedWork::default()
         };
         // 番号の大文字小文字がちがっても合う
-        let rows = update_rows(&[owned("Steam 1234560"), owned("RJ01000001")], &info);
+        let st = WebState {
+            owned: vec![owned("Steam 1234560"), owned("RJ01000001")],
+            ..WebState::default()
+        };
+        let rows = update_rows(&st, &info);
         let got: Vec<(&str, bool)> = rows.iter().map(|r| (r.code.as_str(), r.by_title)).collect();
         assert_eq!(got, [("RJ01000001", false), ("Steam 1234560", true)]);
+    }
+
+    /// 版の番号で比べられない作品は、手元のファイルの日付と AS の日付版で比べる
+    #[test]
+    fn rows_by_date() {
+        let head = s(&["作品コード", "種類", "最新", "バージョン", "URL", "手元と比べて"]);
+        let row = |n: u32, ver: &str, cmp: &str| s(&[&format!("RJ0100000{n}"), "スレッド", "★", ver, "https://x/", cmp]);
+        let owned = |n: u32, name: &str, date: &str| OwnedWork {
+            code: format!("RJ0100000{n}"),
+            name: name.into(),
+            version: folder_version(name),
+            file_date: date.into(),
+            ..OwnedWork::default()
+        };
+        let mut st = WebState {
+            received_at: Some("2026-12-01T10:00:00".into()),
+            head,
+            rows: vec![
+                row(1, "2023-11-13", ""),
+                row(2, "2023-11-13", "手元と比べられない"),
+                row(3, "2023-11-13", ""),
+                row(4, "2023-11-13", ""),
+                row(5, "2023-11-13", "手元と同じ版"),
+                row(6, "v1.10", ""),
+                row(7, "", ""),
+                row(8, "v1.10", "新しい版あり"),
+                row(9, "2023-11-13", ""),
+            ],
+            owned: vec![
+                owned(1, "同じ版らしい", "2023-11-06"),
+                owned(2, "番号で書いた v1.02", "2023-11-05"),
+                owned(3, "手元が同じ日", "2023-11-13"),
+                owned(4, "日付がわからない", ""),
+                owned(5, "版で比べた v23.11.13", "2023-01-01"),
+                owned(6, "AS は番号", "2023-01-01"),
+                owned(7, "AS に版がない", "2023-01-01"),
+                owned(8, "版で比べた v1.02", "2023-01-01"),
+                owned(9, "取り込んだ v2023-11-13", "2023-11-12"),
+            ],
+            ..WebState::default()
+        };
+        // 番号の終わり・直した・日付（何日あと・同じ版らしい・同じ版だと確かめた）
+        type Line = (String, bool, Option<(i64, bool, bool)>);
+        let got = |st: &WebState| -> Vec<Line> {
+            let v = update_dtos(st).unwrap();
+            v.into_iter()
+                .map(|r| (r.code[9..].to_string(), r.fixed, r.by_date.map(|d| (d.days, d.near, d.same))))
+                .collect()
+        };
+        let line = |n: u32, fixed, d| -> Line { (n.to_string(), fixed, d) };
+        // 版で比べたもの → 新しい版かも（8 日から）→ 同じ版らしい（7 日まで）→ 直した
+        let near = line(1, false, Some((7, true, false)));
+        assert_eq!(
+            got(&st),
+            [
+                line(8, false, None),
+                line(2, false, Some((8, false, false))),
+                near.clone(),
+                line(9, true, None)
+            ]
+        );
+        let r = update_dtos(&st).unwrap().remove(1);
+        assert_eq!((r.suggested.as_str(), r.folder_ver.as_str()), ("v2023-11-13", "1.02"));
+
+        // 同じ版だと確かめたら後ろへ。もっと新しいものが出たら、また並ぶ
+        st.set_same("rj01000002", Some("2023-11-13"));
+        assert_eq!(got(&st)[1..3], [near.clone(), line(2, false, Some((8, false, true)))]);
+        st.rows[1][3] = "2023-12-01".into();
+        assert_eq!(got(&st)[1..3], [line(2, false, Some((26, false, false))), near]);
+        st.set_same("RJ01000002", None);
+        assert!(st.same.is_empty());
     }
 
     #[test]
@@ -814,12 +1009,14 @@ mod tests {
                 name: "a".into(),
                 version: "1.2".into(),
                 version_from: "readme".into(),
+                file_date: "2023-11-12".into(),
             }],
             done: true,
             ..WebState::default()
         };
         st.set_log("rj01000001", "l1".into());
         st.set_log("RJ01000001", "l2".into());
+        st.set_same("RJ01000001", Some("2023-11-13"));
         save_web_state(&p, &st).unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
         assert!(text.starts_with(r#"{"ReceivedAt":"2026-12-01T10:00:00","OwnedAt":null,"#), "{text}");

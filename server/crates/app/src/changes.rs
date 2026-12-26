@@ -13,7 +13,7 @@ pub struct FolderChanges<'a> {
     pub moves: &'a [(String, String)],
     /// 消した（消したもの, 残したほう。残したものがなければ空）
     pub removed: &'a [(String, String)],
-    /// 大きさとセーブを数え直すもの
+    /// 中身が変わったもの（大きさとセーブを数え直し、ファイルの日付を読み直す）
     pub rescan: &'a [String],
     /// 更新の一覧に、あわせてすること（名前を変えた記録を覚えるなど）
     pub also: Option<&'a dyn Fn(&mut WebState)>,
@@ -21,7 +21,9 @@ pub struct FolderChanges<'a> {
 
 /// 後始末をする。フォルダはもう変わったので、直せない所があっても残りは続ける。戻り値は画面に出す知らせ
 pub fn after_folder_changes(app: &App, c: &FolderChanges) -> Vec<String> {
-    let notes = updates::follow_changes(app, c.moves, c.removed, c.also).into_iter().collect();
+    let notes = updates::follow_changes(app, c.moves, c.removed, c.rescan, c.also)
+        .into_iter()
+        .collect();
     crate::library::update_after_changes(app, c.moves, c.removed, c.rescan);
     crate::tools::follow_in_dedupe(app, c.moves);
     crate::check::clear_candidates(app);

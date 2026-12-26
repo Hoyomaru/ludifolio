@@ -1,4 +1,4 @@
-// 「更新」の画面：持っている作品のうち、AS に手元より新しい版があるもの。
+// 「更新」の画面：持っている作品のうち、AS に手元より新しい版があるものと、日付から見てあるかもしれないもの。
 // AS で調べる・結果が届くのを待つ・TSV を読み込む・フォルダ名の版を直す／戻す・新しい版を取り込む。
 // web 版との違い：
 // - AS のページは Edge で開く（この画面はブラウザではないので。AS Patch Finder は Edge の拡張機能）
@@ -101,6 +101,8 @@ pub struct UpdatesPage {
     load_error: Option<String>,
     /// 絞り込んで並べた行（data.rows の番号）
     rows: Vec<usize>,
+    /// 日付の差が小さく、同じ版らしいものも並べる
+    show_near: bool,
     search: Entity<InputState>,
     /// 版の欄（書き換える欄と取り込む欄で使う）
     version: Entity<InputState>,
@@ -168,6 +170,7 @@ impl UpdatesPage {
             data: None,
             load_error: None,
             rows: Vec::new(),
+            show_near: false,
             search,
             version,
             password,
@@ -228,7 +231,7 @@ impl UpdatesPage {
     fn refresh_rows(&mut self, cx: &mut Context<Self>) {
         let Some(d) = &self.data else { return };
         let text = self.search.read(cx).value().to_string();
-        self.rows = m::shown_rows(&d.rows, &text);
+        self.rows = m::shown_rows(&d.rows, &text, self.show_near);
         cx.notify();
     }
 
@@ -268,13 +271,9 @@ impl UpdatesPage {
                     let checking = d.checking;
                     if !checking {
                         this.polling = false;
-                        this.waiting = d.done.then(|| {
-                            format!(
-                                "調べ終わりました（{}）。新しい版がある作品は {} です。",
-                                when_text(d.done_at, now),
-                                d.todo()
-                            )
-                        });
+                        this.waiting = d
+                            .done
+                            .then(|| format!("調べ終わりました（{}）。{}", when_text(d.done_at, now), m::found_text(&d)));
                     } else if changed {
                         this.waiting = Some(format!(
                             "AS から結果が届きました（{}）。検索が続いている間は、届くたびに新しくなります。",
@@ -584,6 +583,20 @@ impl UpdatesPage {
         .detach();
     }
 
+    /// 日付から見て「新しい版かも」と出た作品を、同じ版だと確かめたことにする（on が偽なら取り消す）
+    fn mark_same(&mut self, code: String, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let api = self.api.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let r = cx.background_executor().spawn(async move { api.mark_same(&code, on) }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.status = r.err().map(|e| (e, false));
+                this.load(window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     // ---------- 新しい版を取り込む ----------
 
     fn pick_source(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -796,6 +809,46 @@ mod tests {
             p.refresh_rows(cx);
         });
         assert_eq!(codes(cx, &page), vec![SEA_CODE.to_string()]);
+    }
+
+    /// 版の番号で比べられない作品は、日付で比べたものとして分けて出す
+    #[gpui_kit::test]
+    fn works_compared_by_date(cx: &mut TestAppContext) {
+        use ludifolio_core::testutil::write_dated;
+        let (api, games, w, page) = page_with_games(cx, "gui-updates-dates");
+        write_dated(&games.join(BRAVE).join("Game.exe"), "x", "2023-10-01");
+        write_dated(&games.join(SEA).join("Game.exe"), "x", "2023-11-11");
+        let text = tsv()
+            .replace("v1.10", "2023-11-13")
+            .replace("v2.1", "2023-11-13")
+            .replace("新しい版あり", "手元と比べられない");
+        act(cx, w, &page, |p, window, cx| p.check(window, cx));
+        wait_until(cx, &page, |p| p.job.is_none() && p.polling);
+        assert_eq!(api.import_tsv(&text), Ok(2));
+        wait_until(cx, &page, |p| !p.polling);
+
+        // It: 差が大きいものだけを並べ、数も分けて知らせる
+        assert_eq!(codes(cx, &page), vec![BRAVE_CODE.to_string()]);
+        let waiting = read(cx, &page, |p| p.waiting.clone().unwrap_or_default());
+        assert!(
+            waiting.ends_with("新しい版がある作品は 0 です。ほかに、日付から見て新しい版かもしれない作品が 1 あります。"),
+            "{waiting}"
+        );
+
+        // It: 同じ版らしいものは、「並べる」で後ろに出る
+        act(cx, w, &page, |p, _, cx| {
+            p.show_near = true;
+            p.refresh_rows(cx);
+        });
+        assert_eq!(codes(cx, &page), vec![BRAVE_CODE.to_string(), SEA_CODE.to_string()]);
+
+        // It: 「同じ版だった」を押すと済んだものになり、「戻す」で戻る
+        act(cx, w, &page, |p, window, cx| p.mark_same(BRAVE_CODE.into(), true, window, cx));
+        wait_until(cx, &page, |p| p.row(BRAVE_CODE).is_some_and(|r| r.done()));
+        assert_eq!(codes(cx, &page), vec![SEA_CODE.to_string(), BRAVE_CODE.to_string()]);
+        act(cx, w, &page, |p, window, cx| p.mark_same(BRAVE_CODE.into(), false, window, cx));
+        wait_until(cx, &page, |p| p.row(BRAVE_CODE).is_some_and(|r| r.maybe()));
+        assert_eq!(read(cx, &page, |p| p.status.clone()), None);
     }
 
     #[gpui_kit::test]

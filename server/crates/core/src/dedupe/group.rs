@@ -213,6 +213,14 @@ fn work_version(v: &str) -> Option<WorkVersion> {
     Some(WorkVersion::Num(nums, tail))
 }
 
+/// 日付版（「2023-11-13」「23.11.13」など）なら、その日
+pub fn version_date(v: &str) -> Option<chrono::NaiveDate> {
+    match work_version(v)? {
+        WorkVersion::Date(d) => Some(d),
+        WorkVersion::Num(..) => None,
+    }
+}
+
 /// 1（a が新しい）/ -1 / 0（同じ）/ None（比べられない：空・読めない・日付版と番号）（Compare-WorkVersion）。
 /// 0 で始まる 2 けた以上のところ（1.02 の 02）は、数として見るか小数として見るかで答えが変わるとき（1.02 と 1.1・1.2）は
 /// 比べられないことにする（新しいほうに「消す」を付けないように）

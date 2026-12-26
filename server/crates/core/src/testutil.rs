@@ -43,6 +43,19 @@ pub fn long_temp_dir(name: &str) -> PathBuf {
     PathBuf::from(c.strip_prefix(r"\\?\").unwrap_or(&c))
 }
 
+/// 書いた日付（YYYY-MM-DD の正午）を付けたファイルを作る（展開した作品のファイルの作り物）
+pub fn write_dated(path: &std::path::Path, text: &str, date: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+    let day = date.parse::<chrono::NaiveDate>().unwrap().and_hms_opt(12, 0, 0).unwrap();
+    let at = day.and_local_timezone(chrono::Local).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .and_then(|f| f.set_modified(at.into()))
+        .unwrap();
+}
+
 /// ほか（Playnite など）から起動されて動いているゲームの作り物：PING.EXE を exe の名前で写して動かす。手放すと終わらせる
 #[cfg(windows)]
 pub struct RunningGame(std::process::Child);

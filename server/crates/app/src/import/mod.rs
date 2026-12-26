@@ -445,7 +445,7 @@ fn owned_of(app: &App, nv: &NewVersion) -> Result<OwnedWork, ApiError> {
                 path: i.path,
                 name: i.name,
                 version: i.version,
-                version_from: String::new(),
+                ..OwnedWork::default()
             })
             .ok_or_else(|| ApiError::User("その作品はライブラリにありません。「集め直す」を押してください。".into()));
     }
@@ -773,7 +773,7 @@ mod tests {
             path: s(&old),
             name: "RJ01000080 かくうのげーむ v1.00".into(),
             version: "1.00".into(),
-            version_from: String::new(),
+            ..OwnedWork::default()
         };
         (d.clone(), games.clone(), o, vec![s(&games)])
     }

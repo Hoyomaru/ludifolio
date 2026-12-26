@@ -696,8 +696,8 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
     renderPanel();
   }
 
-  // Ludifolio から渡された、フォルダ名から読んだ手元の版を入れる。手で入れた版は上書きしない。
-  // フォルダ名から版が読めなくなった作品は、前にフォルダ名から入れた版を消す
+  // Ludifolio から渡された手元の版（フォルダ名か、作品の中から読んだもの）を入れる。手で入れた版は上書きしない。
+  // 版が読めなくなった作品は、前に Ludifolio から入れた版を消す
   function setFolderVersions(codes: string[], versions: Record<string, string>): number {
     const m = data.readLocals();
     for (const c of codes) {
@@ -777,7 +777,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
       mutateAuto(a => { Object.assign(a.titles, o.titles); });
       const n = setFolderVersions(o.codes, o.versions);
       setQueue(o.codes, 'owned');
-      autoMsg(`${msgText}（フォルダ名から手元の版を ${n}件 読み取りました）`);
+      autoMsg(`${msgText}（手元の版 ${n}件 も受け取りました）`);
       finishIfNothingLeft();
       return true;
     }

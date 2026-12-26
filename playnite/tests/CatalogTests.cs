@@ -51,8 +51,39 @@ namespace Ludifolio.Playnite.Tests
             Assert.AreEqual("https://example.com/RJ01000060", g.Links.Single().Url);
             Assert.IsTrue(g.Installed && g.Update && g.Translated);
             Assert.AreEqual(1234567890123, g.Size);
+            Assert.AreEqual("架空サークル", g.Maker);
+            CollectionAssert.AreEqual(new[] { "探索", "パズル" }, g.Genres);
+            Assert.AreEqual(new DateTime(2026, 12, 1), g.ReleasedOn());
+            Assert.AreEqual("架空の館を歩く話。<br>&lt;鍵&gt; は 3 つ &amp; 扉は 1 つ", g.IntroHtml());
+            Assert.AreEqual("covers/RJ01000060_bg.jpg", g.Background);
             Assert.IsFalse(c.Games[1].Installed);
             Assert.AreEqual(-1, c.Games[1].Size);
+            Assert.IsNull(c.Games[1].ReleasedOn());
+            Assert.IsNull(c.Games[1].IntroHtml());
+        }
+
+        [TestMethod]
+        public void HandsOverEachInfoOnce()
+        {
+            var games = Catalog.Read(Path.Combine(AppContext.BaseDirectory, "sample.json")).Games;
+            var full = SyncedGame.Of(games[0]);
+            // 初めて・前の版の控え（info がない）・まだ作品情報がなかったときは、全部
+            foreach (var last in new[] { null, new SyncedGame { Id = full.Id }, SyncedGame.Of(games[1]) })
+            {
+                CollectionAssert.AreEquivalent(new[] { "maker", "genres", "released", "intro", "background" }, SyncedGame.NewInfo(last, full).ToArray());
+            }
+            // 1 度渡したら、もう渡さない。足りなかったものが来たら、それだけ
+            Assert.IsEmpty(SyncedGame.NewInfo(full, full));
+            var first = SyncedGame.Of(games[0]);
+            first.Info.Remove("background");
+            Assert.AreEqual("background", SyncedGame.NewInfo(first, full).Single());
+            // Ludifolio のほうから一度なくなって戻っても、渡し直さない
+            var gone = SyncedGame.Of(new CatalogGame { Id = full.Id });
+            gone.KeepInfo(full);
+            Assert.IsEmpty(SyncedGame.NewInfo(gone, full));
+            // 4.7.0 の playnite.json には、作品情報の欄がない
+            var old = Catalog.Read(Save("{\"format\":1,\"games\":[{\"id\":\"RJ01000062\",\"path\":\"C:\\\\x\"}]}")).Games.Single();
+            Assert.IsEmpty(SyncedGame.Of(old).Info);
         }
 
         [TestMethod]
@@ -93,6 +124,7 @@ namespace Ludifolio.Playnite.Tests
             // 変わっていなければ同じ、変わったものだけがちがう
             var same = SyncedGame.Of(game);
             Assert.AreEqual((same.Title, same.Cover, same.Links), (last.Title, last.Cover, last.Links));
+            CollectionAssert.AreEqual(same.Info, last.Info);
             game.CoverAt = "2026-12-02T10%3A00%3A00";
             game.Links[0].Url = "https://example.com/2";
             var next = SyncedGame.Of(game);

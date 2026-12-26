@@ -426,6 +426,14 @@ fn settings_api() {
     });
     assert_eq!(current().threshold, 0.6);
 
+    // It: Playnite に出す作品情報は、選んだときだけ取る
+    assert!(!current().playnite_info);
+    let on = SettingsPatch {
+        playnite_info: Some(true),
+        ..Default::default()
+    };
+    assert!(put(on).playnite_info && current().playnite_info);
+
     // It: 空の行と重複は外す
     let r = put(SettingsPatch {
         game_dirs: dirs(&["C:\\架空\\ゲーム", "", "C:\\架空\\ゲーム"]),

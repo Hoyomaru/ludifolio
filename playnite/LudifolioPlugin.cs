@@ -1,6 +1,6 @@
 // Ludifolio のライブラリを Playnite に並べるプラグイン。
 //   足す・場所を直す：GetGames（Playnite が GameId で照らし合わせ、新しいものを足し、前からあるものは場所と「導入済み」を直す）
-//   残りを合わせる：OnLibraryUpdated（版・タグ・大きさと、変わった作品名・表紙・リンク。Playnite は 2 回目からは直さない）
+//   残りを合わせる：OnLibraryUpdated（版・タグ・大きさと、変わった作品名・表紙・リンク、空の欄に入れる作品情報。Playnite は 2 回目からは直さない）
 //   起動：GetPlayActions（そのときの playnite.json から探すので、フォルダ名が変わった直後でも動く）
 // Ludifolio のデータは読むだけで、書かない
 using System;
@@ -81,13 +81,14 @@ namespace Ludifolio.Playnite
             return c;
         }
 
-        private static string CoverFile(string catalogFile, CatalogGame g)
+        /// <summary>表紙か背景（name は playnite.json のあるフォルダからの相対パス）。空か、もうなければ null</summary>
+        private static string ImageFile(string catalogFile, string name)
         {
-            if (string.IsNullOrEmpty(g.Cover))
+            if (string.IsNullOrEmpty(name))
             {
                 return null;
             }
-            var path = Path.Combine(Path.GetDirectoryName(catalogFile), g.Cover.Replace('/', '\\'));
+            var path = Path.Combine(Path.GetDirectoryName(catalogFile), name.Replace('/', '\\'));
             return File.Exists(path) ? path : null;
         }
 
@@ -101,7 +102,9 @@ namespace Ludifolio.Playnite
 
         private static GameMetadata ToMetadata(string file, CatalogGame g)
         {
-            var cover = CoverFile(file, g);
+            var cover = ImageFile(file, g.Cover);
+            var background = ImageFile(file, g.Background);
+            var released = g.ReleasedOn();
             return new GameMetadata
             {
                 GameId = g.Id,
@@ -111,10 +114,20 @@ namespace Ludifolio.Playnite
                 IsInstalled = g.Installed,
                 InstallSize = g.Size >= 0 ? (ulong?)g.Size : null,
                 CoverImage = cover == null ? null : new MetadataFile(cover),
+                BackgroundImage = background == null ? null : new MetadataFile(background),
+                Developers = string.IsNullOrEmpty(g.Maker) ? null : Names(new[] { g.Maker }),
+                Genres = Names(g.Genres ?? new List<string>()),
+                ReleaseDate = released == null ? (ReleaseDate?)null : new ReleaseDate(released.Value),
+                Description = g.IntroHtml(),
                 Links = ToLinks(g),
                 Source = string.IsNullOrEmpty(g.Store) ? null : new MetadataNameProperty(g.Store),
                 Platforms = new HashSet<MetadataProperty> { new MetadataSpecProperty("pc_windows") },
             };
+        }
+
+        private static HashSet<MetadataProperty> Names(IEnumerable<string> names)
+        {
+            return new HashSet<MetadataProperty>(names.Select(n => new MetadataNameProperty(n)));
         }
 
         private static List<Link> ToLinks(CatalogGame g)
@@ -162,8 +175,10 @@ namespace Ludifolio.Playnite
                     if (game.GameId != null && byId.TryGetValue(game.GameId, out var now))
                     {
                         synced.TryGetValue(now.Id, out var last);
-                        changed = Update(file, game, now, last);
-                        synced[now.Id] = SyncedGame.Of(now);
+                        var next = SyncedGame.Of(now);
+                        changed = Update(file, game, now, last, next);
+                        next.KeepInfo(last);
+                        synced[now.Id] = next;
                     }
                     else
                     {
@@ -190,10 +205,9 @@ namespace Ludifolio.Playnite
             return changed;
         }
 
-        /// <summary>last は前に写した中身（初めてなら null）</summary>
-        private bool Update(string file, Game game, CatalogGame now, SyncedGame last)
+        /// <summary>last は前に写した中身（初めてなら null）、next は今の中身</summary>
+        private bool Update(string file, Game game, CatalogGame now, SyncedGame last, SyncedGame next)
         {
-            var next = SyncedGame.Of(now);
             var changed = SetTag(game, UpdateTag, now.Update);
             changed |= SetTag(game, TranslatedTag, now.Translated);
             if ((game.Version ?? "") != (now.Version ?? ""))
@@ -222,9 +236,52 @@ namespace Ludifolio.Playnite
             }
             if (string.IsNullOrEmpty(game.CoverImage) || (last != null && last.Cover != next.Cover))
             {
-                changed |= SetCover(game, CoverFile(file, now));
+                changed |= SetCover(game, ImageFile(file, now.Cover));
+            }
+            changed |= FillInfo(file, game, now, SyncedGame.NewInfo(last, next));
+            return changed;
+        }
+
+        /// <summary>作品情報のうち、まだ渡していないもの（info）を、空の欄にだけ入れる</summary>
+        private bool FillInfo(string file, Game game, CatalogGame now, HashSet<string> info)
+        {
+            var db = PlayniteApi.Database;
+            var changed = false;
+            if (info.Contains(SyncedGame.InfoMaker) && IsEmpty(game.DeveloperIds))
+            {
+                game.DeveloperIds = new List<Guid> { db.Companies.Add(now.Maker).Id };
+                changed = true;
+            }
+            if (info.Contains(SyncedGame.InfoGenres) && IsEmpty(game.GenreIds))
+            {
+                game.GenreIds = db.Genres.Add(now.Genres).Select(g => g.Id).ToList();
+                changed = true;
+            }
+            if (info.Contains(SyncedGame.InfoReleased) && game.ReleaseDate == null)
+            {
+                game.ReleaseDate = new ReleaseDate(now.ReleasedOn().Value);
+                changed = true;
+            }
+            if (info.Contains(SyncedGame.InfoIntro) && string.IsNullOrEmpty(game.Description))
+            {
+                game.Description = now.IntroHtml();
+                changed = true;
+            }
+            if (info.Contains(SyncedGame.InfoBackground) && string.IsNullOrEmpty(game.BackgroundImage))
+            {
+                var background = ImageFile(file, now.Background);
+                if (background != null)
+                {
+                    game.BackgroundImage = db.AddFile(background, game.Id);
+                    changed = true;
+                }
             }
             return changed;
+        }
+
+        private static bool IsEmpty(List<Guid> ids)
+        {
+            return ids == null || ids.Count == 0;
         }
 
         private bool SetCover(Game game, string cover)

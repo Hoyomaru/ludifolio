@@ -2,10 +2,12 @@
 // 形を変えるときは、プラグインの読む所（playnite\Catalog.cs）も同じ PR で直す。前のプラグインで読めなくなる変え方なら FORMAT を上げる。
 // いつ書くかは crates/app の playnite.rs にある
 
+use crate::covers::cover_key;
 use crate::dedupe::compare_work_version;
 use crate::library::{ItemView, game_exes};
 use crate::stores;
 use crate::title::{ci_eq, ci_key};
+use crate::work_info::WorkInfos;
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -46,6 +48,15 @@ pub struct Game {
     pub translated: bool,
     /// まだ数えていなければ -1
     pub size: i64,
+    /// サークルかブランド。ここから background までは、設定で「作品情報も取る」を選んだ DLsite の作品だけ（ほかは空。work_info.rs）
+    pub maker: String,
+    pub genres: Vec<String>,
+    /// 発売日（2026-12-01 の形）
+    pub released: String,
+    /// 短い説明（書式のない文字）
+    pub intro: String,
+    /// 背景の画像のファイル（data からの相対パス）
+    pub background: String,
     /// Ludifolio で選んだ exe（書かない。exes を決めるのに使う）
     #[serde(skip)]
     pub saved_exe: String,
@@ -59,7 +70,7 @@ pub struct Link {
 
 /// ライブラリの行から作る。アーカイブは起動できないので出さない。exe はまだ（ディスクを見るので fill_exes で）。
 /// 同じ番号のフォルダが 2 つ以上あれば、フォルダがあるもの・新しい版・あとで変わったものの順に 1 つを選ぶ（Playnite は番号ごとに 1 つ）
-pub fn games(items: &[ItemView]) -> Vec<Game> {
+pub fn games(items: &[ItemView], infos: &WorkInfos) -> Vec<Game> {
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut picked: Vec<&ItemView> = Vec::new();
     for it in items.iter().filter(|i| !i.is_archive) {
@@ -72,7 +83,7 @@ pub fn games(items: &[ItemView]) -> Vec<Game> {
             }
         }
     }
-    picked.into_iter().map(game_of).collect()
+    picked.into_iter().map(|it| game_of(it, infos)).collect()
 }
 
 fn is_better(a: &ItemView, b: &ItemView) -> bool {
@@ -85,7 +96,7 @@ fn is_better(a: &ItemView, b: &ItemView) -> bool {
     }
 }
 
-fn game_of(it: &ItemView) -> Game {
+fn game_of(it: &ItemView, infos: &WorkInfos) -> Game {
     let mut links: Vec<Link> = Vec::new();
     let mut store = "";
     if let Some((name, url)) = stores::page_link(&it.code) {
@@ -106,6 +117,7 @@ fn game_of(it: &ItemView) -> Game {
         .and_then(|c| c.strip_prefix('/'))
         .map(|c| c.split_once("?v=").unwrap_or((c, "")))
         .unwrap_or_default();
+    let info = infos.get(&cover_key(&it.code, &it.name)).cloned().unwrap_or_default();
     Game {
         id: it.key.clone(),
         title: it.title.clone(),
@@ -120,6 +132,15 @@ fn game_of(it: &ItemView) -> Game {
         update: found.is_some_and(|a| a.cmp == "新しい版あり"),
         translated: it.as_info.as_ref().is_some_and(|a| a.patch),
         size: it.size,
+        maker: info.maker,
+        genres: info.genres,
+        released: info.released,
+        intro: info.intro,
+        background: if info.background.is_empty() {
+            String::new()
+        } else {
+            format!("covers/{}", info.background)
+        },
         saved_exe: it.exe.clone(),
     }
 }
@@ -143,6 +164,7 @@ fn choose_exes(list: Vec<String>, saved: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::library::AsView;
+    use crate::work_info::WorkInfo;
 
     fn item(key: &str, version: &str) -> ItemView {
         ItemView {
@@ -179,7 +201,16 @@ mod tests {
             url: "https://example.com/thread/1".into(),
             by_title: false,
         });
-        let g = games(std::slice::from_ref(&it)).remove(0);
+        let info = WorkInfo {
+            maker: "架空サークル".into(),
+            genres: vec!["探索".into()],
+            released: "2026-12-01".into(),
+            intro: "架空の館を歩く話".into(),
+            background: "RJ01000060_bg.jpg".into(),
+            ..WorkInfo::default()
+        };
+        let infos = WorkInfos::from([("RJ01000060".to_string(), info)]);
+        let g = games(std::slice::from_ref(&it), &infos).remove(0);
         assert_eq!(
             (g.id.as_str(), g.title.as_str(), g.version.as_str()),
             ("RJ01000060", "架空の館", "1.0")
@@ -195,11 +226,17 @@ mod tests {
         );
         assert!(g.links[0].url.contains("RJ01000060"));
         assert_eq!(g.store, "DLsite");
+        assert_eq!(
+            (g.maker.as_str(), g.genres.as_slice(), g.released.as_str(), g.intro.as_str()),
+            ("架空サークル", ["探索".to_string()].as_slice(), "2026-12-01", "架空の館を歩く話")
+        );
+        assert_eq!(g.background, "covers/RJ01000060_bg.jpg");
         // 番号も AS の結果も表紙もないもの
         let mut it = item("path:/ゲーム/x", "");
         it.code = String::new();
-        let g = games(&[it]).remove(0);
+        let g = games(&[it], &infos).remove(0);
         assert!(g.links.is_empty() && g.store.is_empty() && g.cover.is_empty() && !g.update && !g.translated);
+        assert!(g.maker.is_empty() && g.genres.is_empty() && g.background.is_empty());
     }
 
     #[test]
@@ -222,6 +259,11 @@ mod tests {
             update: true,
             translated: true,
             size: 1_234_567_890_123,
+            maker: "架空サークル".into(),
+            genres: vec!["探索".into(), "パズル".into()],
+            released: "2026-12-01".into(),
+            intro: "架空の館を歩く話。\n<鍵> は 3 つ & 扉は 1 つ".into(),
+            background: "covers/RJ01000060_bg.jpg".into(),
             saved_exe: "Game.exe".into(),
         };
         let garden = Game {
@@ -254,7 +296,7 @@ mod tests {
             [old.clone(), new.clone(), gone.clone(), zip.clone(), other.clone()],
             [gone, zip, new, other, old],
         ] {
-            let g = games(&list);
+            let g = games(&list, &WorkInfos::new());
             assert_eq!(g.len(), 2);
             assert_eq!(g.iter().find(|g| g.id == "RJ01000060").unwrap().version, "1.10");
         }

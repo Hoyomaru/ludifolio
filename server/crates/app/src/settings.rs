@@ -37,6 +37,7 @@ pub struct SettingsPatch {
     pub threshold: Option<f64>,
     pub bookmark_folder: Option<String>,
     pub extension_ready: Option<bool>,
+    pub playnite_info: Option<bool>,
 }
 
 fn depth_error() -> ApiError {
@@ -94,6 +95,9 @@ pub fn update(app: &App, p: &SettingsPatch) -> Result<Settings, ApiError> {
     }
     if let Some(v) = p.extension_ready {
         set_ci(o, "ExtensionReady", json!(v));
+    }
+    if let Some(v) = p.playnite_info {
+        set_ci(o, "PlayniteInfo", json!(v));
     }
     let text = serde_json::to_string_pretty(&raw).map_err(|e| ApiError::Bug(e.to_string()))?;
     fsx::write_text_safely(&app.paths.settings, &text).map_err(|e| ApiError::Bug(format!("設定を保存できません: {e}")))?;

@@ -11,7 +11,7 @@ use ludifolio_app::import::{
     PatchLook, PatchReverted, PatchView, StoreTitle, WorkAdded,
 };
 use ludifolio_app::jobs::{JobId, JobView};
-use ludifolio_app::library::{Collected, CoverResult, Launch, LibraryView};
+use ludifolio_app::library::{Collected, CoversTaken, Launch, LibraryView};
 use ludifolio_app::server::{self, ApiError, App, BrokenCopy};
 use ludifolio_app::settings::{BrowserBookmarks, Settings, SettingsPatch};
 use ludifolio_app::shell::FileKind;
@@ -139,7 +139,7 @@ impl Api {
     }
 
     /// 表紙を取る裏の処理を始める。答えは処理の id
-    pub fn start_covers(&self) -> Result<JobId<CoverResult>, String> {
+    pub fn start_covers(&self) -> Result<JobId<CoversTaken>, String> {
         self.run("表紙を取る", true, ludifolio_app::library::start_covers)
     }
 

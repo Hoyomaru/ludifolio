@@ -5,6 +5,7 @@ use crate::api::Api;
 use crate::settings_model as model;
 use crate::ui;
 use gpui_kit::component::button::*;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::*;
 use gpui_kit::component::{Disableable, IndexPath, Sizable};
@@ -633,6 +634,37 @@ impl SettingsPage {
             ))
     }
 
+    fn playnite_card(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::card("Playnite")
+            .child(ui::help(
+                "Playnite に作品を並べるプラグイン（使い方は docs の playnite.md）を使うときだけの設定です。選ぶと、ライブラリの「表紙を取る」と、作品を取り込んで表紙を取るときに、サークル・ジャンル・発売日・説明・背景の画像も取ります。送るのは作品の番号だけです。1 作品に 2 秒ほど、画像は 1 枚 0.5 MB ほどです。",
+            ))
+            .child(
+                Checkbox::new("playnite-info")
+                    .label("Playnite に出す作品情報も取る（DLsite の作品）")
+                    .checked(s.playnite_info)
+                    .on_click(cx.listener(|this, on: &bool, window, cx| this.set_playnite_info(*on, window, cx))),
+            )
+    }
+
+    fn set_playnite_info(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let text = if on {
+            "保存しました。もう持っている作品の分は、ライブラリの「表紙を取る」を押すと取ります。"
+        } else {
+            "保存しました"
+        };
+        self.save(
+            move |_| SettingsPatch {
+                playnite_info: Some(on),
+                ..Default::default()
+            },
+            text,
+            &[],
+            window,
+            cx,
+        );
+    }
+
     fn version_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let card = ui::card("新しい版のお知らせ").child(ui::help(
             "Ludifolio の新しい版が出たかを、GitHub に 7 日に 1 回確かめ、出ていれば画面の上に知らせます。GitHub に送るのは確かめる要求だけで、作品やフォルダのことは送りません。入れ替えは自動ではしません。",
@@ -707,6 +739,7 @@ impl Render for SettingsPage {
             .child(self.game_dirs_card(&s, cx))
             .child(self.arrival_dirs_card(&s, cx))
             .child(self.judge_card())
+            .child(self.playnite_card(&s, cx))
             .child(self.version_card(cx))
             .when_some(self.status.clone(), |d, (text, ok)| d.child(ui::status_line(text, ok)))
             .into_any_element()
@@ -835,6 +868,20 @@ mod tests {
         assert!(!ok);
         assert!(!api.settings().unwrap().game_dirs.iter().any(|g| g.contains("架空")));
         assert_eq!(cx.read(|cx| typed.read(cx).value().to_string()), r"架空\ゲーム");
+    }
+
+    #[gpui_kit::test]
+    fn playnite_info_is_off_until_chosen(cx: &mut TestAppContext) {
+        let d = temp_dir("gui-settings-playnite");
+        let api = api(&d);
+        let (w, page) = open(cx, |window, cx| SettingsPage::new(api.clone(), window, cx));
+        assert!(!api.settings().unwrap().playnite_info);
+        for on in [true, false] {
+            act(cx, w, &page, |p, window, cx| p.set_playnite_info(on, window, cx));
+            assert_eq!(api.settings().unwrap().playnite_info, on);
+            assert_eq!(read(cx, &page, |p| p.s.as_ref().unwrap().playnite_info), on);
+            assert!(status(cx, &page).is_some_and(|(_, ok)| ok));
+        }
     }
 
     #[gpui_kit::test]

@@ -1,11 +1,12 @@
 // Playnite に渡すライブラリの写し（data\playnite.json）を、いつ書くか。中身は crates/core の playnite.rs。
-// 元のファイル（目録・印とメモ・表紙・AS の結果）が変わったかを見張り（watch.rs）から見て、変わっていれば書き直す。
+// 元のファイル（目録・印とメモ・表紙・作品情報・AS の結果）が変わったかを見張り（watch.rs）から見て、変わっていれば書き直す。
 // 操作のほうに「書き直す」を足して回らなくてよく、足し忘れもない。
 // exe を探すのにディスクを見るので、書くのは別のスレッドでする（操作を待たせない）
 
 use crate::fsx;
 use crate::library;
 use crate::server::App;
+use crate::work_info::{info_path, read_work_infos};
 use ludifolio_core::playnite::{Export, FORMAT, Game, fill_exes, games};
 use std::path::Path;
 use std::thread::JoinHandle;
@@ -27,10 +28,16 @@ pub struct ExportState {
 
 fn stamp(app: &App) -> Stamp {
     let p = &app.paths;
-    [&p.library, &p.library_notes, &p.covers.join("index.json"), &p.state]
-        .iter()
-        .map(|f| std::fs::metadata(f).ok().and_then(|m| Some((m.modified().ok()?, m.len()))))
-        .collect()
+    [
+        &p.library,
+        &p.library_notes,
+        &p.covers.join("index.json"),
+        &info_path(&p.covers),
+        &p.state,
+    ]
+    .iter()
+    .map(|f| std::fs::metadata(f).ok().and_then(|m| Some((m.modified().ok()?, m.len()))))
+    .collect()
 }
 
 /// 見張りから呼ぶ（操作の順番 serial を持ってから）。変わっていれば、別のスレッドで書き始める
@@ -66,7 +73,8 @@ fn changed(app: &App, st: &ExportState) -> Option<(Stamp, Vec<Game>)> {
     }
     // 読めない（ほかのソフトが開いているなど）ときは、次に見たときにまた試す。わけはライブラリの画面が知らせる
     let items = library::rows(app).ok()?;
-    Some((now, games(&items)))
+    let infos = read_work_infos(&app.paths.covers).ok()?;
+    Some((now, games(&items, &infos)))
 }
 
 fn write_logged(path: &Path, data_dir: &Path, mut list: Vec<Game>) {

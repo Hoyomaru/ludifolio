@@ -217,6 +217,26 @@ fn stops_when_old_data_is_left() {
 }
 
 #[test]
+fn backup_saves_and_exit() {
+    // Describe: 起動の引数 -BackupSaves（Playnite のプラグインが、ゲームが終わったときに呼ぶ）
+    // It: 待ち受けも窓もなしで、その作品のセーブを退避して終わる。動いている Ludifolio があっても待たない
+    let t = temp_dir("backupsaves");
+    let (data, work) = (t.join("data"), t.join("ゲーム").join("架空の遊び場 v1.0"));
+    std::fs::create_dir_all(work.join("save")).unwrap();
+    std::fs::write(work.join("Game.exe"), "x").unwrap();
+    std::fs::write(work.join("save").join("1.sav"), "x").unwrap();
+    let mut srv = Server::start(&data, 18825, 30, &[]);
+    let items = json!({ "Items": [{ "Path": s(&work), "Name": "架空の遊び場 v1.0" }] });
+    std::fs::write(data.join("library.json"), items.to_string()).unwrap();
+    let mut p = spawn(&args(&["-DataDir", &s(&data), "-BackupSaves", &s(&work)]));
+    assert!(wait_exit(&mut p, 30));
+    assert_eq!(p.wait().unwrap().code(), Some(0));
+    assert_eq!(std::fs::read_dir(data.join("save-backups")).unwrap().count(), 1);
+    assert_eq!(srv.api("GET", "/api/ping", None)["ok"], true);
+    kill(&mut srv.process);
+}
+
+#[test]
 fn busy_port_writes_log_and_exits_1() {
     // Describe: サーバー：起動できないとき
     // It: port がふさがっていれば、ログに理由を書いて 1 で終わる

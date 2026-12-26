@@ -86,6 +86,15 @@ fn playnite_json_follows_the_library() {
     assert!(data.join("covers/RJ01000060_bg.jpg").exists());
     assert_eq!(game("番号のない庭")["genres"], json!([]));
 
+    // It: 「遊び終わったら退避」の設定も伝える（切ると、プラグインは退避を頼まない）
+    assert_eq!(read()["autoSaves"], true);
+    let off = SettingsPatch {
+        auto_saves: Some(false),
+        ..Default::default()
+    };
+    srv.write(|app| settings::update(app, &off));
+    assert!(wait_until(15, || read()["autoSaves"] == false));
+
     // It: 変わらなければ書き直さない（プラグインが、変わったものと取りちがえないように）
     let modified = || std::fs::metadata(&file).unwrap().modified().unwrap();
     let before = modified();

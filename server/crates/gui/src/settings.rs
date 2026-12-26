@@ -647,6 +647,32 @@ impl SettingsPage {
             )
     }
 
+    fn saves_card(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::card("セーブ")
+            .child(ui::help(
+                "Ludifolio の「起動」か Playnite から遊んだ作品のセーブを、ゲームが終わったときに退避します。前の退避から変わっていなければ、何もしません。戻すのは、ライブラリの作品の「セーブ」です。1 作品につき新しい 10 個を残し、自動で退避したものだけを古いほうから消します。200 MB を超えるセーブは、自動では退避しません。",
+            ))
+            .child(
+                Checkbox::new("auto-saves")
+                    .label("遊び終わったら、セーブを自動で退避する")
+                    .checked(s.auto_saves)
+                    .on_click(cx.listener(|this, on: &bool, window, cx| this.set_auto_saves(*on, window, cx))),
+            )
+    }
+
+    fn set_auto_saves(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.save(
+            move |_| SettingsPatch {
+                auto_saves: Some(on),
+                ..Default::default()
+            },
+            "保存しました",
+            &[],
+            window,
+            cx,
+        );
+    }
+
     fn set_playnite_info(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let text = if on {
             "保存しました。もう持っている作品の分は、ライブラリの「表紙を取る」を押すと取ります。"
@@ -739,6 +765,7 @@ impl Render for SettingsPage {
             .child(self.game_dirs_card(&s, cx))
             .child(self.arrival_dirs_card(&s, cx))
             .child(self.judge_card())
+            .child(self.saves_card(&s, cx))
             .child(self.playnite_card(&s, cx))
             .child(self.version_card(cx))
             .when_some(self.status.clone(), |d, (text, ok)| d.child(ui::status_line(text, ok)))

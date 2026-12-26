@@ -25,7 +25,7 @@
 | `first-run.done` | デスクトップにショートカットを置いたかの印 |
 | `ludifolio.lock` | 動いている間の印（二重に起動しないため） |
 
-- バックアップと退避したもの（`bookmark-backups`・`save-backups`・`patch-backups`）は、自動では消しません。`save-backups` と `patch-backups` は、もう戻さないとわかっているものなら、手で消してかまいません。`bookmark-backups` は、持っている作品を見分けるのにも使うので、消さないでください
+- バックアップと退避したもの（`bookmark-backups`・`save-backups`・`patch-backups`）は、自動では消しません（[遊び終わったときに自動で退避したセーブ](library.md#遊び終わったら自動で退避する)だけは、1 作品につき新しい 10 個を残して消します）。`save-backups` と `patch-backups` は、もう戻さないとわかっているものなら、手で消してかまいません。`bookmark-backups` は、持っている作品を見分けるのにも使うので、消さないでください
 - 3.x までは、ファイルの名前や置き場がちがいました。そのデータが残っているときは、空の状態で始めずに、知らせて止まります（[3.x 以前から更新するとき](install.md#3x-以前から更新するとき)）
 - AS Patch Finder の結果・印・手元の版は、`data` でなく、Edge の拡張機能の保存領域にあります（[拡張機能](extension.md#入れ方更新)）
 

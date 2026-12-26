@@ -1,12 +1,13 @@
 // 道具の操作のうち、今のセーブを退避する・退避したセーブを戻す。中身（一覧・計画・入れ替え）は crates/core の dedupe/restore.rs
 
 use super::assert_not_busy;
-use crate::dedupe::{self, RestorePlan, Restored};
+use crate::dedupe::{self, AutoBackup, RestorePlan, Restored};
 use crate::fsx;
-use crate::jobs::{JobId, JobResult, Payload};
+use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::library::{library_key, read_catalog};
 use crate::owned::leaf;
-use crate::server::{ApiError, App};
+use crate::playtime;
+use crate::server::{ApiError, App, Paths};
 use crate::settings;
 use crate::title::ci_eq;
 use chrono::{DateTime, Local};
@@ -32,6 +33,8 @@ pub struct SaveBackupView {
     pub before_restore: bool,
     /// 自分で退避したもの
     pub by_hand: bool,
+    /// 遊び終わったときに、自動で退避したもの
+    pub auto: bool,
     /// 戻す先の候補（わからなければ空）
     pub target: String,
 }
@@ -48,6 +51,7 @@ pub fn save_backups_view(app: &App) -> Vec<SaveBackupView> {
             latest: b.saves.latest_text(),
             before_restore: b.before_restore,
             by_hand: b.by_hand,
+            auto: b.auto,
             target: b.target.unwrap_or_default(),
             id: b.id,
         })
@@ -132,6 +136,47 @@ pub fn start_backup_saves(app: &App, path: &str) -> Result<JobId<SavesBackedUp>,
             }),
         )
         .map_err(ApiError::User)
+}
+
+/// 遊び終わった作品（フォルダ path）のセーブを、前の退避から変わっていれば退避する。設定で切ってあれば何もしない。
+/// 画面には何も出さず、できなかったわけは記録に書く。答えは、退避したか
+pub fn auto_backup(paths: &Paths, path: &str) -> bool {
+    let on = settings::read_saved(&paths.settings)
+        .ok()
+        .and_then(|raw| settings::to_dto(&raw.unwrap_or_default()).ok())
+        .is_some_and(|s| s.auto_saves);
+    if !on {
+        return false;
+    }
+    let log = |why: &str| fsx::write_log(&paths.data_dir, &format!("遊び終わったセーブを退避していません：{path}\n{why}"));
+    match dedupe::auto_backup_saves(path, &paths.user_dirs, &paths.save_backups, &paths.rename_logs) {
+        Ok(AutoBackup::Saved(_)) => return true,
+        Ok(AutoBackup::Same | AutoBackup::Nothing) => {}
+        Ok(AutoBackup::TooBig(bytes)) => log(&format!(
+            "セーブらしいものが {} MB あります（自動で退避するのは {} MB まで。ライブラリの「セーブ」では退避できます）",
+            bytes >> 20,
+            dedupe::AUTO_MAX_BYTES >> 20
+        )),
+        Err(JobError::User(m) | JobError::Bug(m)) => log(&m),
+        Err(JobError::Cancelled) => {}
+    }
+    false
+}
+
+/// 起動の引数 -BackupSaves（Playnite のプラグインが、ゲームが終わったときに呼ぶ）。窓も待ち受けもなしで退避する。
+/// 触るのは退避先と記録に新しいファイルを足すところだけなので、Ludifolio が動いていても困らない
+pub fn backup_after_play(paths: &Paths, path: &str) {
+    let path = path.trim_end_matches(SEP);
+    let known =
+        read_catalog(&paths.library).is_ok_and(|c| c.items.iter().any(|i| !i.is_archive && ci_eq(i.path.trim_end_matches(SEP), path)));
+    if !known {
+        return fsx::write_log(&paths.data_dir, &format!("ライブラリにない作品のセーブは退避しません：{path}"));
+    }
+    // まだ動いている（ランチャーだけが終わった）なら、書いている途中のセーブを写さない
+    let procs = platform::sys::process_snapshot().unwrap_or_default();
+    if playtime::works_running(&[path.to_string()], &procs).is_empty() {
+        auto_backup(paths, path);
+    }
 }
 
 /// 戻す前の下見（変えない）

@@ -102,6 +102,51 @@ fn games_started_elsewhere_are_watched() {
 }
 
 #[test]
+#[cfg(windows)]
+fn saves_are_backed_up_after_playing() {
+    use ludifolio_app::settings::{self, SettingsPatch};
+    use ludifolio_core::testutil::RunningGame;
+    let d = new_play_data("autosave");
+    let save = d.work.join("save").join("1.sav");
+    let srv = start_play(&d, 2, |_| {});
+    let list = || srv.read(|app| Ok(tools::save_backups_view(app)));
+    write(&save, "1 章");
+
+    // It: 遊んでいる間は退避しない。終わったら退避し、一覧のセーブの数も合わせる
+    assert!(launch(&srv, &d.work));
+    assert!(play_row(&srv).playing && list().is_empty() && play_row(&srv).saves.is_none());
+    assert!(wait_until(30, || list().len() == 1));
+    assert!(list()[0].auto && list()[0].target == s(&d.work));
+    assert!(wait_until(10, || play_row(&srv).saves.is_some_and(|x| x.count == 1)));
+
+    // It: Playnite のプラグインから頼まれたときも同じ。変わっていなければ退避しない
+    let ask = |work: &str| tools::backup_after_play(&srv.app.paths, work);
+    ask(&s(&d.work));
+    assert_eq!(list().len(), 1);
+    write(&save, "2 章まで");
+    ask(&s(&d.work));
+    assert_eq!(list().len(), 2);
+
+    // It: まだ動いているとき・ライブラリにない場所は退避しない
+    write(&save, "3 章のはじめ");
+    let game = RunningGame::start(&d.work.join("Game.exe"));
+    ask(&s(&d.work));
+    drop(game);
+    ask(&s(&d.data));
+    assert_eq!(list().len(), 2);
+    assert!(srv.read_data("error.log").contains("ライブラリにない作品"));
+
+    // It: 設定で切ると、退避しない
+    let off = SettingsPatch {
+        auto_saves: Some(false),
+        ..Default::default()
+    };
+    assert!(!srv.write(|app| settings::update(app, &off)).auto_saves);
+    ask(&s(&d.work));
+    assert_eq!(list().len(), 2);
+}
+
+#[test]
 #[cfg_attr(not(windows), ignore = "遊んでいる作り物を cmd と ping で起動し、Windows のプロセスの一覧で見張る")]
 fn quit_while_playing_ends_soon() {
     let d = new_play_data("b");

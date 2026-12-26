@@ -129,10 +129,12 @@ fn row_title(r: &SaveBackupView, work: bool) -> String {
         "戻す前のセーブ"
     } else if r.by_hand {
         "自分で退避したセーブ"
+    } else if r.auto {
+        "遊び終わったときに自動で退避したセーブ"
     } else {
         "消す前のセーブ"
     };
-    match (work, r.before_restore || r.by_hand) {
+    match (work, r.before_restore || r.by_hand || r.auto) {
         // 1 作品の分だけなら、名前はどれも同じ作品
         (true, _) => why.to_string(),
         (false, true) => format!("{why}：{}", r.name),
@@ -390,7 +392,7 @@ impl Render for SavesPanel {
                     // 確かめている間は、確かめる欄が切れないように、説明とボタンをしまう
                     .when(self.asking.is_none(), |d| {
                         d.child(ui::faint(
-                            "翻訳パッチを当てる前や、分かれ道の前に退避しておくと、いつでもそこまで戻せます。戻すときは、今あるセーブを先に退避してから入れ替えます。",
+                            "翻訳パッチを当てる前や、分かれ道の前に退避しておくと、いつでもそこまで戻せます。遊び終わったときにも自動で退避します（「設定」で切れます）。戻すときは、今あるセーブを先に退避してから入れ替えます。",
                         ))
                         .children(self.outside.as_ref().map(|o| ui::faint(outside_text(o))))
                         .children(self.outside.as_ref().map(|o| ui::faint(outside_places(o))))

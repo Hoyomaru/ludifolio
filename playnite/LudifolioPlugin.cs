@@ -3,6 +3,7 @@
 //   残りを合わせる：OnLibraryUpdated（版・タグ・大きさと、変わった作品名・表紙・リンク、空の欄に入れる作品情報。Playnite は 2 回目からは直さない）
 //   開いたままでも合わせる：Look（playnite.json が書き変わったら、足す・合わせるを自分でする。Playnite の更新を始める口はプラグインにない）
 //   起動：GetPlayActions（そのときの playnite.json から探すので、フォルダ名が変わった直後でも動く）
+//   遊び終わったら：OnGameStopped（Ludifolio の exe に、その作品のセーブの退避を頼む）
 // Ludifolio のデータは読むだけで、書かない
 using System;
 using System.Collections.Generic;
@@ -450,7 +451,7 @@ namespace Ludifolio.Playnite
             {
                 yield break;
             }
-            var g = ReadCatalog(out _, out _)?.Games.FirstOrDefault(x => string.Equals(x.Id, args.Game.GameId, StringComparison.OrdinalIgnoreCase));
+            var g = ReadCatalog(out _, out _)?.Find(args.Game.GameId);
             if (g == null || !g.Installed)
             {
                 yield break;
@@ -468,6 +469,30 @@ namespace Ludifolio.Playnite
                     TrackingMode = TrackingMode.Directory,
                     TrackingPath = g.Path,
                 };
+            }
+        }
+
+        /// <summary>遊び終わったら、Ludifolio にセーブの退避を頼む（窓は出ない。変わっていなければ、Ludifolio は何もしない）</summary>
+        public override void OnGameStopped(OnGameStoppedEventArgs args)
+        {
+            if (args.Game.PluginId != Id)
+            {
+                return;
+            }
+            var c = ReadCatalog(out _, out _);
+            var arguments = c?.BackupArguments(c.Find(args.Game.GameId));
+            if (arguments == null || string.IsNullOrEmpty(c.Ludifolio))
+            {
+                return;
+            }
+            try
+            {
+                Process.Start(new ProcessStartInfo(c.Ludifolio, arguments) { WorkingDirectory = Path.GetDirectoryName(c.Ludifolio) })?.Dispose();
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is IOException)
+            {
+                // 遊び終わるたびに窓は出さない
+                logger.Error(e, "セーブの退避を頼めません");
             }
         }
 

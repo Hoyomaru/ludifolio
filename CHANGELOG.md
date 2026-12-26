@@ -6,6 +6,12 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.7.0] - 2026-12-26
+
+Ludifolio の作品を、Playnite で見て遊べるようにした版です。
+
+- 拡張機能の版が 4.7.0 になります（中身は 4.5.0 と同じです）。4.5.0 以降から更新するときは、次に Ludifolio から AS や DLsite を開いたときに自動で新しくなります
+
 ### 追加
 
 - Ludifolio の作品を、[Playnite](https://playnite.link/) のライブラリに表紙つきで並べるプラグインを足しました。ZIP の `playnite` の中の `Ludifolio.pext` です。Playnite から起動でき、新しい版や翻訳があるものにはタグが付きます。フォルダ名や版が変わっても同じ作品のままなので、遊んだ時間も続きます。使わなくてもかまいません（[Playnite で見る・遊ぶ](docs/playnite.md)）
@@ -301,7 +307,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.6.1...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.7.0...HEAD
+[4.7.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.6.1...v4.7.0
 [4.6.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.6.0...v4.6.1
 [4.6.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.4.1...v4.5.0

@@ -159,11 +159,21 @@ impl PatchPanel {
             cx,
             |this, picked, window, cx| {
                 if let Some(p) = picked.filter(|p| !p.is_empty()) {
-                    this.source = p;
-                    this.look(window, cx);
+                    this.set_source(p, window, cx);
                 }
             },
         );
+    }
+
+    /// パッチ（アーカイブか、展開したフォルダ）を選んだとき：何が上書きされるかを調べる
+    pub fn set_source(&mut self, source: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.source = source;
+        self.look(window, cx);
+    }
+
+    /// 調べている・当てている・戻している途中か
+    pub fn busy(&self) -> bool {
+        self.job.is_some()
     }
 
     /// 選んだパッチを調べる（作品にはまだ触らない）

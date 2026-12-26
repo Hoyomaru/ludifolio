@@ -78,6 +78,7 @@ fn nv(code: &str, source: &str, version: &str) -> NewVersion {
         code: code.into(),
         source: source.into(),
         version: version.into(),
+        ..Default::default()
     }
 }
 

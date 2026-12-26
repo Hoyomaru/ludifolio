@@ -8,6 +8,7 @@
 
 use crate::add_work::{AddPanel, Added};
 use crate::api::Api;
+use crate::arrivals::{ArrivalsPanel, Choice as ArrivalChoice, Replace};
 use crate::covers::CoverCache;
 use crate::job::{self, Job, JobPage};
 use crate::library_model::{self as m, Data, Item};
@@ -74,6 +75,11 @@ pub struct LibraryPage {
     patch: Option<(String, Entity<PatchPanel>)>,
     /// 「作品を取り込む」の欄（開いているとき）
     add: Option<(Entity<AddPanel>, Subscription)>,
+    /// 「届いたもの」の欄（数をボタンに出すので、閉じていても持つ）と、開いているか
+    arrivals: Entity<ArrivalsPanel>,
+    show_arrivals: bool,
+    /// 「届いたもの」のパッチを当てる作品を、選んでもらっているとき：そのアーカイブ
+    patch_source: Option<String>,
     /// 片付ける作品を選んでいるとき：選んだもの（フォルダ）
     picked: Option<BTreeSet<String>>,
     /// 片付ける前に確かめる欄
@@ -95,6 +101,8 @@ pub struct LibraryPage {
 }
 
 impl EventEmitter<Navigate> for LibraryPage {}
+/// 新しい版に入れ替える（「更新」の画面の取り込む欄で）
+impl EventEmitter<Replace> for LibraryPage {}
 
 impl JobPage for LibraryPage {
     fn api(&self) -> &Api {
@@ -119,7 +127,12 @@ impl LibraryPage {
         let memo = cx.new(|cx| InputState::new(window, cx).placeholder("メモ（例：2 章の途中・翻訳パッチ待ち）"));
         let show_select = cx.new(|cx| SelectState::new(labels(m::SHOWS), Some(IndexPath::new(0)), window, cx));
         let sort_select = cx.new(|cx| SelectState::new(labels(m::SORTS), Some(IndexPath::new(0)), window, cx));
+        let arrivals = cx.new(|cx| ArrivalsPanel::new(api.clone(), window, cx));
         let subs = vec![
+            cx.observe(&arrivals, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&arrivals, window, |this, _, ev: &ArrivalChoice, window, cx| {
+                this.take_arrival(ev.clone(), window, cx)
+            }),
             cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
                     this.refresh_rows(cx);
@@ -159,6 +172,9 @@ impl LibraryPage {
             saves: None,
             patch: None,
             add: None,
+            arrivals,
+            show_arrivals: false,
+            patch_source: None,
             picked: None,
             asking: None,
             search,
@@ -192,6 +208,7 @@ impl LibraryPage {
 
     /// ほかの画面から戻ったとき：読み直す（見ている場所は動かさない）。印・メモを書いている途中なら、そのままにする
     pub fn reopen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.arrivals.update(cx, |p, cx| p.refresh(window, cx));
         if self.data.is_some() && self.edit.is_none() {
             self.load(window, cx);
         }
@@ -599,16 +616,90 @@ impl LibraryPage {
 
     /// 「作品を取り込む」の欄を開く・閉じる
     fn toggle_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.add = match self.add.take() {
-            Some(_) => None,
-            None => {
-                let api = self.api.clone();
-                let panel = cx.new(|cx| AddPanel::new(api, window, cx));
-                let sub = cx.subscribe_in(&panel, window, |this, _, _: &Added, window, cx| this.reopen(window, cx));
-                Some((panel, sub))
-            }
-        };
+        if self.add.take().is_none() {
+            self.open_add(window, cx);
+        }
         cx.notify();
+    }
+
+    /// 「作品を取り込む」の欄（なければ開く）
+    fn open_add(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<AddPanel> {
+        if let Some((panel, _)) = &self.add {
+            return panel.clone();
+        }
+        let api = self.api.clone();
+        let panel = cx.new(|cx| AddPanel::new(api, window, cx));
+        let sub = cx.subscribe_in(&panel, window, |this, _, _: &Added, window, cx| this.reopen(window, cx));
+        self.add = Some((panel.clone(), sub));
+        panel
+    }
+
+    // ---------- 届いたもの ----------
+
+    fn toggle_arrivals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_arrivals = !self.show_arrivals;
+        if self.show_arrivals {
+            self.arrivals.update(cx, |p, cx| p.refresh(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// 「届いたもの」で選んだ取り込み方の欄を、アーカイブを入れて開く（まだ取り込まない）
+    fn take_arrival(&mut self, choice: ArrivalChoice, window: &mut Window, cx: &mut Context<Self>) {
+        const BUSY: &str = "取り込みやパッチの途中です。終わってから、もう一度押してください。";
+        self.status = None;
+        self.patch_source = None;
+        match choice {
+            ArrivalChoice::Settings => cx.emit(Navigate("settings".into())),
+            ArrivalChoice::Replace(r) => cx.emit(r),
+            ArrivalChoice::New(source) => {
+                let panel = self.open_add(window, cx);
+                if panel.read(cx).busy() {
+                    self.status = Some((BUSY.into(), false));
+                    return cx.notify();
+                }
+                panel.update(cx, |p, cx| p.set_source(source, window, cx));
+                self.show_arrivals = false;
+            }
+            ArrivalChoice::Patch { source, path } => {
+                if self.patch.as_ref().is_some_and(|(_, p)| p.read(cx).busy()) {
+                    self.status = Some((BUSY.into(), false));
+                    return cx.notify();
+                }
+                self.show_arrivals = false;
+                self.patch_source = Some(source);
+                self.patch = None;
+                // 作品がわからなければ、一覧で「パッチ」を押してもらう（toggle_patch が patch_source を使う）
+                if let Some(path) = path {
+                    self.toggle_patch(path, window, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// 「届いたもの」のパッチを当てる作品を選んでもらう帯
+    fn patch_pick_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let source = self.patch_source.as_deref()?;
+        let name = source.rsplit(['\\', '/']).next().unwrap_or(source);
+        Some(
+            ui::notice(
+                format!("「{name}」を当てる作品の「パッチ」を押してください（まだ当てません。先に中を調べます）。"),
+                false,
+            )
+            .child(
+                ui::buttons().mt_1().child(
+                    Button::new("patch-pick-cancel")
+                        .label("やめる")
+                        .xsmall()
+                        .ghost()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.patch_source = None;
+                            cx.notify();
+                        })),
+                ),
+            ),
+        )
     }
 
     // ---------- セーブ ----------
@@ -643,13 +734,27 @@ impl LibraryPage {
                 return;
             }
         }
-        let Some(it) = self.item_at(&path) else { return };
+        let Some(it) = self.item_at(&path) else {
+            if self.patch_source.take().is_some() {
+                self.status = Some((
+                    "その作品が一覧にありません。「集め直す」を押してから、やり直してください。".into(),
+                    false,
+                ));
+                cx.notify();
+            }
+            return;
+        };
         let work = saves::Work {
             path: path.clone(),
             title: it.title.clone(),
         };
         let api = self.api.clone();
-        self.patch = Some((path, cx.new(|cx| PatchPanel::new(api, work, window, cx))));
+        let panel = cx.new(|cx| PatchPanel::new(api, work, window, cx));
+        // 「届いたもの」から来たときは、そのアーカイブを調べ始める
+        if let Some(source) = self.patch_source.take() {
+            panel.update(cx, |p, cx| p.set_source(source, window, cx));
+        }
+        self.patch = Some((path, panel));
         cx.notify();
     }
 
@@ -1119,6 +1224,17 @@ impl LibraryPage {
             .gap_2()
             .child(ui::page_head("ライブラリ", meta))
             .child(div().flex_1())
+            .child({
+                let n = self.arrivals.read(cx).count();
+                Button::new("arrivals")
+                    .label(match (self.show_arrivals, n) {
+                        (true, _) => "届いたものを閉じる".to_string(),
+                        (false, 0) => "届いたもの".to_string(),
+                        (false, n) => format!("届いたもの（{n}）"),
+                    })
+                    .when(!self.show_arrivals && n > 0, |b| b.primary())
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_arrivals(window, cx)))
+            })
             .child(
                 Button::new("add-work")
                     .label(if self.add.is_some() {
@@ -1281,6 +1397,17 @@ impl Render for LibraryPage {
         };
         let root = root
             .child(self.head(d, cx))
+            .when(self.show_arrivals, |r| {
+                r.child(
+                    div()
+                        .id("arrivals-panel")
+                        .flex_none()
+                        .max_h(px(420.))
+                        .overflow_y_scroll()
+                        .child(self.arrivals.clone()),
+                )
+            })
+            .children(self.patch_pick_bar(cx))
             .children(self.add.as_ref().map(|(panel, _)| {
                 div()
                     .id("add-panel")
@@ -1360,7 +1487,7 @@ impl Render for LibraryPage {
 #[cfg(test)]
 mod tests {
     // use super::* にしない（gpui_kit::* の test が、標準の #[test] を上書きしてしまう）
-    use super::{LibraryPage, m};
+    use super::{ArrivalChoice, LibraryPage, m};
     use crate::api::Api;
     use crate::testkit::{act, api_with, open, read, temp_dir, wait_until};
     use gpui_kit::base::Root;
@@ -1583,6 +1710,54 @@ mod tests {
         assert_eq!(panel.read_with(cx, |p, _| p.count()), Some(0));
         act(cx, w, &page, |p, window, cx| p.toggle_saves(garden.clone(), window, cx));
         assert!(read(cx, &page, |p| p.saves.is_none()));
+    }
+
+    /// 「届いたもの」で選んだ取り込み方の欄が、アーカイブを入れて開く（まだ何も変えない）
+    #[gpui_kit::test]
+    fn arrivals_open_the_matching_panel(cx: &mut TestAppContext) {
+        let (api, w, page) = page_with_games(cx, "gui-library-arrivals");
+        collect(cx, w, &page);
+        let house = path_of(cx, &page, HOUSE);
+        let games = std::path::PathBuf::from(&api.settings().unwrap().game_dirs[0]);
+        // パッチは展開しなくてよいよう、フォルダで渡す（欄に入れるだけなら、アーカイブと同じ）
+        let patch = games.parent().unwrap().join("dl").join("館の翻訳パッチ");
+        write(&patch.join("Game.exe"), "en");
+        let source = patch.to_string_lossy().into_owned();
+        act(cx, w, &page, |p, window, cx| p.toggle_arrivals(window, cx));
+        assert!(read(cx, &page, |p| p.show_arrivals));
+
+        // パッチ：作品がわかれば、その作品の欄を開いて調べる
+        let choice = ArrivalChoice::Patch {
+            source: source.clone(),
+            path: Some(house.clone()),
+        };
+        act(cx, w, &page, |p, window, cx| p.take_arrival(choice, window, cx));
+        let (open, panel) = read(cx, &page, |p| p.patch.clone()).expect("パッチの欄");
+        assert_eq!(open, house);
+        wait_until(cx, &panel, |p| !p.busy());
+        assert!(read(cx, &page, |p| !p.show_arrivals && p.patch_source.is_none()));
+        assert_eq!(std::fs::read_to_string(Path::new(&house).join("Game.exe")).unwrap(), "x");
+
+        // わからなければ、一覧で「パッチ」を押した作品に使う
+        let choice = ArrivalChoice::Patch { source, path: None };
+        act(cx, w, &page, |p, window, cx| p.take_arrival(choice, window, cx));
+        assert!(read(cx, &page, |p| p.patch.is_none() && p.patch_source.is_some()));
+        let garden = path_of(cx, &page, GARDEN);
+        act(cx, w, &page, |p, window, cx| p.toggle_patch(garden.clone(), window, cx));
+        let (open, panel) = read(cx, &page, |p| p.patch.clone()).expect("パッチの欄");
+        assert_eq!(open, garden);
+        wait_until(cx, &panel, |p| !p.busy());
+        assert!(read(cx, &page, |p| p.patch_source.is_none()));
+
+        // 新しく取り込む：「作品を取り込む」の欄を開き、名前から読んで入れておく
+        let new = games.parent().unwrap().join("dl").join("RJ01000099 架空の塔 v1.0");
+        write(&new.join("Game.exe"), "x");
+        let choice = ArrivalChoice::New(new.to_string_lossy().into_owned());
+        act(cx, w, &page, |p, window, cx| p.take_arrival(choice, window, cx));
+        let panel = read(cx, &page, |p| p.add.as_ref().map(|(a, _)| a.clone())).expect("取り込む欄");
+        wait_until(cx, &panel, |p| p.new_name().is_some());
+        assert_eq!(read(cx, &panel, |p| p.new_name()).as_deref(), Some("RJ01000099 架空の塔 v1.0"));
+        assert!(new.exists() && !games.join("RJ01000099 架空の塔 v1.0").exists());
     }
 
     #[gpui_kit::test]

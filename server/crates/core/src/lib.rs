@@ -2,6 +2,7 @@
 // 画面・HTTP・App の状態は持たない（それは crates/bin）。Linux でもテストする（CI の core）。
 // 答えが Windows と変わりうるテスト（並び・短い名前・文字コード・ごみ箱・プロセス）は #[cfg(windows)] にしてある
 
+pub mod arrivals;
 pub mod bookmark_file;
 pub mod covers;
 pub mod dedupe;

@@ -22,26 +22,31 @@ pub fn pick_folder(title: &str) -> Result<Option<String>, ApiError> {
 pub enum FileKind {
     /// すべてのファイル
     Any,
-    /// アーカイブ（zip・7z・rar）。ダウンロードのフォルダから開く
+    /// アーカイブ（zip・7z・rar）。設定の落とし先（なければダウンロードのフォルダ）から開く
     Archive,
 }
 
-/// ファイルを選ぶ窓の種類と、最初に開く場所（アーカイブはダウンロードのフォルダ）
-fn file_pick_of(kind: FileKind) -> (Pick, Option<PathBuf>) {
+/// Windows のダウンロードのフォルダ（ユーザーのフォルダの Downloads。なければ None）
+pub fn downloads_dir() -> Option<PathBuf> {
+    platform::ui::profile_dir().map(|p| p.join("Downloads")).filter(|p| p.is_dir())
+}
+
+/// ファイルを選ぶ窓の種類と、最初に開く場所（アーカイブは、落とし先 arrival_dirs の 1 つ目か、ダウンロードのフォルダ）
+fn file_pick_of(kind: FileKind, arrival_dirs: &[String]) -> (Pick, Option<PathBuf>) {
     let all = ("すべてのファイル".to_string(), "*.*".to_string());
     match kind {
         FileKind::Archive => {
-            let dl = platform::ui::profile_dir().map(|p| p.join("Downloads")).filter(|p| p.is_dir());
+            let first = arrival_dirs.iter().map(PathBuf::from).find(|d| d.is_dir()).or_else(downloads_dir);
             let filters = vec![("アーカイブ（zip・7z・rar）".to_string(), "*.zip;*.7z;*.rar".to_string()), all];
-            (Pick::File { filters }, dl)
+            (Pick::File { filters }, first)
         }
         FileKind::Any => (Pick::File { filters: vec![all] }, None),
     }
 }
 
-/// ファイルを選ぶ窓を出す。答えは選んだファイル（やめたら None）
-pub fn pick_file(title: &str, kind: FileKind) -> Result<Option<String>, ApiError> {
-    let (pick_kind, folder) = file_pick_of(kind);
+/// ファイルを選ぶ窓を出す。答えは選んだファイル（やめたら None）。arrival_dirs は設定の落とし先
+pub fn pick_file(title: &str, kind: FileKind, arrival_dirs: &[String]) -> Result<Option<String>, ApiError> {
+    let (pick_kind, folder) = file_pick_of(kind, arrival_dirs);
     platform::ui::pick(pick_kind, title.to_string(), folder, LAUNCHER_NAME).map_err(ApiError::Bug)
 }
 
@@ -176,7 +181,7 @@ mod tests {
 
     #[test]
     fn file_kinds() {
-        let (k, dir) = file_pick_of(FileKind::Archive);
+        let (k, dir) = file_pick_of(FileKind::Archive, &[]);
         let Pick::File { filters } = k else { panic!() };
         assert_eq!(
             filters[0],
@@ -184,7 +189,12 @@ mod tests {
         );
         assert_eq!(filters[1].1, "*.*");
         assert!(dir.is_none_or(|d| d.ends_with("Downloads")));
-        let (k, dir) = file_pick_of(FileKind::Any);
+        // 落とし先があれば、そこから（つながっていないものは飛ばす）
+        let here = crate::testutil::temp_dir("shell-drop").to_string_lossy().into_owned();
+        let (_, dir) = file_pick_of(FileKind::Archive, &[format!("{here}-ない"), here.clone()]);
+        assert_eq!(dir, Some(PathBuf::from(&here)));
+        let _ = std::fs::remove_dir_all(&here);
+        let (k, dir) = file_pick_of(FileKind::Any, &["C:\\架空".into()]);
         let Pick::File { filters } = k else { panic!() };
         assert_eq!(filters, vec![("すべてのファイル".to_string(), "*.*".to_string())]);
         assert!(dir.is_none());

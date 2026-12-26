@@ -21,6 +21,8 @@ pub const THRESHOLD_RANGE: (f64, f64) = (0.3, 0.95);
 pub struct Settings {
     pub sources: Vec<String>,
     pub game_dirs: Vec<String>,
+    /// 落とし先（「届いたもの」で見るフォルダ。空なら見ない）
+    pub arrival_dirs: Vec<String>,
     pub depth: i32,
     pub threshold: f64,
     pub bookmark_folder: String,
@@ -146,6 +148,7 @@ pub fn to_dto(raw: &Value) -> Result<Settings, ApiError> {
     Ok(Settings {
         sources: string_list(get("Sources")),
         game_dirs: string_list(get("GameDirs")),
+        arrival_dirs: string_list(get("ArrivalDirs")),
         depth,
         threshold,
         bookmark_folder: get("BookmarkFolder").map(ps_string).unwrap_or_default(),

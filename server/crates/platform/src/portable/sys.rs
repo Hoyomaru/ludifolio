@@ -141,6 +141,11 @@ pub fn drive_is_fixed(_root: &str) -> bool {
     true
 }
 
+/// 書いている途中かはわからないので、いつも違うとみなす
+pub fn being_written(_path: &str) -> bool {
+    false
+}
+
 /// ごみ箱は使えない（消してしまわないよう、失敗にする）
 pub fn recycle(_path: &str) -> Result<(), String> {
     Err("この OS ではごみ箱へ送れません".into())

@@ -225,6 +225,19 @@ pub fn drive_is_fixed(root: &str) -> bool {
     unsafe { GetDriveTypeW(w.as_ptr()) == DRIVE_FIXED }
 }
 
+/// ほかのアプリが書いている途中のファイルか（書く形で開かれている間は、書くのを断る形では開けない）。
+/// 消す・名前を変えるのは許す形で開き、すぐ閉じる（落としているアプリのじゃまをしない）
+pub fn being_written(path: &str) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARE_READ_AND_DELETE: u32 = 1 | 4;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(SHARE_READ_AND_DELETE)
+        .open(path)
+        .is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
+}
+
 /// ごみ箱へ送る（SHFileOperation。FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING。owned-dedupe.ps1 の OwnedRecycle.Send）。
 /// ごみ箱に入らない（大きすぎる・ごみ箱を切ってある）ときは Windows が知らせる。取り消した・失敗したときは理由を返す
 pub fn recycle(path: &str) -> Result<(), String> {
@@ -586,6 +599,21 @@ pub fn process_name(pid: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_open_for_writing_is_being_written() {
+        let p = std::env::temp_dir().join(format!("owned-web-test-writing-{}", std::process::id()));
+        let f = std::fs::File::create(&p).unwrap();
+        let path = p.to_string_lossy().into_owned();
+        assert!(being_written(&path));
+        drop(f);
+        assert!(!being_written(&path));
+        // 読んでいるだけなら、途中ではない
+        let _r = std::fs::File::open(&p).unwrap();
+        assert!(!being_written(&path));
+        assert!(!being_written(&format!("{path}-ない")));
+        let _ = std::fs::remove_file(&p);
+    }
 
     #[test]
     fn mutex_is_exclusive_across_handles() {

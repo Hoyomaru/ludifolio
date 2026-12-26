@@ -24,6 +24,8 @@ use std::sync::MutexGuard;
 pub struct ReadyPatch {
     id: String,
     name: String,
+    /// 選んだアーカイブか、展開したフォルダ
+    source: String,
     plan: PatchPlan,
     /// 展開した作業用のフォルダ（フォルダを選んだときはなし）
     temp: Option<String>,
@@ -107,6 +109,7 @@ pub fn start_patch_look(app: &App, path: &str, source: &str, password: Password)
                 let mut p = ReadyPatch {
                     id: crate::web::hex(&crate::web::random_bytes::<6>()),
                     name: leaf(&source).to_string(),
+                    source: source.clone(),
                     plan: PatchPlan::default(),
                     temp: None,
                 };
@@ -212,6 +215,7 @@ pub fn start_patch_apply(app: &App, id: &str) -> Result<JobId<PatchDone>, ApiErr
                 })?;
                 ctx.keep((
                     p.plan.target.clone(),
+                    p.source.clone(),
                     PatchDone {
                         name: p.name.clone(),
                         overwritten: r.overwritten,
@@ -225,10 +229,11 @@ pub fn start_patch_apply(app: &App, id: &str) -> Result<JobId<PatchDone>, ApiErr
 }
 
 fn finish_apply(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, ApiError> {
-    let (target, r) = *payload
-        .and_then(|p| p.0.downcast::<(String, PatchDone)>().ok())
+    let (target, source, r) = *payload
+        .and_then(|p| p.0.downcast::<(String, String, PatchDone)>().ok())
         .ok_or_else(|| ApiError::Bug("パッチを当てた結果がありません".into()))?;
     rescan(app, &target);
+    crate::arrivals::mark_done(app, &source);
     Ok(r.into_value())
 }
 

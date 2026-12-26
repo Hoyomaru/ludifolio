@@ -2,6 +2,7 @@
 // HTTP の部品は持たない（受け口は crates/http）。中身（判定など）は crates/core
 
 pub mod args;
+pub mod arrivals;
 pub mod bookmark_tools;
 pub mod changes;
 pub mod check;

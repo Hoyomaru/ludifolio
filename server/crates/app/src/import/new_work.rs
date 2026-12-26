@@ -32,7 +32,8 @@ pub struct NewWorkGuess {
     pub source_is_archive: bool,
 }
 
-/// アーカイブ（か展開したフォルダ）の名前から、番号・作品名・版を読む。気になるリストにある番号なら、作品名はそこから
+/// アーカイブ（か展開したフォルダ）の名前から、番号・作品名・版を読む。気になるリストにある番号なら、作品名はそこから。
+/// 落とし先の中のフォルダに入っているアーカイブで、番号や版がフォルダの名前にだけあれば、そちらから読む
 pub fn guess_new_work(app: &App, source: &str) -> Result<NewWorkGuess, ApiError> {
     let source = source.trim().trim_end_matches(SEP);
     let is_archive = Path::new(source).is_file();
@@ -41,7 +42,19 @@ pub fn guess_new_work(app: &App, source: &str) -> Result<NewWorkGuess, ApiError>
     } else {
         leaf(source).to_string()
     };
-    let code = identify::work_code(&name);
+    let mut version = folder_version(&name);
+    let mut code = identify::work_code(&name);
+    let mut name = name;
+    if is_archive && (code.is_empty() || version.is_empty()) {
+        let folder = crate::arrivals::folder_name(app, source);
+        if version.is_empty() {
+            version = folder_version(&folder);
+        }
+        let in_folder = identify::work_code(&folder);
+        if code.is_empty() && !in_folder.is_empty() {
+            (code, name) = (in_folder, folder);
+        }
+    }
     let wished = crate::check::results(app)
         .into_iter()
         .flatten()
@@ -54,7 +67,7 @@ pub fn guess_new_work(app: &App, source: &str) -> Result<NewWorkGuess, ApiError>
     };
     Ok(NewWorkGuess {
         title: wished.unwrap_or_else(from_name),
-        version: folder_version(&name),
+        version,
         source_is_archive: is_archive,
         code,
     })
@@ -297,6 +310,7 @@ impl JobResult for WorkAdded {}
 struct Output {
     added: WorkAdded,
     code: String,
+    source: String,
     item: library::Item,
 }
 
@@ -378,6 +392,7 @@ pub fn start_new_work(app: &App, w: &NewWork, choice: NewWorkChoice) -> Result<J
                 ctx.keep(Output {
                     added,
                     code: p.code,
+                    source: p.source,
                     item,
                 });
                 Ok(Value::Null)
@@ -396,6 +411,7 @@ fn finish(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, ApiErr
             .notes
             .push("ライブラリに足せませんでした。ライブラリの「集め直す」で出ます。".into());
     }
+    crate::arrivals::mark_done(app, &out.source);
     crate::check::mark_owned(app, &out.code, &out.added.path);
     crate::check::clear_candidates(app);
     Ok(out.added.into_value())

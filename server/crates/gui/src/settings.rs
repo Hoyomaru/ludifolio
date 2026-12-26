@@ -43,11 +43,12 @@ pub struct SettingsPage {
     _subs: Vec<Subscription>,
 }
 
-/// パスの一覧の欄（気になるリスト・ゲームフォルダ）
+/// パスの一覧の欄（気になるリスト・ゲームフォルダ・落とし先）
 #[derive(Clone, Copy, PartialEq)]
 enum ListKey {
     Sources,
     GameDirs,
+    ArrivalDirs,
 }
 
 impl ListKey {
@@ -56,6 +57,7 @@ impl ListKey {
         match self {
             ListKey::Sources => "sources",
             ListKey::GameDirs => "gameDirs",
+            ListKey::ArrivalDirs => "arrivalDirs",
         }
     }
 
@@ -63,6 +65,7 @@ impl ListKey {
         match self {
             ListKey::Sources => &s.sources,
             ListKey::GameDirs => &s.game_dirs,
+            ListKey::ArrivalDirs => &s.arrival_dirs,
         }
     }
 
@@ -75,6 +78,10 @@ impl ListKey {
             },
             ListKey::GameDirs => SettingsPatch {
                 game_dirs: Some(list),
+                ..Default::default()
+            },
+            ListKey::ArrivalDirs => SettingsPatch {
+                arrival_dirs: Some(list),
                 ..Default::default()
             },
         }
@@ -556,6 +563,42 @@ impl SettingsPage {
             )
     }
 
+    fn arrival_dirs_card(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
+        let downloads = ludifolio_app::shell::downloads_dir()
+            .map(|d| d.to_string_lossy().into_owned())
+            .filter(|d| !s.arrival_dirs.iter().any(|x| x.to_lowercase() == d.to_lowercase()));
+        ui::card("落とし先")
+            .child(ui::help(
+                "ブラウザやダウンロードのソフトが、アーカイブを置くフォルダです。選ぶと、落とし終えたものがライブラリの「届いたもの」に並びます。いくつでも足せます（中のフォルダも 2 階層下まで見ます）。",
+            ))
+            .child(self.path_list(
+                ListKey::ArrivalDirs,
+                &s.arrival_dirs,
+                "まだありません。「届いたもの」を使わないなら、このままでかまいません。",
+                cx,
+            ))
+            .child(
+                ui::buttons()
+                    .child(Button::new("pick-arrival-dir").label("フォルダを選んで足す…").on_click(
+                        cx.listener(|this, _, window, cx| this.pick_and_add(true, "落とし先を選ぶ", ListKey::ArrivalDirs, window, cx)),
+                    ))
+                    .when_some(downloads, |b, dir| {
+                        b.child(Button::new("add-downloads").label("「ダウンロード」を足す").on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                let dir = dir.clone();
+                                this.save(
+                                    move |cur| ListKey::ArrivalDirs.patch(model::with_added(&cur.arrival_dirs, &dir)),
+                                    "足しました",
+                                    &[],
+                                    window,
+                                    cx,
+                                );
+                            },
+                        )))
+                    }),
+            )
+    }
+
     fn number_field(label: &'static str, help: &'static str, input: &Entity<InputState>, error: Option<&String>) -> impl IntoElement {
         div()
             .flex()
@@ -662,6 +705,7 @@ impl Render for SettingsPage {
             .child(self.sources_card(&s, cx))
             .child(self.folder_card(&s))
             .child(self.game_dirs_card(&s, cx))
+            .child(self.arrival_dirs_card(&s, cx))
             .child(self.judge_card())
             .child(self.version_card(cx))
             .when_some(self.status.clone(), |d, (text, ok)| d.child(ui::status_line(text, ok)))

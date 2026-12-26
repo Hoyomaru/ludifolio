@@ -51,6 +51,7 @@ Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした
 | 画面 | `gui/src/` | `app/src/` | `core/src/` |
 |---|---|---|---|
 | ライブラリ | `library.rs`・`library_model.rs`・`covers.rs`（表紙をメモリーに持つ数） | `library.rs` | `library/` |
+| 　届いたもの | `arrivals.rs`（取り込みは下の欄と「更新」に渡す） | `arrivals.rs` | `arrivals.rs` |
 | 　作品を取り込む | `add_work.rs` | `import/new_work.rs`・`import/expand.rs`（展開） | `rename.rs`（名前） |
 | 　パッチ | `patch.rs` | `import/patch.rs` | `patching.rs` |
 | 　セーブ | `saves.rs`（「重なった作品」でも使う） | `tools/saves.rs` | `dedupe/saves.rs`・`dedupe/restore.rs` |
@@ -65,7 +66,7 @@ Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした
 - どの画面でも使う部品：`ui.rs`（見出し・枠・知らせ）、`job.rs`（裏の処理の進み具合と「やめる」）、`bookmark_ops.rs`（ブックマークを書き換える流れ・Edge の手順）、`testkit.rs`（画面のテストの部品）
 - `gui` のファイルの名前を `bookmarks…` で始めないでください。`.gitignore` の `Bookmarks*` に当たって、git に入りません（`repo_files.rs` が確かめます）
 - 裏の処理を足すときは、結果の型（`JobResult` を付けた struct）を作り、`app.jobs.start_for::<型>` で始めて `JobId<型>` を返します。画面は `job::start_with` で、型のまま受け取ります
-- app の操作は 1 つずつ順に動くので、その中でネットに尋ねません。時間のかかることは裏の処理にします（新しい版の知らせは、`gui` の `api.rs` の `check_version_now` が裏のスレッドで尋ねます）
+- app の操作は 1 つずつ順に動くので、その中でネットに尋ねません。時間のかかることは裏の処理にします（新しい版の知らせは、`gui` の `api.rs` の `check_version_now` が裏のスレッドで尋ねます。「届いたもの」の落とし先は、`api.rs` の `arrivals` が操作の順番の外で見ます）
 
 ### 拡張機能（`extension/`）
 
@@ -100,7 +101,7 @@ Edge の拡張機能「Ludifolio」の元です。WXT で組み立て、`npm run
 | `CHANGELOG.md` | 版ごとの変わったこと。Release の説明はここから作る（[版を出す](#版を出す)） |
 | `CONTRIBUTING.md` | この手引き |
 | `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`）。Release の ZIP にも入れる |
-| `docs/images/` | README と docs の画像。`banner.png` は README の頭のバナー、`logo.svg` はロゴの元。画面の画像は、作品名・表紙・番号をすべて作り物で撮り、名前に版を入れる（撮り方は `.agents/skills/screenshot`）。`main-*.png` は「ライブラリ」、`extension-install-*.png`・`extension-reload-*.png` は Edge の拡張機能の画面 |
+| `docs/images/` | README と docs の画像。`banner.png` は README の頭のバナー、`logo.svg` はロゴの元。画面の画像は、作品名・表紙・番号をすべて作り物で撮り、名前に版を入れる（撮り方は `.agents/skills/screenshot`）。`main-*.png` は「ライブラリ」、`arrivals-*.png` はその「届いたもの」の欄、`extension-install-*.png`・`extension-reload-*.png` は Edge の拡張機能の画面 |
 | `docs/_config.yml`・`docs/favicon.ico` | GitHub Pages（https://hoyomaru.github.io/ludifolio/）の設定とタブのアイコン。Pages は main の `docs/` をそのまま公開する（`docs/dev` は除く） |
 | `docs/dev/` | 開発の経緯（`history.md`）と、AI に作業を頼むときの例（`prompts.md`）。Pages と ZIP には載せない |
 | `AGENTS.md`・`CLAUDE.md` | AI のエージェントの手引き。中身は `AGENTS.md` にあり、`CLAUDE.md` は Claude Code がそれを読むための 1 行だけ |

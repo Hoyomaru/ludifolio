@@ -6,7 +6,9 @@ pub use ludifolio_core::settings::*;
 
 use crate::fsx;
 use crate::server::{ApiError, App};
+use crate::title::ci_eq;
 use crate::values::set_ci;
+use ludifolio_core::pathsep::SEP;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -30,6 +32,7 @@ pub fn current(app: &App) -> Result<Settings, ApiError> {
 pub struct SettingsPatch {
     pub sources: Option<Vec<String>>,
     pub game_dirs: Option<Vec<String>>,
+    pub arrival_dirs: Option<Vec<String>>,
     pub depth: Option<i32>,
     pub threshold: Option<f64>,
     pub bookmark_folder: Option<String>,
@@ -73,6 +76,18 @@ pub fn update(app: &App, p: &SettingsPatch) -> Result<Settings, ApiError> {
     }
     if let Some(v) = &p.game_dirs {
         set_ci(o, "GameDirs", json!(rooted(clean_list(&json!(v)), "ゲームフォルダ")?));
+    }
+    if let Some(v) = &p.arrival_dirs {
+        let list = rooted(clean_list(&json!(v)), "落とし先")?;
+        // ゲームフォルダの中のアーカイブは、持っている作品（届いたものではない）
+        let games = to_dto(&Value::Object(o.clone()))?.game_dirs;
+        let same = |a: &str, b: &str| ci_eq(a.trim_end_matches(SEP), b.trim_end_matches(SEP));
+        if let Some(d) = list.iter().find(|d| games.iter().any(|g| same(g, d))) {
+            return Err(ApiError::User(format!(
+                "ゲームフォルダそのものは、落とし先に選べません（{d}）。落としたアーカイブを置く、別のフォルダを選んでください。"
+            )));
+        }
+        set_ci(o, "ArrivalDirs", json!(list));
     }
     if let Some(v) = &p.bookmark_folder {
         set_ci(o, "BookmarkFolder", json!(v));

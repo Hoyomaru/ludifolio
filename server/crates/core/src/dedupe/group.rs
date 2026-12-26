@@ -24,6 +24,7 @@ static STORE_HEAD_RE: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 static PATCH_NAME_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_regex(crate::patterns::PATCH_NAME));
+static EXTRA_NAME_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_regex(crate::patterns::EXTRA_NAME));
 static SPLIT_ARCHIVE_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_regex(crate::patterns::SPLIT_ARCHIVE));
 static WORK_EDITION_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(crate::patterns::WORK_EDITION).unwrap());
 static TRIAL_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_regex(crate::patterns::TRIAL));
@@ -46,6 +47,16 @@ pub fn work_name_key(name: &str) -> String {
 /// ゲーム本体ではないもの（パッチ・翻訳・特典・アップデート・サントラなど）か
 pub fn is_patch_name(name: &str) -> bool {
     ci_is_match(&PATCH_NAME_RE, name)
+}
+
+/// 特典・サントラなど、作品に当てるものでないものだけか（パッチの語もあれば偽）
+pub fn is_extra_name(name: &str) -> bool {
+    ci_is_match(&EXTRA_NAME_RE, name) && !is_patch_name(&crate::title::ci_replace(&EXTRA_NAME_RE, name, " "))
+}
+
+/// パッチの名前から、パッチ・翻訳などの語を外したもの（どの作品のパッチかを、名前で探すため）
+pub fn without_patch_words(name: &str) -> String {
+    crate::title::ci_replace(&PATCH_NAME_RE, name, " ").trim().to_string()
 }
 
 /// 版の種類の印（見つかった語を小文字・重なりなし・並べ替えて「,」でつないだもの。Get-WorkEdition）。なければ空

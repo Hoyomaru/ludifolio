@@ -43,6 +43,8 @@ pub struct Paths {
     pub library_notes: PathBuf,
     /// Ludifolio 自身の新しい版を知らせる状態（確かめてよいか・最後に確かめた時と版・前に動いた版）
     pub version_check: PathBuf,
+    /// 「届いたもの」に出さないもの
+    pub arrivals: PathBuf,
 }
 
 /// Edge で「展開して読み込み」する拡張機能のフォルダ。
@@ -73,6 +75,7 @@ impl Paths {
             library: data_dir.join("library.json"),
             library_notes: data_dir.join("library-notes.json"),
             version_check: data_dir.join("update-check.json"),
+            arrivals: data_dir.join("arrivals.json"),
             data_dir,
         }
     }
@@ -154,6 +157,8 @@ pub struct App {
     pub preview_saves: Mutex<crate::import::PreviewSaves>,
     /// 下見が済み、当てるのを待っているパッチ
     pub patch: Mutex<Option<crate::import::ReadyPatch>>,
+    /// 届いたもの（落とし先を前に見たときの様子・「あとで」）
+    arrivals: Mutex<crate::arrivals::ArrivalState>,
     finishers: HashMap<&'static str, Finisher>,
 }
 
@@ -189,6 +194,7 @@ impl App {
             plans: Mutex::default(),
             preview_saves: Mutex::default(),
             patch: Mutex::default(),
+            arrivals: Mutex::default(),
             finishers: HashMap::new(),
         };
         crate::check::register_finishers(&mut app);
@@ -251,6 +257,10 @@ impl App {
 
     pub fn updates(&self) -> MutexGuard<'_, crate::updates::UpdatesState> {
         guard(&self.updates)
+    }
+
+    pub fn arrivals(&self) -> MutexGuard<'_, crate::arrivals::ArrivalState> {
+        guard(&self.arrivals)
     }
 
     /// 裏の処理の種類（kind）に後始末を足す（各ファイルの register_finishers から）

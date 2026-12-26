@@ -160,10 +160,16 @@ export const cmpStr = (a: string, b: string): number => (a === b ? 0 : a < b ? -
 // { date: 'YYYY-MM-DD', version: '1.0.3' | null } の配列（新しい順）にする。
 // 版の番号は、更新内容の文章に「Ver1.0.3に更新」「バージョンを1.0.0から1.0.1へ」のように書いてあるときだけ読める
 const REV_VER_RE = /(?:\bver(?:sion)?\.?\s*|バージョン\s*(?:を|が|は)?\s*)(\d+(?:\.\d+)+)|(\d+(?:\.\d+)+)\s*(?:へ|に)\s*(?:更新|アップデート|変更)/gi;
+// DLsite の API（fetchRevision）の答えの 1 件。content_update_type は更新の種類
+// （不具合修正・内容追加・誤字脱字修正・内容一部削除・価格改定・その他。いくつか付くこともある）
+export interface RevisionItem { release_date?: string; info?: string; content_update_type?: string[] }
+// 値段だけの更新か（中身は変わらないので、版の日として数えない）
+const priceOnly = (types: unknown): boolean => Array.isArray(types) && types.length > 0 && types.every(t => t === '価格改定');
 // list は DLsite の API の list のまま
-export function parseRevisions(list: { release_date?: string; info?: string }[] | null | undefined): ApfRevision[] {
+export function parseRevisions(list: RevisionItem[] | null | undefined): ApfRevision[] {
   const out: ApfRevision[] = [];
   for (const r of list || []) {
+    if (priceOnly(r.content_update_type)) continue;
     const m = String(r.release_date || '').match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
     const date = m && ymd(m[1], m[2], m[3]);
     if (!date) continue;
@@ -344,6 +350,14 @@ export function compareLocal(local: string, latest: ApfThreadInfo | null, revs: 
   const ld = revDateOf(Object.assign({ posted: 0 }, l), revs);
   const rd = latest.revDate ?? revDateOf(latest, revs);
   return ld && rd && ld !== '0000-00-00' ? sign(cmpStr(rd, ld)) : 'unknown';
+}
+
+// 比べるために DLsite の更新情報がほしい作品か（revs は今ある更新情報）：バージョン番号と日付版のスレッドが混ざっているか、
+// 手元の版と最新の版の種類が違って（バージョン番号と日付版）、今あるものでは比べられないとき
+export function needsRevisions(code: string, rk: ApfRanked, local: string, revs: ApfRevision[] | null = null): boolean {
+  if (isStoreCode(code)) return false;   // 更新情報があるのは、DLsite の作品だけ
+  if (rk.mixed) return true;
+  return !!parseLocalVersion(local) && !!rk.latest && tier(rk.latest) > 0 && compareLocal(local, rk.latest, revs) === 'unknown';
 }
 
 // DLsite 以外のお店の番号の形か（「Steam 1234560」など。頭は Ludifolio の stores.rs の STORE_PREFIXES と同じ）。

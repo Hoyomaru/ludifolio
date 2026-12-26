@@ -244,6 +244,12 @@ test('DLsite の更新情報の読み取り', () => {
   ]);
 });
 
+test('DLsite の更新情報のうち、値段だけの更新は版の日として数えない', () => {
+  const r = (day, types) => ({ release_date: `2026年10月${day}日`, info: '', ...(types ? { content_update_type: types } : {}) });
+  const revs = apf.parseRevisions([r('09', ['価格改定']), r('08', ['価格改定', '不具合修正']), r('07', ['その他']), r('06', []), r('05')]);
+  assert.deepEqual(revs.map(x => x.date), ['2026-10-08', '2026-10-07', '2026-10-06', '2026-10-05']);
+});
+
 test('バージョン番号と日付版を DLsite の更新情報で比べる', () => {
   const ts = s => Date.parse(s + 'T12:00:00') / 1000;
   const revs = [
@@ -307,6 +313,25 @@ test('手元の版と最新の比べ方', () => {
   assert.equal(apf.compareLocal('1.0.2', lt, revs), 'newer');
   assert.equal(apf.compareLocal('1.0.3', lt, revs), 'same');
   assert.equal(apf.compareLocal('1.0.2', apf.rankThreads([T('RJ01 Game Ver26.10.03')]).latest), 'unknown');
+});
+
+test('比べるために DLsite の更新情報がほしい作品', () => {
+  const need = (titles, local, revs = null, code = 'RJ01234567') => apf.needsRevisions(code, apf.rankThreads(titles.map(t => T(t)), revs), local, revs);
+  // 手元の版と最新の版の種類が違う（どちら向きでも）
+  assert.ok(need(['Game Ver26.10.03'], '1.0.2'));
+  assert.ok(need(['Game v1.0.3'], '2026-10-03'));
+  // 今ある更新情報で比べられるなら、要らない
+  const revs = [{ date: '2026-10-03', version: '1.0.3' }, { date: '2026-09-26', version: '1.0.2' }];
+  assert.ok(!need(['Game Ver26.10.03'], '1.0.2', revs));
+  // 種類が同じ・手元の版がわからない・最新に版の表記がない・見つからない
+  assert.ok(!need(['Game v1.2'], '1.0'));
+  assert.ok(!need(['Game Ver26.10.03'], ''));
+  assert.ok(!need(['Game English'], '1.0'));
+  assert.ok(!need([], '1.0'));
+  // スレッドに両方が混ざっていれば、手元の版がなくても
+  assert.ok(need(['Game v1.0', 'Game Ver26.10.03'], ''));
+  // DLsite の作品だけ
+  assert.ok(!need(['Game Ver26.10.03'], '1.0.2', null, 'Steam 1234560'));
 });
 
 test('Ludifolio から渡される持っている作品のリスト', () => {

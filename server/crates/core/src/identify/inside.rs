@@ -228,17 +228,17 @@ pub fn inner_game_title(path: &str) -> String {
             return t;
         }
     }
-    for d in platform::sys::find_names(path, "*_Data", true) {
-        let p = base.join(&d).join("app.info");
-        if p.is_file()
-            && let Some(l) = read_all_lines(&p, 65001)
-            && l.len() >= 2
-            && !l[1].trim().is_empty()
-        {
-            return l[1].trim().to_string();
-        }
-    }
-    String::new()
+    unity_app_info(path).map(|(_, product)| product).unwrap_or_default()
+}
+
+/// Unity の作品の、*_Data\app.info に書いてある会社名（1 行目。空のこともある）と作品名（2 行目）。なければ None
+pub fn unity_app_info(path: &str) -> Option<(String, String)> {
+    platform::sys::find_names(path, "*_Data", true).iter().find_map(|d| {
+        let p = Path::new(path).join(d).join("app.info");
+        let l = p.is_file().then(|| read_all_lines(&p, 65001)).flatten()?;
+        let product = l.get(1)?.trim();
+        (!product.is_empty()).then(|| (l[0].trim().to_string(), product.to_string()))
+    })
 }
 
 /// テキストファイルを、文字コードを見分けて読む（Read-TextAnyEncoding）：BOM があればそれ、UTF-8 として正しければ UTF-8、ほかは Shift_JIS

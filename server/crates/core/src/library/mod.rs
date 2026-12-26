@@ -11,7 +11,7 @@ pub use launch::*;
 pub use notes::*;
 pub use view::*;
 
-use crate::dedupe::{self};
+use crate::dedupe::{self, SaveInfo, UserDirs};
 use crate::fsx;
 use crate::identify::{work_code, work_units};
 use crate::owned::{Candidates, leaf};
@@ -83,7 +83,29 @@ pub struct Item {
     /// まだ数えていなければ -1
     pub size: i64,
     pub modified: Option<NaiveDateTime>,
+    /// 作品のフォルダの中のセーブ
     pub saves: Option<ItemSaves>,
+    /// ゲームのフォルダの外（AppData）の保存先。エンジンの決まりから割り出せた作品だけ
+    pub outside: Option<ItemOutside>,
+}
+
+/// ゲームのフォルダの外の保存先と、そこにあるセーブ
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemOutside {
+    pub engine: String,
+    /// 「%LOCALLOW%\会社名\作品名」の形
+    pub at: String,
+    pub saves: Option<ItemSaves>,
+}
+
+impl From<SaveInfo> for ItemSaves {
+    fn from(s: SaveInfo) -> ItemSaves {
+        ItemSaves {
+            count: s.count as i64,
+            bytes: i64::try_from(s.bytes).unwrap_or(i64::MAX),
+            latest: s.latest.map(to_local),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -138,6 +160,7 @@ pub fn library_items(cands: &Candidates, game_dirs: &[String], owned: &[updates:
                 size: -1,
                 modified,
                 saves: None,
+                outside: None,
             }
         })
         .collect()
@@ -155,6 +178,7 @@ impl Item {
             is_archive: false,
             size: -1,
             saves: None,
+            outside: None,
             name,
             path,
         }
@@ -167,11 +191,12 @@ fn name_without_ext(path: &str) -> String {
     l.rfind('.').map_or(l, |i| &l[..i]).to_string()
 }
 
-/// 大きさとセーブを数えて埋める（4 つ同時に。OwnedScan.Many）
-pub fn set_scans(items: &mut [&mut Item]) {
+/// 大きさとセーブ（ゲームのフォルダの外のものも）を数えて埋める（4 つ同時に。OwnedScan.Many）
+pub fn set_scans(items: &mut [&mut Item], dirs: &UserDirs) {
     let paths: Vec<String> = items.iter().map(|i| i.path.clone()).collect();
     let next = AtomicUsize::new(0);
-    let results: Vec<std::sync::Mutex<Option<dedupe::Scan>>> = paths.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    type Found = (dedupe::Scan, Option<dedupe::OutsideSaves>);
+    let results: Vec<std::sync::Mutex<Option<Found>>> = paths.iter().map(|_| std::sync::Mutex::new(None)).collect();
     std::thread::scope(|sc| {
         for _ in 0..4.min(paths.len()) {
             sc.spawn(|| {
@@ -180,21 +205,22 @@ pub fn set_scans(items: &mut [&mut Item]) {
                     if i >= paths.len() {
                         break;
                     }
-                    let s = dedupe::scan_of(&paths[i]);
+                    let s = (dedupe::scan_of(&paths[i]), dedupe::outside_saves(&paths[i], dirs));
                     *results[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
                 }
             });
         }
     });
     for (it, r) in items.iter_mut().zip(results) {
-        let Some(scan) = r.into_inner().unwrap_or_else(|e| e.into_inner()) else {
+        let Some((scan, outside)) = r.into_inner().unwrap_or_else(|e| e.into_inner()) else {
             continue;
         };
         it.size = i64::try_from(scan.size).unwrap_or(i64::MAX);
-        it.saves = dedupe::save_info(&scan).map(|s| ItemSaves {
-            count: s.count as i64,
-            bytes: i64::try_from(s.bytes).unwrap_or(i64::MAX),
-            latest: s.latest.map(to_local),
+        it.saves = dedupe::save_info(&scan).map(ItemSaves::from);
+        it.outside = outside.map(|o| ItemOutside {
+            engine: o.engine.into(),
+            at: o.at,
+            saves: o.saves.map(ItemSaves::from),
         });
     }
 }
@@ -216,6 +242,23 @@ fn str_list(v: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn read_saves(v: &Value) -> Option<ItemSaves> {
+    let o = v.as_object().filter(|_| truthy(v))?;
+    let f = |name: &str| get_ci(o, name).cloned().unwrap_or(Value::Null);
+    Some(ItemSaves {
+        count: num_i64(&f("Count"), 0),
+        bytes: num_i64(&f("Bytes"), 0),
+        latest: parse_date(&f("Latest")),
+    })
+}
+
+fn saves_json(s: Option<&ItemSaves>) -> Value {
+    s.map_or(
+        Value::Null,
+        |s| json!({ "Count": s.count, "Bytes": s.bytes, "Latest": date_text(s.latest) }),
+    )
+}
+
 /// 目録（library.json）。ないときは空。壊れているときは、横に写しを残して空として読む。読めなければ Err
 pub fn read_catalog(path: &Path) -> Result<Catalog, crate::error::ReadError> {
     let Some(v) = read_saved(path)? else {
@@ -235,7 +278,7 @@ pub fn read_catalog(path: &Path) -> Result<Catalog, crate::error::ReadError> {
         if !truthy(&f("Path")) {
             continue;
         }
-        let saves = f("Saves");
+        let outside = f("Outside");
         cat.items.push(Item {
             path: ps_string(&f("Path")),
             name: ps_string(&f("Name")),
@@ -244,12 +287,14 @@ pub fn read_catalog(path: &Path) -> Result<Catalog, crate::error::ReadError> {
             is_archive: truthy(&f("IsArchive")),
             size: if f("Size").is_null() { -1 } else { num_i64(&f("Size"), -1) },
             modified: parse_date(&f("Modified")),
-            saves: saves.as_object().filter(|_| truthy(&saves)).map(|so| {
-                let sf = |name: &str| get_ci(so, name).cloned().unwrap_or(Value::Null);
-                ItemSaves {
-                    count: num_i64(&sf("Count"), 0),
-                    bytes: num_i64(&sf("Bytes"), 0),
-                    latest: parse_date(&sf("Latest")),
+            saves: read_saves(&f("Saves")),
+            // 4.8.0 までの目録にはない（集め直すと入る）
+            outside: outside.as_object().map(|oo| {
+                let of = |name: &str| get_ci(oo, name).cloned().unwrap_or(Value::Null);
+                ItemOutside {
+                    engine: ps_string(&of("Engine")),
+                    at: ps_string(&of("At")),
+                    saves: read_saves(&of("Saves")),
                 }
             }),
         });
@@ -265,7 +310,8 @@ pub fn save_catalog(path: &Path, c: &Catalog) -> std::io::Result<()> {
             json!({
                 "Path": i.path, "Name": i.name, "Code": i.code, "Version": i.version, "IsArchive": i.is_archive,
                 "Size": i.size, "Modified": date_text(i.modified),
-                "Saves": i.saves.as_ref().map(|s| json!({ "Count": s.count, "Bytes": s.bytes, "Latest": date_text(s.latest) })),
+                "Saves": saves_json(i.saves.as_ref()),
+                "Outside": i.outside.as_ref().map(|o| json!({ "Engine": o.engine, "At": o.at, "Saves": saves_json(o.saves.as_ref()) })),
             })
         })
         .collect();
@@ -492,6 +538,7 @@ mod tests {
             size: -1,
             modified: None,
             saves: None,
+            outside: None,
         }
     }
 
@@ -531,6 +578,11 @@ mod tests {
             count: 2,
             bytes: 10,
             latest: None,
+        });
+        it.outside = Some(ItemOutside {
+            engine: "Unity".into(),
+            at: r"%LOCALLOW%\架空の会社\作品".into(),
+            saves: it.saves.clone(),
         });
         let cat = Catalog {
             scanned_at: Some("2026-12-02T00:00:00".into()),

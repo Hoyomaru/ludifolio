@@ -68,7 +68,8 @@ impl Srv {
             ..Args::default()
         };
         args(&mut a);
-        let paths = Paths::new(repo_root(), data.to_path_buf());
+        let mut paths = Paths::new(repo_root(), data.to_path_buf());
+        paths.user_dirs = ludifolio_core::dedupe::UserDirs::under(&data.join("user"));
         let app = App::new(a, paths, PORT, TOKEN.to_string(), chrono::Local::now().naive_local());
         Srv {
             app: Arc::new(app),

@@ -181,6 +181,7 @@ mod tests {
             size: 10,
             modified: None,
             saves: None,
+            outside_saves: None,
             as_info: None,
             cover: None,
             mark: String::new(),

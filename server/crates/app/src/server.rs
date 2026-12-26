@@ -47,6 +47,8 @@ pub struct Paths {
     pub arrivals: PathBuf,
     /// Playnite のプラグインに渡す、ライブラリの写し
     pub playnite: PathBuf,
+    /// 利用者のフォルダ（AppData）。ゲームのフォルダの外のセーブを見る。exe が入れ、テストでは空（この PC のものを見ない）
+    pub user_dirs: ludifolio_core::dedupe::UserDirs,
 }
 
 /// Edge で「展開して読み込み」する拡張機能のフォルダ。
@@ -79,6 +81,7 @@ impl Paths {
             version_check: data_dir.join("update-check.json"),
             arrivals: data_dir.join("arrivals.json"),
             playnite: data_dir.join("playnite.json"),
+            user_dirs: Default::default(),
             data_dir,
         }
     }

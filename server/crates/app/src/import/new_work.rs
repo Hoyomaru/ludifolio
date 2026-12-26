@@ -327,6 +327,7 @@ pub fn start_new_work(app: &App, w: &NewWork, choice: NewWorkChoice) -> Result<J
     let p = plan(w, &s.game_dirs).map_err(ApiError::User)?;
     let no_recycle = app.args.no_recycle;
     let covers_dir = app.paths.covers.clone();
+    let user_dirs = app.paths.user_dirs.clone();
     let with_info = s.playnite_info;
     let fake_covers = library::fake_covers(app)?;
     app.jobs
@@ -375,7 +376,7 @@ pub fn start_new_work(app: &App, w: &NewWork, choice: NewWorkChoice) -> Result<J
                 }
                 ctx.message("大きさとセーブを数えています…");
                 let mut item = library::Item::of_folder(&new_path);
-                library::set_scans(&mut [&mut item]);
+                library::set_scans(&mut [&mut item], &user_dirs);
                 let key = covers::cover_key(&item.code, &item.name);
                 if choice.get_cover && !key.is_empty() {
                     ctx.message("お店から表紙を取っています…");

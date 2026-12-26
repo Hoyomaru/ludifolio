@@ -1,11 +1,11 @@
 // 重なった作品を片付ける処理のうち、ゲームの印・ゲームの本体の場所・セーブ探し（OwnedScan）・セーブを写す。
 // owned-dedupe.ps1 と、owned-identify.ps1 の Test-GameFolder から。組を作る・消すは mod.rs と group.rs にある。
 
-use super::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT};
+use super::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, is_user_dir_mark};
 use crate::fsx;
 use crate::pathsep::SEP;
 use crate::rename::{join, strip_prefix_ci};
-use crate::title::ci_is_match;
+use crate::title::{ci_eq, ci_is_match};
 use chrono::{DateTime, Local};
 use fancy_regex::Regex;
 use platform::sys;
@@ -51,8 +51,8 @@ pub fn is_save_file_name(name: &str) -> bool {
     ci_is_match(&SAVE_FILE_RE, name)
 }
 
-/// 直下のフォルダ（つなぎは除く）のパス。読めなければ空
-fn sub_dirs(dir: &str) -> Vec<(String, String)> {
+/// 直下のフォルダ（パス, 名前）。読めなければ空
+pub(super) fn sub_dirs(dir: &str) -> Vec<(String, String)> {
     let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
     rd.flatten()
         .filter_map(|e| {
@@ -125,8 +125,18 @@ impl Scan {
 }
 
 /// 大きさを数えるついでに、セーブらしいファイルを集める。つなぎの先は見ない。アーカイブ（ファイル）は大きさだけ。
-/// 開けない場所があれば unreadable に残して続ける（消す前に数えるときは、これがあれば消さない）
+/// 開けない場所があれば unreadable に残して続ける（消す前に数えるときは、これがあれば消さない）。
+/// 退避の中の %LOCALLOW% などのフォルダ（ゲームのフォルダの外のセーブ）は、中のものを全部セーブとみなす
 pub fn scan_of(path: &str) -> Scan {
+    scan(path, false, &[])
+}
+
+/// 中のファイルを全部セーブとみなして集める（ゲームのフォルダの外の、その作品の保存先）。直下の skip の名前のものは見ない
+pub(super) fn scan_all(path: &str, skip: &[&str]) -> Scan {
+    scan(path, true, skip)
+}
+
+fn scan(path: &str, all: bool, skip: &[&str]) -> Scan {
     let mut r = Scan::default();
     let p = Path::new(path);
     if p.is_file() {
@@ -141,7 +151,7 @@ pub fn scan_of(path: &str) -> Scan {
         return r;
     }
     // (場所, 中の相対パス, セーブのフォルダの中か)
-    let mut stack: Vec<(String, String, bool)> = vec![(path.to_string(), String::new(), false)];
+    let mut stack: Vec<(String, String, bool)> = vec![(path.to_string(), String::new(), all)];
     while let Some((dir, rel, in_save)) = stack.pop() {
         let Ok(rd) = fs::read_dir(&dir) else {
             r.cannot_read(&rel);
@@ -154,6 +164,9 @@ pub fn scan_of(path: &str) -> Scan {
                 break;
             };
             let name = e.file_name().to_string_lossy().into_owned();
+            if rel.is_empty() && skip.iter().any(|s| ci_eq(s, &name)) {
+                continue;
+            }
             let child_rel = if rel.is_empty() {
                 name.clone()
             } else {
@@ -166,7 +179,8 @@ pub fn scan_of(path: &str) -> Scan {
             let a = m.file_attributes();
             if a & FILE_ATTRIBUTE_DIRECTORY != 0 {
                 if a & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
-                    dirs.push((join(&dir, &name), child_rel, in_save || is_save_dir_name(&name)));
+                    let save = in_save || is_save_dir_name(&name) || (rel.is_empty() && is_user_dir_mark(&name));
+                    dirs.push((join(&dir, &name), child_rel, save));
                 }
                 continue;
             }

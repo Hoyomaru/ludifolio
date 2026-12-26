@@ -16,8 +16,8 @@ use ludifolio_app::server::{self, ApiError, App, BrokenCopy};
 use ludifolio_app::settings::{BrowserBookmarks, Settings, SettingsPatch};
 use ludifolio_app::shell::FileKind;
 use ludifolio_app::tools::{
-    Applied, CodeSet, DedupeCollected, DedupeDelete, DedupeDeleted, DedupeView, RemovePreview, RenameCollected, RenameSearched, RenameView,
-    RestorePreview, SaveBackupView, SavesBackedUp, SavesRestored, TitlesFetched, WorksRemoved,
+    Applied, CodeSet, DedupeCollected, DedupeDelete, DedupeDeleted, DedupeView, OutsideView, RemovePreview, RenameCollected,
+    RenameSearched, RenameView, RestorePreview, SaveBackupView, SavesBackedUp, SavesRestored, TitlesFetched, WorksRemoved,
 };
 use ludifolio_app::updates::{AsHandoff, NamePreview, Renamed, Undone, UpdatesView, WishArrival};
 use ludifolio_app::version_check::{Action, View};
@@ -407,6 +407,13 @@ impl Api {
     pub fn save_backups(&self) -> Result<Vec<SaveBackupView>, String> {
         self.run("退避したセーブを読む", false, |app| {
             Ok(ludifolio_app::tools::save_backups_view(app))
+        })
+    }
+
+    /// 作品の、ゲームのフォルダの外の保存先（割り出せなければ None）
+    pub fn outside_saves(&self, path: &str) -> Result<Option<OutsideView>, String> {
+        self.run("ゲームのフォルダの外のセーブを見る", false, |app| {
+            Ok(ludifolio_app::tools::outside_view(app, path))
         })
     }
 

@@ -1,6 +1,6 @@
 // ライブラリを画面に渡す形（GET /api/library の中身）。owned-library.ps1 と owned-web-library.ps1 から。
 
-use super::{Item, MARKS, Note, Notes, date_str, exists, library_key};
+use super::{Item, ItemSaves, MARKS, Note, Notes, date_str, exists, library_key};
 use crate::covers::{self, CoverIndex};
 use crate::playtime::{Sessions, folder_key};
 use crate::updates::AsInfo;
@@ -56,7 +56,10 @@ pub struct ItemView {
     /// まだ数えていなければ -1
     pub size: i64,
     pub modified: Option<String>,
+    /// 作品のフォルダの中のセーブ
     pub saves: Option<SavesView>,
+    /// ゲームのフォルダの外（AppData）のセーブ
+    pub outside_saves: Option<SavesView>,
     #[serde(rename = "as")]
     pub as_info: Option<AsView>,
     /// 表紙の URL（/covers/…）
@@ -72,6 +75,16 @@ pub struct SavesView {
     pub count: i64,
     pub bytes: i64,
     pub latest: Option<String>,
+}
+
+impl From<&ItemSaves> for SavesView {
+    fn from(s: &ItemSaves) -> SavesView {
+        SavesView {
+            count: s.count,
+            bytes: s.bytes,
+            latest: s.latest.map(date_str),
+        }
+    }
 }
 
 /// AS の結果（その作品のぶん）
@@ -120,11 +133,8 @@ pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers
                 exists: exists(&it.path),
                 size: it.size,
                 modified: it.modified.map(date_str),
-                saves: it.saves.as_ref().map(|s| SavesView {
-                    count: s.count,
-                    bytes: s.bytes,
-                    latest: s.latest.map(date_str),
-                }),
+                saves: it.saves.as_ref().map(SavesView::from),
+                outside_saves: it.outside.as_ref().and_then(|o| o.saves.as_ref()).map(SavesView::from),
                 as_info: a.map(|a| AsView {
                     found: a.found,
                     kind: a.kind.clone(),

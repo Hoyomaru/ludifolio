@@ -14,6 +14,7 @@
 // 分け方（docs/dev/history.md）：App の状態と操作・後始末・終わり方は crates/app、HTTP の受け口は crates/http、
 // 中身は crates/core。ここは起動（引数・置き場・二重起動の防止・待ち受ける port）だけ
 use ludifolio_app::{args, old_data, shell, web};
+use ludifolio_core::dedupe::UserDirs;
 use ludifolio_core::pathsep::SEP;
 use ludifolio_core::{fsx, jobs};
 use platform::sys;
@@ -192,7 +193,8 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     // そちらが終わる途中なら、終わるのを待ってから起動する（take_turn）
     // -DataDir がないときは、もっと前の置き場（exe の横）も見る
     let beside = a.data_dir.is_none().then(|| app_root.clone());
-    let paths = Paths::new(app_root, data_dir);
+    let mut paths = Paths::new(app_root, data_dir);
+    paths.user_dirs = UserDirs::of_user();
     let mutex_name = instance_mutex_name(&paths.data_dir);
     let turn = take_turn(
         || InstanceMutex::try_acquire(&mutex_name).map_err(|e| format!("二重起動を防ぐ印を作れません: {e}")),

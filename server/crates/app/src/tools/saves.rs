@@ -4,9 +4,11 @@ use super::assert_not_busy;
 use crate::dedupe::{self, RestorePlan, Restored};
 use crate::fsx;
 use crate::jobs::{JobId, JobResult, Payload};
+use crate::library::{library_key, read_catalog};
 use crate::owned::leaf;
 use crate::server::{ApiError, App};
 use crate::settings;
+use crate::title::ci_eq;
 use ludifolio_core::pathsep::SEP;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -50,6 +52,27 @@ pub fn save_backups_view(app: &App) -> Vec<SaveBackupView> {
         .collect()
 }
 
+/// 作品の、ゲームのフォルダの外の保存先と、今そこにあるセーブ
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutsideView {
+    pub engine: &'static str,
+    pub dir: String,
+    /// セーブの数と、最後に書いた日時（まだなければ 0 と空）
+    pub count: usize,
+    pub latest: String,
+}
+
+/// 作品（フォルダ path）の、ゲームのフォルダの外の保存先。エンジンの決まりから割り出せなければ None
+pub fn outside_view(app: &App, path: &str) -> Option<OutsideView> {
+    let o = dedupe::outside_saves(path, &app.paths.user_dirs)?;
+    Some(OutsideView {
+        engine: o.engine,
+        count: o.saves.as_ref().map_or(0, |s| s.count),
+        latest: o.saves.as_ref().map(|s| s.latest_text()).unwrap_or_default(),
+        dir: o.dir,
+    })
+}
+
 /// 今のセーブを退避した結果（裏の処理 backup-saves の結果）
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +80,8 @@ pub struct SavesBackedUp {
     /// 作品のフォルダの名前
     pub name: String,
     pub files: usize,
+    /// そのうち、ゲームのフォルダの外（AppData）のもの
+    pub outside: usize,
     pub backup_dir: String,
 }
 
@@ -75,15 +100,17 @@ pub fn start_backup_saves(app: &App, path: &str) -> Result<JobId<SavesBackedUp>,
     // 書いている途中のセーブを写さないように
     app.assert_not_playing(std::slice::from_ref(&path), "セーブを退避してください")?;
     let (save_dir, log_dir) = (app.paths.save_backups.clone(), app.paths.rename_logs.clone());
+    let user_dirs = app.paths.user_dirs.clone();
     app.jobs
         .start_for(
             "backup-saves",
             Box::new(move |ctx| {
                 ctx.message("セーブを退避しています…");
-                let r = dedupe::backup_saves(&path, &save_dir, &log_dir)?;
+                let r = dedupe::backup_saves(&path, &user_dirs, &save_dir, &log_dir)?;
                 Ok(SavesBackedUp {
                     name: leaf(path.trim_end_matches(SEP)).to_string(),
                     files: r.files,
+                    outside: r.outside,
                     backup_dir: r.backup_dir,
                 }
                 .into_value())
@@ -104,21 +131,48 @@ pub struct RestorePreview {
     /// 戻す先に今あるセーブの数と、最後に書いた日時（なければ 0 と空）
     pub now_count: usize,
     pub now_latest: String,
+    /// 一緒に入れ替える、ゲームのフォルダの外の場所（なければ空）
+    pub outside: String,
+    /// outside を使う、ほかの作品の名前（戻すと、そちらのセーブも入れ替わる）
+    pub shared: Vec<String>,
+    /// 退避には入っていない、ゲームのフォルダの外のセーブが今ある（そのまま残る）
+    pub outside_left: bool,
 }
 
 fn plan(app: &App, id: &str, target: &str) -> Result<RestorePlan, ApiError> {
-    dedupe::restore_plan(&app.paths.save_backups, &app.paths.rename_logs, id, target).map_err(ApiError::User)
+    dedupe::restore_plan(&app.paths.save_backups, &app.paths.rename_logs, &app.paths.user_dirs, id, target).map_err(ApiError::User)
 }
 
 pub fn preview_restore_saves(app: &App, id: &str, target: &str) -> Result<RestorePreview, ApiError> {
     let p = plan(app, id, target)?;
+    let now = || p.parts.iter().filter_map(|x| x.now.as_ref());
+    let outside = p.parts.iter().find(|x| !x.at.is_empty());
     Ok(RestorePreview {
-        count: p.to.len(),
-        place: p.to.first().cloned().unwrap_or_default(),
-        now_count: p.now.as_ref().map_or(0, |s| s.count),
-        now_latest: p.now.as_ref().map(|s| s.latest_text()).unwrap_or_default(),
+        count: p.parts.iter().map(|x| x.to.len()).sum(),
+        place: p.parts.first().and_then(|x| x.to.first()).cloned().unwrap_or_default(),
+        now_count: now().map(|s| s.count).sum(),
+        now_latest: now().max_by_key(|s| s.latest).map(|s| s.latest_text()).unwrap_or_default(),
+        shared: match outside {
+            Some(o) => works_sharing(app, &o.at, &p.target)?,
+            None => Vec::new(),
+        },
+        outside: outside.map(|o| o.root.clone()).unwrap_or_default(),
+        outside_left: p.outside_left,
         target: p.target,
     })
+}
+
+/// ゲームのフォルダの外の場所 at を使う、target のほかの作品の名前（目録から。同じ番号のものは同じ作品とみなす）
+fn works_sharing(app: &App, at: &str, target: &str) -> Result<Vec<String>, ApiError> {
+    let items = read_catalog(&app.paths.library)?.items;
+    let mine = items.iter().find(|i| ci_eq(&i.path, target));
+    let my_key = mine.map_or_else(|| library_key("", target), |i| library_key(&i.code, &i.path));
+    Ok(items
+        .iter()
+        .filter(|i| i.outside.as_ref().is_some_and(|o| ci_eq(&o.at, at)))
+        .filter(|i| !ci_eq(&library_key(&i.code, &i.path), &my_key))
+        .map(|i| i.name.clone())
+        .collect())
 }
 
 /// 退避したセーブを戻した結果（裏の処理 restore-saves の結果）

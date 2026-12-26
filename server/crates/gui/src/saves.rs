@@ -11,7 +11,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use ludifolio_app::tools::{RestorePreview, SaveBackupView, SavesBackedUp, SavesRestored};
+use ludifolio_app::tools::{OutsideView, RestorePreview, SaveBackupView, SavesBackedUp, SavesRestored};
 
 /// 一度に描く数（続きは「続きを表示」で、この数ずつ出す）
 const ROW_LIMIT: usize = 50;
@@ -32,6 +32,8 @@ pub struct Work {
 pub struct SavesPanel {
     api: Api,
     work: Option<Work>,
+    /// 作品の、ゲームのフォルダの外の保存先
+    outside: Option<OutsideView>,
     rows: Option<Vec<SaveBackupView>>,
     limit: usize,
     asking: Option<Asking>,
@@ -68,14 +70,44 @@ fn ask_lines(p: &RestorePreview) -> Vec<String> {
     } else {
         "戻す先に、今セーブはありません。".into()
     });
+    if !p.outside.is_empty() {
+        out.push(format!("ゲームのフォルダの外のセーブも入れ替えます：{}", p.outside));
+    }
+    if !p.shared.is_empty() {
+        out.push(format!(
+            "この場所は「{}」も使っています。戻すと、そちらのセーブも入れ替わります。",
+            p.shared.join("」「")
+        ));
+    }
+    if p.outside_left {
+        out.push("この退避には、ゲームのフォルダの外（AppData）のセーブが入っていません。外のセーブは、そのまま残ります。".into());
+    }
     out.push("ゲームを閉じてから押してください。".into());
     out
 }
 
 fn backed_up_text(r: &SavesBackedUp) -> String {
+    let outside = if r.outside > 0 {
+        format!("。うち {} 個はゲームのフォルダの外", r.outside)
+    } else {
+        String::new()
+    };
     format!(
-        "「{}」の今のセーブを退避しました（{} 個）。この一覧の「戻す…」で、いつでもここまで戻せます。",
+        "「{}」の今のセーブを退避しました（{} 個{outside}）。この一覧の「戻す…」で、いつでもここまで戻せます。",
         r.name, r.files
+    )
+}
+
+/// ゲームのフォルダの外の保存先の説明
+fn outside_text(o: &OutsideView) -> String {
+    let now = if o.count > 0 {
+        format!("今 {} 個・最後に書いたのは {}", o.count, when(&o.latest))
+    } else {
+        "まだありません".into()
+    };
+    format!(
+        "この作品（{}）は、ゲームのフォルダの外にもセーブを置きます（{now}）。一緒に退避して、一緒に戻します。",
+        o.engine
     )
 }
 
@@ -109,6 +141,7 @@ impl SavesPanel {
         let mut p = SavesPanel {
             api,
             work,
+            outside: None,
             rows: None,
             limit: ROW_LIMIT,
             asking: None,
@@ -154,6 +187,14 @@ impl SavesPanel {
                 this.rows = Some(v);
             },
         );
+        if let Some(w) = self.work.clone() {
+            self.post(
+                move |api| api.outside_saves(&w.path),
+                window,
+                cx,
+                |this, outside, _, _| this.outside = outside,
+            );
+        }
     }
 
     /// 今のセーブを退避する（1 作品の欄だけ）
@@ -334,19 +375,24 @@ impl Render for SavesPanel {
             .map(|d| match &self.work {
                 Some(w) => d
                     .child(ui::label(format!("「{}」のセーブ", w.title)))
-                    .child(ui::faint(
-                        "翻訳パッチを当てる前や、分かれ道の前に退避しておくと、いつでもそこまで戻せます。戻すときは、今あるセーブを先に退避してから入れ替えます。",
-                    ))
-                    .child(
-                        ui::buttons().child(
-                            Button::new("s-backup")
-                                .label("今のセーブを退避する")
-                                .small()
-                                .primary()
-                                .disabled(self.job.is_some())
-                                .on_click(cx.listener(|this, _, window, cx| this.backup(window, cx))),
-                        ),
-                    ),
+                    // 確かめている間は、確かめる欄が切れないように、説明とボタンをしまう
+                    .when(self.asking.is_none(), |d| {
+                        d.child(ui::faint(
+                            "翻訳パッチを当てる前や、分かれ道の前に退避しておくと、いつでもそこまで戻せます。戻すときは、今あるセーブを先に退避してから入れ替えます。",
+                        ))
+                        .children(self.outside.as_ref().map(|o| ui::faint(outside_text(o))))
+                        .children(self.outside.as_ref().map(|o| ui::faint(format!("場所：{}", o.dir))))
+                        .child(
+                            ui::buttons().child(
+                                Button::new("s-backup")
+                                    .label("今のセーブを退避する")
+                                    .small()
+                                    .primary()
+                                    .disabled(self.job.is_some())
+                                    .on_click(cx.listener(|this, _, window, cx| this.backup(window, cx))),
+                            ),
+                        )
+                    }),
                 None => d.child(ui::label("退避したセーブを戻す")).child(ui::faint(
                     "重なった作品を消す前・新しい版を取り込む前と、ライブラリの「セーブ」で退避したセーブです。戻す先に今あるセーブは、先に退避してから入れ替えます。",
                 )),
@@ -387,7 +433,7 @@ impl Render for SavesPanel {
 #[cfg(test)]
 mod tests {
     // use super::* にしない（gpui_kit::* の test が、標準の #[test] を上書きしてしまう）
-    use super::{SavesPanel, ask_lines};
+    use super::{OutsideView, SavesPanel, Work, ask_lines, outside_text};
     use crate::testkit::{act, api, open, read, temp_dir, wait_until};
     use gpui_kit::TestAppContext;
     use std::path::Path;
@@ -395,6 +441,32 @@ mod tests {
     fn write(p: &Path, text: &str) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn saves_outside_the_game_are_explained(cx: &mut TestAppContext) {
+        let t = temp_dir("gui-saves-outside");
+        let data = t.join("data");
+        let game = t.join("ゲーム").join("架空の庭");
+        write(&game.join("Game.exe"), "x");
+        write(&game.join("Game_Data").join("app.info"), "架空の会社\n架空の庭");
+        let place = data.join("user").join("LocalLow").join("架空の会社").join("架空の庭");
+        write(&place.join("slot1.json"), "x");
+        let work = Work {
+            path: game.to_string_lossy().into_owned(),
+            title: "架空の庭".into(),
+        };
+        let (_, page) = open(cx, |window, cx| SavesPanel::new(api(&data), Some(work), window, cx));
+        let o = read(cx, &page, |p| p.outside.clone()).unwrap();
+        let text = outside_text(&o);
+        assert!(text.contains("（Unity）") && text.contains("今 1 個"), "{text}");
+        assert_eq!(o.dir, place.to_string_lossy());
+        let none = OutsideView {
+            count: 0,
+            latest: String::new(),
+            ..o
+        };
+        assert!(outside_text(&none).contains("まだありません"));
     }
 
     #[gpui_kit::test]

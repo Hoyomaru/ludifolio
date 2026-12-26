@@ -45,6 +45,8 @@ pub struct Paths {
     pub version_check: PathBuf,
     /// 「届いたもの」に出さないもの
     pub arrivals: PathBuf,
+    /// Playnite のプラグインに渡す、ライブラリの写し
+    pub playnite: PathBuf,
 }
 
 /// Edge で「展開して読み込み」する拡張機能のフォルダ。
@@ -76,6 +78,7 @@ impl Paths {
             library_notes: data_dir.join("library-notes.json"),
             version_check: data_dir.join("update-check.json"),
             arrivals: data_dir.join("arrivals.json"),
+            playnite: data_dir.join("playnite.json"),
             data_dir,
         }
     }
@@ -159,6 +162,8 @@ pub struct App {
     pub patch: Mutex<Option<crate::import::ReadyPatch>>,
     /// 届いたもの（落とし先を前に見たときの様子・「あとで」）
     arrivals: Mutex<crate::arrivals::ArrivalState>,
+    /// Playnite に渡す写しを、いつ書いたか
+    playnite: Mutex<crate::playnite::ExportState>,
     finishers: HashMap<&'static str, Finisher>,
 }
 
@@ -195,6 +200,7 @@ impl App {
             preview_saves: Mutex::default(),
             patch: Mutex::default(),
             arrivals: Mutex::default(),
+            playnite: Mutex::default(),
             finishers: HashMap::new(),
         };
         crate::check::register_finishers(&mut app);
@@ -281,6 +287,10 @@ impl App {
 
     pub fn updates(&self) -> MutexGuard<'_, crate::updates::UpdatesState> {
         guard(&self.updates)
+    }
+
+    pub(crate) fn playnite(&self) -> MutexGuard<'_, crate::playnite::ExportState> {
+        guard(&self.playnite)
     }
 
     pub fn arrivals(&self) -> MutexGuard<'_, crate::arrivals::ArrivalState> {

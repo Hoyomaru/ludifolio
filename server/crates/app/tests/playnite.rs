@@ -1,0 +1,82 @@
+// Playnite に渡すライブラリの写し（data\playnite.json）を、変わるたびに書き直すか。
+// 書くのは見張り（watch.rs）なので、Srv::start_watching で exe と同じ見張りを回す。作品名・パスはすべて架空のもの
+
+mod common;
+use common::*;
+use ludifolio_app::library;
+use serde_json::{Value, json};
+
+#[test]
+fn playnite_json_follows_the_library() {
+    let t = temp_dir("playnite");
+    let data = t.join("playnite");
+    let games = t.join("ゲーム-playnite");
+    let house = games.join("[RJ01000060] 架空の館 v1.0");
+    let garden = games.join("番号のない庭");
+    write(&house.join("Game.exe"), "x");
+    write(&garden.join("Game.exe"), "x");
+    write(&garden.join("Config.exe"), "x");
+    write(&games.join("[RJ01000061] 包みの話.zip"), "zip");
+    new_updates_data(&data, &[&games]);
+    write_fake_dlsite(
+        &data,
+        &json!({ "search": {}, "titles": {},
+                 "info": { "RJ01000060": { "work_name": "架空の館（DLsite）", "work_image": "//img.dlsite.jp/x/RJ01000060_img_main.jpg" } } }),
+    );
+    let srv = Srv::start_watching(&data, |a| {
+        a.fake_dlsite = true;
+        a.fake_launch = true;
+    });
+    let file = data.join("playnite.json");
+    let read = || -> Value {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        serde_json::from_str(&text).unwrap_or_default()
+    };
+    let game = |title: &str| -> Value {
+        let list = read()["games"].as_array().cloned().unwrap_or_default();
+        list.into_iter().find(|g| g["title"] == title).unwrap_or_default()
+    };
+
+    // It: 集める前は書かない。集めると、フォルダの作品だけを、起動する exe つきで書く
+    assert!(!wait_until(3, || file.exists()));
+    srv.job(library::start_collect);
+    assert!(wait_until(15, || file.exists()));
+    let v = read();
+    assert_eq!((&v["format"], v["games"].as_array().unwrap().len()), (&json!(1), 2));
+    let g = game("[RJ01000060] 架空の館 v1.0");
+    assert_eq!(g["id"], "RJ01000060");
+    assert_eq!(g["path"], s(&house));
+    assert_eq!((&g["installed"], &g["exes"]), (&json!(true), &json!(["Game.exe"])));
+    assert_eq!(game("番号のない庭")["exes"], json!(["Config.exe", "Game.exe"]));
+
+    // It: exe を選ぶ・表紙を取る・AS の結果が届くと、書き直す
+    srv.write(|app| library::launch(app, &s(&garden), "Game.exe"));
+    srv.job(library::start_covers);
+    srv.api(
+        "POST",
+        "/api/as-results",
+        Some(&json!({ "head": head(), "rows": [row("RJ01000060", "1.1", "1.0", "新しい版あり")], "done": true })),
+    );
+    assert!(wait_until(15, || {
+        let g = game("架空の館（DLsite）");
+        g["update"] == true && g["cover"] == "covers/RJ01000060.jpg"
+    }));
+    assert!(data.join("covers/RJ01000060.jpg").exists());
+    assert_eq!(game("番号のない庭")["exes"], json!(["Game.exe"]));
+
+    // It: 変わらなければ書き直さない（プラグインが、変わったものと取りちがえないように）
+    let modified = || std::fs::metadata(&file).unwrap().modified().unwrap();
+    let before = modified();
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(modified(), before);
+
+    // It: 変えてすぐ終わっても、終わるときに書く
+    srv.api(
+        "POST",
+        "/api/as-results",
+        Some(&json!({ "head": head(), "rows": [row("RJ01000060", "1.0", "1.0", "同じ")], "done": true })),
+    );
+    srv.app.life().running = false;
+    assert!(srv.wait_exit(15));
+    assert_eq!(game("架空の館（DLsite）")["update"], false);
+}

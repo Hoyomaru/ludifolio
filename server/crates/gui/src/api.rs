@@ -211,6 +211,13 @@ impl Api {
         })
     }
 
+    /// 日付から見て「新しい版かも」と出た作品を、同じ版だと確かめたことにする（on が偽なら取り消す）
+    pub fn mark_same(&self, code: &str, on: bool) -> Result<(), String> {
+        self.run("同じ版の印を付ける", true, |app| {
+            ludifolio_app::updates::mark_same(app, code, on)
+        })
+    }
+
     /// フォルダ名を変えた記録で元に戻す
     pub fn undo_rename(&self, log: &str) -> Result<Undone, String> {
         self.run("フォルダ名を戻す", true, |app| {

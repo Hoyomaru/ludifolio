@@ -58,7 +58,7 @@ Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした
 | 　セーブ | `saves.rs`（「重なった作品」でも使う） | `tools/saves.rs` | `dedupe/saves.rs`・`dedupe/outside.rs`（AppData の保存先）・`dedupe/prefs.rs`（Unity の PlayerPrefs）・`dedupe/auto.rs`（遊び終わったとき）・`dedupe/restore.rs` |
 | 　片付ける | `library.rs` | `tools/cleanup.rs` | `dedupe/cleanup.rs`・`playnite.rs`（Playnite の記録を読む） |
 | 　Playnite に渡す写し | （画面はない） | `playnite.rs`（いつ書くか） | `playnite.rs`（中身の形） |
-| 更新 | `updates/`・`updates_model.rs` | `updates.rs`・`import/mod.rs`（新しい版の取り込み） | `updates.rs` |
+| 更新 | `updates/`・`updates_model.rs` | `updates.rs`・`import/mod.rs`（新しい版の取り込み） | `updates.rs`・`work_date.rs`（ファイルの日付から、いつの版かを推す） |
 | 照らし合わせ | `check.rs`・`check_model.rs` | `check.rs` | `wishlist.rs`・`owned.rs` |
 | フォルダ名 | `rename/`・`rename_model.rs` | `tools/rename.rs` | `rename.rs`・`identify/` |
 | 重なった作品 | `dedupe.rs`・`dedupe_model.rs` | `tools/dedupe.rs` | `dedupe/` |
@@ -191,6 +191,7 @@ AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくる�
 - `updates::folder_version`：フォルダ名の版。名前を変える・消すものを決める所（フォルダ名をそろえる・重なった作品・新しい版の取り込み）は、これだけを使う
 - `identify::inside_version`：フォルダ名に版がない作品の、中から読んだ版と読んだ所。まちがうことがあるので、画面に出すときは、どこから読んだかも出す
 - 目録の行（`library::Item`）の `best_version` は、フォルダ名の版、なければ中から読んだもの。ライブラリ・届いたもの・Playnite に渡す写しで使う
+- `work_date::work_date`：中のファイルの日付から推した、いつの版か。版の番号では比べられない作品を、更新の画面で AS の日付版と比べるときだけに使う。推定なので、版で比べた答え（「新しい版あり」）とは混ぜない
 
 ## テスト
 

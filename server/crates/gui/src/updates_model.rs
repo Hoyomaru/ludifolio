@@ -3,9 +3,9 @@
 use crate::library_model::{date_of, fold, ver_text};
 use chrono::NaiveDateTime;
 use ludifolio_app::import::{Imported, NewVersionPreview};
-use ludifolio_app::updates::{AsHandoff, UpdateRowView, UpdatesView};
+use ludifolio_app::updates::{AsHandoff, ByDate, SAME_WITHIN_DAYS, UpdateRowView, UpdatesView};
 
-/// GET /api/updates の 1 行：持っている作品のうち、AS に手元より新しい版があるもの
+/// 1 行：持っている作品のうち、AS に手元より新しい版があるものと、日付から見てあるかもしれないもの
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     pub code: String,
@@ -28,6 +28,8 @@ pub struct Row {
     pub undo_log: String,
     /// フォルダ名に入れる版の案（AS の最新から）
     pub suggested: String,
+    /// 版の番号では比べられず、日付で比べたもの
+    pub by_date: Option<ByDate>,
 }
 
 impl Row {
@@ -48,12 +50,65 @@ impl Row {
             fixed: v.fixed,
             undo_log: v.undo_log.clone(),
             suggested: v.suggested.clone(),
+            by_date: v.by_date.clone(),
+        }
+    }
+
+    /// 済んだもの（直した・同じ版だと確かめた）
+    pub fn done(&self) -> bool {
+        self.fixed || self.by_date.as_ref().is_some_and(|d| d.same)
+    }
+
+    /// 日付から見て、新しい版かもしれないもの
+    pub fn maybe(&self) -> bool {
+        !self.done() && self.by_date.as_ref().is_some_and(|d| !d.near)
+    }
+
+    /// 日付の差が小さく、同じ版らしいもの（ふだんは並べない）
+    pub fn near(&self) -> bool {
+        !self.done() && self.by_date.as_ref().is_some_and(|d| d.near)
+    }
+
+    /// 並べるときの組
+    pub fn group(&self) -> Group {
+        match () {
+            _ if self.done() => Group::Done,
+            _ if self.near() => Group::Near,
+            _ if self.maybe() => Group::Maybe,
+            _ => Group::New,
         }
     }
 
     /// 出す名前（作品名がなければフォルダ名）
     pub fn label(&self) -> &str {
         if self.title.is_empty() { &self.name } else { &self.title }
+    }
+}
+
+/// 一覧の組。この順に並べる
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Group {
+    /// 新しい版がある（版で比べたもの）
+    New,
+    /// 日付から見て、新しい版かもしれない
+    Maybe,
+    /// 日付から見て、同じ版らしい
+    Near,
+    /// 済んだもの
+    Done,
+}
+
+/// 組の見出し。before は前の行の組（一覧の頭なら None）、count は並べているその組の数。
+/// 日付で比べたものがないうちは、見出しを出さない
+pub fn heading(before: Option<Group>, group: Group, count: usize) -> Option<String> {
+    match group {
+        _ if before == Some(group) => None,
+        Group::New => None,
+        Group::Maybe => Some(format!(
+            "新しい版かもしれないもの {count}（手元のファイルの日付と、AS の日付で比べました）"
+        )),
+        Group::Near => Some(format!("同じ版らしいもの {count}（日付の差が小さい）")),
+        Group::Done => matches!(before, Some(Group::Maybe | Group::Near)).then(|| format!("済んだもの {count}")),
     }
 }
 
@@ -86,9 +141,19 @@ impl Data {
         }
     }
 
-    /// まだ直していない（新しい版がある）作品の数
+    /// まだ直していない（新しい版がある）作品の数。日付から見たものは数えない
     pub fn todo(&self) -> usize {
-        self.rows.iter().filter(|r| !r.fixed).count()
+        self.rows.iter().filter(|r| !r.fixed && r.by_date.is_none()).count()
+    }
+
+    /// 日付から見て、新しい版かもしれない作品の数
+    pub fn maybe(&self) -> usize {
+        self.rows.iter().filter(|r| r.maybe()).count()
+    }
+
+    /// 日付の差が小さく、同じ版らしいので並べていない作品の数
+    pub fn near(&self) -> usize {
+        self.rows.iter().filter(|r| r.near()).count()
     }
 }
 
@@ -114,6 +179,29 @@ pub fn view(d: &Data) -> View {
     } else {
         View::List
     }
+}
+
+/// 調べ終わったときの、見つかった数の文
+pub fn found_text(d: &Data) -> String {
+    let mut s = format!("新しい版がある作品は {} です。", d.todo());
+    if d.maybe() > 0 {
+        s.push_str(&format!("ほかに、日付から見て新しい版かもしれない作品が {} あります。", d.maybe()));
+    }
+    s
+}
+
+/// 同じ版らしい作品の知らせ（なければ空）。shown はその作品も並べているか
+pub fn near_text(d: &Data, shown: bool) -> String {
+    match d.near() {
+        0 => String::new(),
+        n if shown => format!("同じ版らしい {n} 作品（日付の差が {SAME_WITHIN_DAYS} 日まで）も並べています。"),
+        n => format!("日付の差が {SAME_WITHIN_DAYS} 日までの {n} 作品は、同じ版らしいので並べていません。"),
+    }
+}
+
+/// 日付で比べた行を開いたときの文：「手元のファイルの日付 2023-10-01　・　AS の最新 2023-11-13（43 日あと）」
+pub fn date_line(d: &ByDate) -> String {
+    format!("手元のファイルの日付 {}　・　AS の最新 {}（{} 日あと）", d.local, d.latest, d.days)
 }
 
 /// 持っている作品を AS Patch Finder に渡したときの知らせ
@@ -158,12 +246,13 @@ pub fn fix_label(suggested: &str) -> String {
     }
 }
 
-/// 作品名・RJ 番号・フォルダ名に、絞り込みの言葉を含む行（rows の番号）。直した行は後ろへ（それぞれの中の順は保つ）
-pub fn shown_rows(rows: &[Row], filter: &str) -> Vec<usize> {
+/// 作品名・RJ 番号・フォルダ名に、絞り込みの言葉を含む行（rows の番号）。
+/// 新しい版があるもの → 日付から見てあるかもしれないもの → 同じ版らしいもの（near のときだけ）→ 済んだもの の順（それぞれの中の順は保つ）
+pub fn shown_rows(rows: &[Row], filter: &str, near: bool) -> Vec<usize> {
     let q = fold(filter.trim());
     let hit = |r: &Row| q.is_empty() || [&r.title, &r.code, &r.name].iter().any(|v| fold(v).contains(&q));
-    let mut out: Vec<usize> = (0..rows.len()).filter(|&i| !rows[i].fixed && hit(&rows[i])).collect();
-    out.extend((0..rows.len()).filter(|&i| rows[i].fixed && hit(&rows[i])));
+    let mut out: Vec<usize> = (0..rows.len()).filter(|&i| hit(&rows[i]) && (near || !rows[i].near())).collect();
+    out.sort_by_key(|&i| rows[i].group());
     out
 }
 
@@ -326,6 +415,7 @@ mod tests {
             fixed: false,
             undo_log: String::new(),
             suggested: "v1.10".into(),
+            by_date: None,
         };
         let v = UpdatesView {
             received_at: Some("2026-11-20T08:00:00".into()),
@@ -404,10 +494,76 @@ mod tests {
             row("RJ01000002", "べつの作品", false),
             row("RJ01000003", "alpha 2", false),
         ];
-        assert_eq!(shown_rows(&rows, ""), vec![1, 2, 0]);
-        assert_eq!(shown_rows(&rows, " ALPHA "), vec![2, 0]);
-        assert_eq!(shown_rows(&rows, "rj01000002"), vec![1]);
-        assert!(shown_rows(&rows, "ない言葉").is_empty());
+        assert_eq!(shown_rows(&rows, "", false), vec![1, 2, 0]);
+        assert_eq!(shown_rows(&rows, " ALPHA ", false), vec![2, 0]);
+        assert_eq!(shown_rows(&rows, "rj01000002", false), vec![1]);
+        assert!(shown_rows(&rows, "ない言葉", false).is_empty());
+    }
+
+    /// 日付から見たものは、版で比べたものと分けて数え、後ろに並べる
+    #[test]
+    fn rows_by_date() {
+        let dated = |code: &str, days, same| Row {
+            by_date: Some(ByDate {
+                local: "2023-10-01".into(),
+                latest: "2023-11-13".into(),
+                days,
+                near: days <= SAME_WITHIN_DAYS,
+                same,
+            }),
+            ..row(code, "架空", false)
+        };
+        let mut d = Data {
+            rows: vec![
+                dated("RJ01000001", 43, true),
+                dated("RJ01000002", 3, false),
+                dated("RJ01000003", 43, false),
+                row("RJ01000004", "架空", false),
+            ],
+            ..Data::default()
+        };
+        assert_eq!((d.todo(), d.maybe(), d.near()), (1, 1, 1));
+        assert_eq!(shown_rows(&d.rows, "", false), vec![3, 2, 0]);
+        assert_eq!(shown_rows(&d.rows, "", true), vec![3, 2, 1, 0]);
+        assert_eq!(
+            found_text(&d),
+            "新しい版がある作品は 1 です。ほかに、日付から見て新しい版かもしれない作品が 1 あります。"
+        );
+        assert_eq!(
+            near_text(&d, false),
+            "日付の差が 7 日までの 1 作品は、同じ版らしいので並べていません。"
+        );
+        assert!(near_text(&d, true).contains("1 作品（日付の差が 7 日まで）も並べています"));
+        // 組が変わるところに見出しを出す
+        let heads = |near: bool| -> Vec<Option<String>> {
+            let mut before = None;
+            let shown = shown_rows(&d.rows, "", near);
+            shown
+                .iter()
+                .map(|&i| {
+                    let g = d.rows[i].group();
+                    heading(before.replace(g), g, 1).map(|h| h.split('（').next().unwrap().to_string())
+                })
+                .collect()
+        };
+        assert_eq!(
+            heads(true),
+            [
+                None,
+                Some("新しい版かもしれないもの 1".into()),
+                Some("同じ版らしいもの 1".into()),
+                Some("済んだもの 1".into())
+            ]
+        );
+        assert_eq!(heading(Some(Group::New), Group::Done, 1), None);
+        assert_eq!(heading(Some(Group::Maybe), Group::Maybe, 2), None);
+        assert_eq!(
+            date_line(d.rows[2].by_date.as_ref().unwrap()),
+            "手元のファイルの日付 2023-10-01　・　AS の最新 2023-11-13（43 日あと）"
+        );
+        d.rows.drain(..3);
+        assert_eq!(found_text(&d), "新しい版がある作品は 1 です。");
+        assert_eq!(near_text(&d, false), "");
     }
 
     #[test]

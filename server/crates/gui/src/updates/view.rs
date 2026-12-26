@@ -205,6 +205,16 @@ impl UpdatesPage {
                         .on_click(cx.listener(move |this, _, window, cx| this.undo(log.clone(), window, cx))),
                 );
             }
+        } else if r.done() {
+            let code = code.clone();
+            actions = actions
+                .child(ui::tag("同じ版", Some(ui::ok_soft()), ui::ok_color(), None, true))
+                .child(
+                    Button::new(("unsame", i))
+                        .label("戻す")
+                        .small()
+                        .on_click(cx.listener(move |this, _, window, cx| this.mark_same(code.clone(), false, window, cx))),
+                );
         } else {
             if let Some(url) = safe_url(&r.url) {
                 actions = actions.child(
@@ -223,13 +233,18 @@ impl UpdatesPage {
                         .small()
                         .on_click(cx.listener(move |this, _, window, cx| this.open_mode(c1.clone(), Mode::Import, window, cx))),
                 )
-                .child(
+                .child(if r.by_date.is_some() {
+                    Button::new(("same", i))
+                        .label("同じ版だった")
+                        .small()
+                        .on_click(cx.listener(move |this, _, window, cx| this.mark_same(c2.clone(), true, window, cx)))
+                } else {
                     Button::new(("fix", i))
                         .label(m::fix_label(&r.suggested))
                         .small()
                         .primary()
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_mode(c2.clone(), Mode::Edit, window, cx))),
-                );
+                        .on_click(cx.listener(move |this, _, window, cx| this.open_mode(c2.clone(), Mode::Edit, window, cx)))
+                });
         }
         div()
             .flex()
@@ -256,7 +271,7 @@ impl UpdatesPage {
                             .min_w_0()
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .when(r.fixed, |d| d.text_color(ui::faint_color()))
+                            .when(r.done(), |d| d.text_color(ui::faint_color()))
                             .child(r.label().to_string()),
                     )
                     .child(
@@ -266,14 +281,14 @@ impl UpdatesPage {
                             .text_color(ui::faint_color())
                             .child(r.code.clone()),
                     )
-                    .when(r.by_title && !r.fixed, |d| {
+                    .when(r.by_title && !r.done(), |d| {
                         d.child(ui::tag("要確認", Some(ui::warn_soft()), ui::warn(), None, true).flex_none())
                     }),
             )
-            .child(div().w(px(200.)).flex_none().child(m::version_arrow(
-                if r.folder_ver.is_empty() { &r.local_ver } else { &r.folder_ver },
-                &r.latest,
-            )))
+            .child(div().w(px(200.)).flex_none().child(match &r.by_date {
+                Some(d) => m::version_arrow(&d.local, &d.latest),
+                None => m::version_arrow(if r.folder_ver.is_empty() { &r.local_ver } else { &r.folder_ver }, &r.latest),
+            }))
             .child(actions)
     }
 
@@ -290,7 +305,7 @@ impl UpdatesPage {
 
     fn detail(&self, r: &Row, cx: &mut Context<Self>) -> Div {
         let path = r.path.clone();
-        let code = r.code.clone();
+        let (code, code2) = (r.code.clone(), r.code.clone());
         let page = ludifolio_app::library::page_link(&r.code);
         let route = format!("dedupe?code={}", crate::api::encode(&r.code));
         let left = div()
@@ -342,12 +357,19 @@ impl UpdatesPage {
                 .gap_1()
                 .child(ui::label("版"))
                 .child(m::version_line(r))
-                .when(!r.inside_ver.is_empty() && !r.fixed, |d| {
+                .when_some(r.by_date.as_ref(), |d, by| {
+                    d.child(m::date_line(by)).child(ui::faint(if by.same {
+                        "同じ版だと確かめました。AS にもっと新しい日付のものが出たら、また並びます。"
+                    } else {
+                        "版の番号では比べられないので、日付で比べました。手元の日付は、作品の中のいちばん新しいファイルのものです。「スレッド」を開いて確かめ、同じ版なら「同じ版だった」を押してください（もっと新しい版が出るまで、一覧の終わりへ移します）。"
+                    }))
+                })
+                .when(!r.inside_ver.is_empty() && !r.fixed && r.by_date.is_none(), |d| {
                     d.child(ui::faint(
                     "手元の版は、作品の中から読んだものです。作者が書き直し忘れて古いままのこともあるので、合っているか確かめてください。",
                 ))
                 })
-                .when(r.by_title && !r.fixed, |d| {
+                .when(r.by_title && !r.done(), |d| {
                     d.child(div().text_color(ui::warn()).child(
                         "作品名で見つけたスレッドです。続編や別の作品のこともあるので、「スレッド」を開いて、同じ作品か確かめてください。",
                     ))
@@ -382,7 +404,15 @@ impl UpdatesPage {
                                 .label("新しいほうの名前をそろえる…")
                                 .small()
                                 .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate("rename".into())))),
-                        ),
+                        )
+                        .when(r.by_date.is_some(), |b| {
+                            b.child(
+                                Button::new("d-fix")
+                                    .label(m::fix_label(&r.suggested))
+                                    .small()
+                                    .on_click(cx.listener(move |this, _, window, cx| this.open_mode(code2.clone(), Mode::Edit, window, cx))),
+                            )
+                        }),
                 );
         Self::panel().child(div().flex().gap_6().child(left).child(right))
     }
@@ -559,16 +589,23 @@ impl UpdatesPage {
     }
 
     fn table(&self, d: &Data, cx: &mut Context<Self>) -> Div {
-        if d.rows.is_empty() {
-            return Self::empty_box().child(ui::help("手元より新しい版がある作品はありません。"));
-        }
         if self.rows.is_empty() {
             let q = self.search.read(cx).value().to_string();
-            return Self::empty_box().child(ui::help(format!("「{}」に当てはまる作品はありません。", q.trim())));
+            return Self::empty_box().child(ui::help(if q.trim().is_empty() {
+                "手元より新しい版がある作品はありません。".into()
+            } else {
+                format!("「{}」に当てはまる作品はありません。", q.trim())
+            }));
         }
         let mut list = div().flex().flex_col().child(Self::table_head());
+        let mut before = None;
         for &ix in &self.rows {
             let r = &d.rows[ix];
+            let group = r.group();
+            let count = self.rows.iter().filter(|&&i| d.rows[i].group() == group).count();
+            if let Some(h) = m::heading(before.replace(group), group, count) {
+                list = list.child(div().px_2().pt_4().pb_1().child(ui::label(h)));
+            }
             list = list.child(self.row_line(ix, r, cx));
             if self.open.as_deref() == Some(r.code.as_str()) {
                 list = list.child(match self.mode {
@@ -579,6 +616,23 @@ impl UpdatesPage {
             }
         }
         list
+    }
+
+    /// 日付の差が小さい（同じ版らしい）作品の知らせと、並べる・隠すボタン
+    fn near_footer(&self, d: &Data, cx: &mut Context<Self>) -> Option<Div> {
+        let text = m::near_text(d, self.show_near);
+        (!text.is_empty()).then(|| {
+            div().flex().items_center().gap_1().child(ui::faint(text)).child(
+                Button::new("near")
+                    .label(if self.show_near { "隠す" } else { "並べる" })
+                    .xsmall()
+                    .ghost()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_near = !this.show_near;
+                        this.refresh_rows(cx);
+                    })),
+            )
+        })
     }
 }
 
@@ -609,7 +663,10 @@ impl Render for UpdatesPage {
             .map(|r| match view {
                 View::Start => r.child(self.start_state(cx)),
                 View::NeedOwned => r.child(self.need_owned_state(cx)),
-                View::Nothing | View::List => r.child(self.table(d, cx)).child(self.tsv_footer(cx)),
+                View::Nothing | View::List => r
+                    .child(self.table(d, cx))
+                    .children(self.near_footer(d, cx))
+                    .child(self.tsv_footer(cx)),
             })
             .into_any_element()
     }

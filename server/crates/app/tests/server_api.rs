@@ -334,6 +334,73 @@ fn updates_compare_with_the_version_inside() {
     );
 }
 
+/// 版の番号で比べられない作品は、手元のファイルの日付と AS の日付版で比べる
+#[test]
+fn updates_compare_by_file_dates() {
+    use ludifolio_core::testutil::write_dated;
+    let t = temp_dir("updates-dates");
+    let data = t.join("data");
+    let games = t.join("ゲーム-updates-dates");
+    let old = games.join("架空の庭 [RJ01000091]");
+    write_dated(&old.join("Game.exe"), "x", "2023-10-01");
+    write_dated(&games.join("架空の空 [RJ01000092]").join("Game.exe"), "x", "2023-11-11");
+    // 日付が残っていないもの
+    write(&games.join("架空の海 [RJ01000093]").join("Game.exe"), "x");
+    new_updates_data(&data, &[&games]);
+    let srv = Srv::start(&data, |_| {});
+    srv.job(updates::start_check);
+    let as_rows: Vec<Value> = ["RJ01000091", "RJ01000092", "RJ01000093"]
+        .iter()
+        .map(|c| row(c, "2023-11-13", "", ""))
+        .collect();
+    let send = |rows: &[Value]| {
+        srv.api(
+            "POST",
+            "/api/as-results",
+            Some(&json!({ "head": head(), "rows": rows, "done": true })),
+        )
+    };
+    send(&as_rows);
+    // 番号・直した・日付（何日あと・同じ版らしい・同じ版だと確かめた）
+    type Line = (String, bool, Option<(i64, bool, bool)>);
+    let rows = || -> Vec<Line> {
+        let v = srv.read(updates::view).rows;
+        v.into_iter()
+            .map(|r| (r.code, r.fixed, r.by_date.map(|d| (d.days, d.near, d.same))))
+            .collect()
+    };
+    let near = ("RJ01000092".to_string(), false, Some((2, true, false)));
+
+    // It: 差が大きいものは新しい版かも、小さいものは同じ版らしい。日付がわからないものは出さない
+    let maybe = |same| ("RJ01000091".to_string(), false, Some((43, false, same)));
+    assert_eq!(rows(), [maybe(false), near.clone()]);
+
+    // It: 同じ版だと確かめると後ろへ移り、起動し直しても残る。取り消せる
+    srv.write(|app| updates::mark_same(app, "RJ01000091", true));
+    assert_eq!(rows(), [near.clone(), maybe(true)]);
+    assert!(srv.read_data("as-results.json").contains(r#""Same":{"RJ01000091":"2023-11-13"}"#));
+    srv.write(|app| updates::mark_same(app, "RJ01000091", false));
+    assert_eq!(rows(), [maybe(false), near.clone()]);
+    // 一覧にない作品（日付で比べていない作品）には付けられない
+    srv.refused(|app| updates::mark_same(app, "RJ01000093", true));
+
+    // It: 新しい版を取り込むと、名前が AS の日付版になり「直した」になる
+    let source = t.join("dl").join("架空の庭");
+    write_dated(&source.join("Game.exe"), "new", "2023-11-12");
+    let nv = NewVersion {
+        code: "RJ01000091".into(),
+        source: s(&source),
+        version: "v2023-11-13".into(),
+        ..Default::default()
+    };
+    let r = srv.job(|app| import::start_new_version(app, &nv, ImportChoice::default()));
+    assert_eq!(rows(), [near.clone(), ("RJ01000091".to_string(), true, None)]);
+    // 別の版の名前にしたときは、新しいほうのファイルの日付で比べ直す（同じ版らしい）
+    let e = srv.write(|app| updates::rename_version(app, "RJ01000091", "v1.10"));
+    assert!(std::path::Path::new(&r.new_path).with_file_name(&e.new_name).exists());
+    assert_eq!(rows()[0], ("RJ01000091".to_string(), false, Some((1, true, false))));
+}
+
 #[test]
 fn updates_typed() {
     let t = temp_dir("typed-updates");

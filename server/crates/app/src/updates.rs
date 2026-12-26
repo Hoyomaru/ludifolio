@@ -53,16 +53,18 @@ pub fn save_now(app: &App, s: &WebState) -> std::io::Result<()> {
     Ok(())
 }
 
-/// フォルダを動かした・消したあとで、状態を読み直して直す（changes.rs から呼ぶ）。変わらなければ書かない。
+/// フォルダを動かした・消した・中身を変えた（rescan）あとで、状態を読み直して直す（changes.rs から呼ぶ）。変わらなければ書かない。
 /// 直せなければ、その知らせを返す（動かした操作は失敗にしない）
 pub(crate) fn follow_changes(
     app: &App,
     moves: &[(String, String)],
     removed: &[(String, String)],
+    rescan: &[String],
     also: Option<&dyn Fn(&mut WebState)>,
 ) -> Option<String> {
     let r = read_now(app).map_err(std::io::Error::from).and_then(|mut st| {
         let mut changed = follow_folder_changes(&mut st, moves, removed);
+        changed |= refresh_file_dates(&mut st, rescan);
         if let Some(f) = also {
             let before = st.clone();
             f(&mut st);
@@ -260,6 +262,10 @@ pub fn start_check(app: &App) -> Result<JobId<AsHandoff>, ApiError> {
                 ctx.check_cancel()?;
                 ctx.message("フォルダ名に版がない作品の版を、中から読んでいます…");
                 fill_inside_versions(&mut owned);
+                ctx.check_cancel()?;
+                ctx.message("作品のファイルの日付を調べています…");
+                fill_file_dates(&mut owned, || ctx.cancelled());
+                ctx.check_cancel()?;
                 ctx.keep(OwnedOutput {
                     owned,
                     missing,
@@ -531,6 +537,20 @@ pub fn rename_version(app: &App, code: &str, version: &str) -> Result<Renamed, A
         new_name: p.new_name,
         notes,
     })
+}
+
+/// 日付から見て「新しい版かも」と出た作品（code）を、同じ版だと確かめたことにする（on が偽なら取り消す）。
+/// もっと新しい日付のものが AS に出たら、また並ぶ
+pub fn mark_same(app: &App, code: &str, on: bool) -> Result<(), ApiError> {
+    let mut st = read_now(app)?;
+    let rows = update_dtos(&st).map_err(ApiError::User)?;
+    let Some(d) = rows.iter().find(|r| ci_eq(&r.code, code)).and_then(|r| r.by_date.as_ref()) else {
+        return Err(ApiError::User(
+            "その作品が見つかりません。「AS で更新を調べる」をやり直してください。".into(),
+        ));
+    };
+    st.set_same(code, on.then_some(d.latest.as_str()));
+    save_now(app, &st).map_err(|e| ApiError::Bug(format!("as-results.json を書けません: {e}")))
 }
 
 /// 名前を元に戻した結果

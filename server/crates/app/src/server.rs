@@ -122,6 +122,8 @@ pub struct Life {
     pub ping_seen: bool,
     /// 2 つ目の起動から「窓を前に出して」と頼まれた回数（POST /api/show。GPUI の窓が見張って、増えたら前に出す）
     pub show_requests: u64,
+    /// ライブラリで出してほしい作品の鍵（起動の引数 -Work か、2 つ目の起動の頼み）。窓が受け取ったら空にする
+    pub show_work: Option<String>,
 }
 
 pub use ludifolio_core::error::ApiError;
@@ -173,6 +175,7 @@ fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl App {
     pub fn new(args: Args, paths: Paths, port: u16, token: String, started_at: NaiveDateTime) -> App {
+        let show_work = args.work.clone();
         let mut app = App {
             args,
             paths,
@@ -185,6 +188,7 @@ impl App {
                 last_ping: Instant::now(),
                 ping_seen: false,
                 show_requests: 0,
+                show_work,
             }),
             serial: Mutex::new(()),
             finish_lock: Mutex::new(()),
@@ -434,7 +438,7 @@ pub fn run_waiting<T>(app: &App, label: &str, f: impl FnOnce() -> Result<T, ApiE
 enum OverHttp {
     /// GET /api/ping：動いているか確かめ、合図にする（-NoBrowser のときと exe のテスト）
     Ping,
-    /// POST /api/show：2 つ目の起動が「窓を前に出して」と頼む
+    /// POST /api/show：2 つ目の起動が「窓を前に出して」（中身に work があれば「この作品を出して」も）と頼む
     Show,
     /// POST /api/as-results：拡張機能（AS Patch Finder）が結果を送る
     AsResults,
@@ -481,7 +485,16 @@ pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
         },
         // 窓は GPUI が見張って、増えたら前に出す（-NoBrowser で窓がなければ数えるだけ）
         OverHttp::Show => {
-            app.life().show_requests += 1;
+            // 中身のないものがふつう。読めなくても、窓は前に出す
+            let work = serde_json::from_slice::<Value>(&r.body)
+                .ok()
+                .and_then(|v| Some(v.get("work")?.as_str()?.to_string()))
+                .filter(|w| !w.is_empty());
+            let mut life = app.life();
+            if work.is_some() {
+                life.show_work = work;
+            }
+            life.show_requests += 1;
             Outgoing::json(200, &json!({ "ok": true }))
         }
         OverHttp::AsResults => {
@@ -660,6 +673,13 @@ mod tests {
         assert_eq!(body(&req(&a, "POST", "/api/show", "")), json!({ "ok": true }));
         req(&a, "POST", "/api/show", "");
         assert_eq!(a.life().show_requests, 2);
+        assert_eq!(a.life().show_work, None);
+        // 出してほしい作品も渡せる。そのあとの、作品のない頼みや読めない中身では消えない
+        for b in [r#"{"work":"path:c:\\架空\\番号のない庭"}"#, "", "{ 壊れた", r#"{"work":1}"#] {
+            assert_eq!(req(&a, "POST", "/api/show", b).status, 200);
+            assert_eq!(a.life().show_work.as_deref(), Some(r"path:c:\架空\番号のない庭"), "{b}");
+        }
+        assert_eq!(a.life().show_requests, 6);
         // 画面のファイルはもう返さない（画面は GPUI）
         assert_eq!(req(&a, "GET", "/", "").status, 404);
         assert_eq!(req(&a, "GET", "/index.html", "").status, 404);

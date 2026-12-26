@@ -118,16 +118,18 @@ enum Shown {
     NoAnswer,
 }
 
-/// 動いている Ludifolio に「窓を前に出して」と頼む（POST /api/show）
-fn ask_show(port: u16, token: &str) -> Shown {
+/// 動いている Ludifolio に「窓を前に出して」（work があれば、「その作品を出して」も）と頼む（POST /api/show）
+fn ask_show(port: u16, token: &str, work: Option<&str>) -> Shown {
     use std::io::{Read, Write};
     let Ok(mut s) = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(3))
     else {
         return Shown::NoAnswer;
     };
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let body = work.map(|w| json!({ "work": w }).to_string()).unwrap_or_default();
     let req = format!(
-        "POST /api/show HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Owned-Token: {token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        "POST /api/show HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Owned-Token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
     );
     let mut head = [0u8; 12];
     if s.write_all(req.as_bytes()).is_err() || s.read_exact(&mut head).is_err() {
@@ -200,7 +202,7 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
             Some(_) if a.no_browser => Shown::Yes,
             Some((port, token, pid)) => {
                 sys::allow_foreground(pid);
-                ask_show(port, &token)
+                ask_show(port, &token, a.work.as_deref())
             }
         },
         || {
@@ -315,13 +317,18 @@ mod tests {
             s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
             String::from_utf8_lossy(&buf[..n]).to_string()
         });
-        assert_eq!(ask_show(port, "abc123"), Shown::Yes);
+        assert_eq!(ask_show(port, "abc123", Some(r"path:c:\架空")), Shown::Yes);
         let req = server.join().unwrap();
         assert!(req.starts_with("POST /api/show HTTP/1.1\r\n"), "{req}");
         assert!(req.contains("X-Owned-Token: abc123\r\n"), "{req}");
+        // 長さはバイトで数える
+        assert!(
+            req.contains("Content-Length: 26\r\n") && req.ends_with("\r\n\r\n{\"work\":\"path:c:\\\\架空\"}"),
+            "{req}"
+        );
         // 待ち受けていなければ答えなし（閉じた port）
         let closed = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-        assert_eq!(ask_show(closed, "t"), Shown::NoAnswer);
+        assert_eq!(ask_show(closed, "t", None), Shown::NoAnswer);
     }
 
     #[test]
@@ -335,7 +342,7 @@ mod tests {
             let _ = s.read(&mut buf).unwrap();
             s.write_all(b"HTTP/1.1 409 Conflict\r\nContent-Length: 0\r\n\r\n").unwrap();
         });
-        assert_eq!(ask_show(port, "t"), Shown::Ending);
+        assert_eq!(ask_show(port, "t", None), Shown::Ending);
         server.join().unwrap();
     }
 

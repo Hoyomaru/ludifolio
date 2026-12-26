@@ -62,6 +62,8 @@ pub struct LibraryPage {
     /// 印の絞り込み（""：すべて、"none"：印なし、ほかは印の値）
     mark: String,
     mark_values: Vec<String>,
+    /// この作品（key）だけを出しているとき（Playnite の「Ludifolio で開く」）。探す・絞り込むを使うと外れる
+    only: Option<String>,
     view: View,
     /// カードの 1 段の数（描くときに窓の幅から決める）
     cols: usize,
@@ -171,6 +173,7 @@ impl LibraryPage {
             sort: 0,
             mark: String::new(),
             mark_values: Vec::new(),
+            only: None,
             view: View::Table,
             cols: 3,
             edit: None,
@@ -231,6 +234,7 @@ impl LibraryPage {
                         this.data = Some(d);
                         this.edit = None;
                         this.choose = None;
+                        this.check_only();
                         this.build_mark_select(window, cx);
                         this.refresh_counts(window, cx);
                         this.update_rows(cx);
@@ -242,6 +246,47 @@ impl LibraryPage {
             });
         })
         .detach();
+    }
+
+    /// この作品だけを出す（Playnite の「Ludifolio で開く」）
+    pub fn open_work(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.only = Some(key);
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        // まだ読んでいなければ、読み終わったときに出る。印・メモを書いている途中なら、読み直さない
+        if self.data.is_some() {
+            if self.edit.is_none() {
+                self.load(window, cx);
+            } else {
+                self.check_only();
+                self.update_rows(cx);
+            }
+        }
+    }
+
+    /// only の作品がライブラリになければ、知らせて全部を出す
+    fn check_only(&mut self) {
+        let Some(key) = &self.only else { return };
+        if self.data.as_ref().is_some_and(|d| m::with_key(&d.items, key).is_empty()) {
+            self.only = None;
+            self.status = Some((
+                "その作品は、ライブラリにありません。フォルダを動かしたあとなら、「集め直す」を押してください。".into(),
+                false,
+            ));
+        }
+    }
+
+    /// 「この作品だけを出しています」の帯
+    fn only_bar(&self, d: &Data, cx: &mut Context<Self>) -> Option<Div> {
+        let rows = m::with_key(&d.items, self.only.as_ref()?);
+        let title = &d.items[*rows.first()?].title;
+        Some(
+            ui::buttons().child(ui::help(format!("「{title}」だけを出しています。"))).child(
+                Button::new("only-clear")
+                    .label("すべての作品を出す")
+                    .small()
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh_rows(cx))),
+            ),
+        )
     }
 
     fn build_mark_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -281,8 +326,9 @@ impl LibraryPage {
         });
     }
 
-    /// 絞り込みや並べ方を変えたとき：並べ直して、先頭から見せる
+    /// 絞り込みや並べ方を変えたとき：並べ直して、先頭から見せる（1 つの作品だけを出していたら、やめる）
     fn refresh_rows(&mut self, cx: &mut Context<Self>) {
+        self.only = None;
         self.update_rows(cx);
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
@@ -291,7 +337,10 @@ impl LibraryPage {
     fn update_rows(&mut self, cx: &mut Context<Self>) {
         let Some(d) = &self.data else { return };
         let text = self.search.read(cx).value().to_string();
-        let mut rows = m::filter(&d.items, &text, m::SHOWS[self.show].0, &self.mark);
+        let mut rows = match &self.only {
+            Some(key) => m::with_key(&d.items, key),
+            None => m::filter(&d.items, &text, m::SHOWS[self.show].0, &self.mark),
+        };
         m::sort(&d.items, &mut rows, m::SORTS[self.sort].0);
         self.rows = Rc::new(rows);
         cx.notify();
@@ -1455,6 +1504,7 @@ impl Render for LibraryPage {
         }
         root.children(Self::notes(d))
             .child(self.tools(d, cx))
+            .children(self.only_bar(d, cx))
             .children(self.editor(cx))
             .children(self.chooser(cx))
             .children(self.patch.as_ref().map(|(path, panel)| {
@@ -1617,6 +1667,32 @@ mod tests {
             });
         });
         assert_eq!(read(cx, &page, |p| p.show), nocode);
+        assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
+    }
+
+    #[gpui_kit::test]
+    fn one_work_is_shown_until_narrowed(cx: &mut TestAppContext) {
+        let (_api, w, page) = page_with_games(cx, "gui-library-only");
+        collect(cx, w, &page);
+        // 絞り込みで隠れていても、その作品だけを出す（番号の大文字小文字は区別しない）
+        act(cx, w, &page, |p, window, cx| {
+            p.search.update(cx, |st, cx| st.set_value("庭", window, cx));
+            p.refresh_rows(cx);
+        });
+        assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
+        act(cx, w, &page, |p, window, cx| p.open_work("rj01000060".into(), window, cx));
+        assert_eq!(shown(cx, &page), vec![HOUSE.to_string()]);
+        // 絞り込みを使うと、ふだんの出し方に戻る
+        act(cx, w, &page, |p, _, cx| p.refresh_rows(cx));
+        assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
+        // 番号のない作品は、フォルダの鍵で
+        let garden = key_of(cx, &page, GARDEN);
+        assert!(garden.starts_with("path:"));
+        act(cx, w, &page, |p, window, cx| p.open_work(garden, window, cx));
+        assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
+        // ライブラリにない作品は、知らせて、全部の出し方に戻す
+        act(cx, w, &page, |p, window, cx| p.open_work("RJ01999999".into(), window, cx));
+        assert!(read(cx, &page, |p| p.only.is_none() && p.status.as_ref().is_some_and(|s| !s.1)));
         assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
     }
 

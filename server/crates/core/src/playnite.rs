@@ -20,6 +20,8 @@ pub struct Export {
     pub format: u32,
     /// Ludifolio の exe（Playnite のメニューから開くため）
     pub ludifolio: String,
+    /// その exe が -Work（この作品を出して開く）を受けるか（4.8.0〜。前の exe に渡すと、知らない引数として止まる）
+    pub open_work: bool,
     pub games: Vec<Game>,
 }
 
@@ -276,6 +278,7 @@ mod tests {
         let e = Export {
             format: FORMAT,
             ludifolio: r"C:\ludifolio\Ludifolio.exe".into(),
+            open_work: true,
             games: vec![house, garden],
         };
         let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../playnite/tests/sample.json");

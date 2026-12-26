@@ -36,7 +36,7 @@ Rust の Cargo の Workspace です。根の `server/Cargo.toml` に、依存の
 | `bin` | exe。起動・二重起動の防止・終わり方。窓を持たない exe で、GPUI の窓を開く（`-NoBrowser` のときは開かない）。`build.rs` と `assets/ludifolio.ico` は exe に入れるアイコンと名前 |
 | `gui` | GPUI の画面。Windows だけで組み立てる（Linux では `--exclude ludifolio-gui`）。操作は `api.rs` から、app の型のある操作を同じプロセスの中で呼ぶ |
 | `app` | App の状態と操作。画面が呼ぶ型のある操作（`server::run`。1 つずつ順に動かし、終わる途中は変える操作を断る）、HTTP で受ける 3 本（`server.rs` の `dispatch`）、裏の処理の後始末、終わり方の見張り（`watch.rs`）、前の版（3.x まで）のデータが残っていれば始めない（`old_data.rs`） |
-| `http` | HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動が、開いている窓を前に出す）・`GET /api/ping` だけで、ほかは 404。要求を `dispatch` に渡し、答えに安全のための見出しを付ける |
+| `http` | HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動が、開いている窓を前に出す。`-Work` で頼まれた作品も渡す）・`GET /api/ping` だけで、ほかは 404。要求を `dispatch` に渡し、答えに安全のための見出しを付ける |
 | `core` | 判定などの中身。画面・HTTP・App の状態は持たない。Linux でもテストする |
 | `net` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
 | `platform` | OS の部品。`sys`（名前付き Mutex・プロセス・文字コード・ごみ箱・ファイルを開く など）と `ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では `src/windows/`、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。ほかのクレートは `platform::sys::…` のように直接呼ぶ |
@@ -101,7 +101,7 @@ Ludifolio のライブラリを Playnite 10 に並べるプラグインです（
 
 | ファイル | 内容 |
 |---|---|
-| `LudifolioPlugin.cs` | Playnite とのやりとり（足す・合わせる・開いたままでも合わせる・起動・メニュー） |
+| `LudifolioPlugin.cs` | Playnite とのやりとり（足す・合わせる・開いたままでも合わせる・起動・メニュー。「Ludifolio で開く」は、exe を `-Work <作品の鍵>` で起動する） |
 | `LudifolioSettings.cs` | 設定（Ludifolio のフォルダ）と、その画面 |
 | `Catalog.cs` | `playnite.json` を読む。形を決めているのは `server/crates/core/src/playnite.rs` |
 | `CatalogWatch.cs` | `playnite.json` が書き変わったかを見る（Playnite を開いたままでも合わせるため） |

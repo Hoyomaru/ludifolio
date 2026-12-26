@@ -91,6 +91,7 @@ fn write(path: &Path, games: Vec<Game>) -> Result<(), String> {
         ludifolio: std::env::current_exe()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default(),
+        open_work: true,
         games,
     };
     let text = serde_json::to_string_pretty(&e).map_err(|e| e.to_string())?;

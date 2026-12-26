@@ -1,7 +1,7 @@
 // Ludifolio の GPUI の画面（docs/dev/history.md の 1）。exe を起動すると開く（-NoBrowser のときは開かない）。
 // 画面は 1 つずつ移した：設定 → ライブラリ → 更新 → 照らし合わせ → フォルダ名 → 重なった作品 → ブックマーク。
 // 窓を閉じるまで動き、閉じたらサーバーもすぐ終わる（exe の main.rs が終わる合図を出す）。
-// 2 つ目の起動が「窓を前に出して」と頼んだら（POST /api/show）、窓を前に出す
+// 2 つ目の起動が「窓を前に出して」と頼んだら（POST /api/show）、窓を前に出す。作品も頼まれていれば（-Work）、ライブラリでその作品だけを出す
 
 mod add_work;
 mod api;
@@ -149,14 +149,18 @@ impl Shell {
         });
         // 2 つ目の起動に頼まれたら、窓を前に出す（しまってあれば元に戻す）
         let shown = api.clone();
-        cx.spawn_in(window, async move |_, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let mut seen = shown.app().life().show_requests;
             loop {
                 cx.background_executor().timer(SHOW_EVERY).await;
                 let now = shown.app().life().show_requests;
                 if now != seen {
                     seen = now;
-                    if cx.update(|window, _| window.activate_window()).is_err() {
+                    let ok = this.update_in(cx, |this, window, cx| {
+                        window.activate_window();
+                        this.open_asked_work(window, cx);
+                    });
+                    if ok.is_err() {
                         break;
                     }
                 }
@@ -201,7 +205,18 @@ impl Shell {
             _subs: subs,
         };
         shell.load_version(true, window, cx);
+        shell.open_asked_work(window, cx);
         shell
+    }
+
+    /// 出してほしいと頼まれた作品（起動の引数 -Work か、2 つ目の起動の頼み）があれば、ライブラリでその作品だけを出す
+    fn open_asked_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.api.app().life().show_work.take() else {
+            return;
+        };
+        self.page = "library";
+        self.library.update(cx, |p, cx| p.open_work(key, window, cx));
+        cx.notify();
     }
 
     /// 新しい版の知らせの状態を読み直す。first（起動したとき）は、「更新しました」を覚えて「見た」と書き、

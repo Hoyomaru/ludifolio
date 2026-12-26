@@ -27,6 +27,17 @@ namespace Ludifolio.Playnite
         [DataMember(Name = "ludifolio")]
         public string Ludifolio { get; set; }
 
+        /// <summary>その exe が -Work（この作品を出して開く）を受けるか。4.7.0 の playnite.json にはない（false。渡すと、知らない引数として止まる）</summary>
+        [DataMember(Name = "openWork")]
+        public bool OpenWork { get; set; }
+
+        /// <summary>Ludifolio を開くときの引数。id は出してほしい作品（なければ null）</summary>
+        public string OpenArguments(string id)
+        {
+            // Windows のパスにも番号にも " は入らない
+            return OpenWork && !string.IsNullOrWhiteSpace(id) && !id.Contains("\"") ? "-Work \"" + id + "\"" : "";
+        }
+
         [DataMember(Name = "games")]
         public List<CatalogGame> Games { get; set; }
 

@@ -70,7 +70,8 @@ fn server_basics() {
 
     // It: 窓を開く 2 つ目（-NoBrowser なし）は、動いているほうに窓を前に出すよう頼んで（POST /api/show）、すぐ終わる
     srv.api("GET", "/api/ping", None);
-    let mut p3 = spawn(&args(&["-DataDir", &s(&data), "-Port", "18821"]));
+    // （作品を付けて頼んでも同じ）
+    let mut p3 = spawn(&args(&["-DataDir", &s(&data), "-Port", "18821", "-Work", "RJ01000060"]));
     assert!(wait_exit(&mut p3, 20));
     assert_eq!(p3.wait().unwrap().code(), Some(0));
     assert_eq!(srv.api("GET", "/api/ping", None)["shown"], 1);

@@ -352,12 +352,18 @@ export function compareLocal(local: string, latest: ApfThreadInfo | null, revs: 
   return ld && rd && ld !== '0000-00-00' ? sign(cmpStr(rd, ld)) : 'unknown';
 }
 
-// 比べるために DLsite の更新情報がほしい作品か（revs は今ある更新情報）：バージョン番号と日付版のスレッドが混ざっているか、
-// 手元の版と最新の版の種類が違って（バージョン番号と日付版）、今あるものでは比べられないとき
-export function needsRevisions(code: string, rk: ApfRanked, local: string, revs: ApfRevision[] | null = null): boolean {
+// 比べるために DLsite の更新情報がほしい作品か（revs は今ある更新情報）：
+//   ・バージョン番号と日付版のスレッドが混ざっている
+//   ・手元の版と最新の版の種類が違って（バージョン番号と日付版）、今あるものでは比べられない
+//   ・持っている作品（owned）で、最新に版が書いていないか、手元の版がわからない。Ludifolio が、手元のファイルの日付と
+//     DLsite の更新日を比べる。最新が日付版なら、その日付と比べるので要らない
+export function needsRevisions(code: string, rk: ApfRanked, local: string, revs: ApfRevision[] | null, owned: boolean): boolean {
   if (isStoreCode(code)) return false;   // 更新情報があるのは、DLsite の作品だけ
   if (rk.mixed) return true;
-  return !!parseLocalVersion(local) && !!rk.latest && tier(rk.latest) > 0 && compareLocal(local, rk.latest, revs) === 'unknown';
+  const latest = rk.latest;
+  if (!latest || compareLocal(local, latest, revs) !== 'unknown') return false;
+  if (tier(latest) && parseLocalVersion(local)) return true;
+  return owned && !latest.dateVer;
 }
 
 // DLsite 以外のお店の番号の形か（「Steam 1234560」など。頭は Ludifolio の stores.rs の STORE_PREFIXES と同じ）。

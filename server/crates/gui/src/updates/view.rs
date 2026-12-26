@@ -179,7 +179,7 @@ impl UpdatesPage {
             .text_color(ui::muted())
             .font_weight(FontWeight::SEMIBOLD)
             .child(div().flex_1().child("作品"))
-            .child(div().w(px(200.)).flex_none().child("手元 → AS の最新"))
+            .child(div().w(px(200.)).flex_none().child("手元 → 最新"))
             .child(div().w(px(300.)).flex_none())
     }
 
@@ -283,10 +283,13 @@ impl UpdatesPage {
                     )
                     .when(r.by_title && !r.done(), |d| {
                         d.child(ui::tag("要確認", Some(ui::warn_soft()), ui::warn(), None, true).flex_none())
+                    })
+                    .when(!r.done() && r.by_date.as_ref().is_some_and(|d| d.posted_after()), |d| {
+                        d.child(ui::tag("更新のあとのスレッド", Some(ui::accent_soft()), ui::accent(), None, false).flex_none())
                     }),
             )
             .child(div().w(px(200.)).flex_none().child(match &r.by_date {
-                Some(d) => m::version_arrow(&d.local, &d.latest),
+                Some(d) => m::date_arrow(r, d),
                 None => m::version_arrow(if r.folder_ver.is_empty() { &r.local_ver } else { &r.folder_ver }, &r.latest),
             }))
             .child(actions)
@@ -358,11 +361,7 @@ impl UpdatesPage {
                 .child(ui::label("版"))
                 .child(m::version_line(r))
                 .when_some(r.by_date.as_ref(), |d, by| {
-                    d.child(m::date_line(by)).child(ui::faint(if by.same {
-                        "同じ版だと確かめました。AS にもっと新しい日付のものが出たら、また並びます。"
-                    } else {
-                        "版の番号では比べられないので、日付で比べました。手元の日付は、作品の中のいちばん新しいファイルのものです。「スレッド」を開いて確かめ、同じ版なら「同じ版だった」を押してください（もっと新しい版が出るまで、一覧の終わりへ移します）。"
-                    }))
+                    d.child(m::date_line(by)).child(ui::faint(m::date_help(by)))
                 })
                 .when(!r.inside_ver.is_empty() && !r.fixed && r.by_date.is_none(), |d| {
                     d.child(ui::faint(
@@ -407,10 +406,9 @@ impl UpdatesPage {
                         )
                         .when(r.by_date.is_some(), |b| {
                             b.child(
-                                Button::new("d-fix")
-                                    .label(m::fix_label(&r.suggested))
-                                    .small()
-                                    .on_click(cx.listener(move |this, _, window, cx| this.open_mode(code2.clone(), Mode::Edit, window, cx))),
+                                Button::new("d-fix").label(m::fix_label(&r.suggested)).small().on_click(
+                                    cx.listener(move |this, _, window, cx| this.open_mode(code2.clone(), Mode::Edit, window, cx)),
+                                ),
                             )
                         }),
                 );

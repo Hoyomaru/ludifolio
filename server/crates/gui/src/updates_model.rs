@@ -74,6 +74,7 @@ impl Row {
         match () {
             _ if self.done() => Group::Done,
             _ if self.near() => Group::Near,
+            _ if self.by_date.as_ref().is_some_and(|d| d.dlsite) => Group::Dlsite,
             _ if self.maybe() => Group::Maybe,
             _ => Group::New,
         }
@@ -90,8 +91,10 @@ impl Row {
 pub enum Group {
     /// 新しい版がある（版で比べたもの）
     New,
-    /// 日付から見て、新しい版かもしれない
+    /// AS の日付から見て、新しい版かもしれない
     Maybe,
+    /// DLsite に新しい版が出ている（AS にあるかはわからない）
+    Dlsite,
     /// 日付から見て、同じ版らしい
     Near,
     /// 済んだもの
@@ -107,8 +110,11 @@ pub fn heading(before: Option<Group>, group: Group, count: usize) -> Option<Stri
         Group::Maybe => Some(format!(
             "新しい版かもしれないもの {count}（手元のファイルの日付と、AS の日付で比べました）"
         )),
+        Group::Dlsite => Some(format!(
+            "DLsite に、もっと新しい版が出ているもの {count}（AS にもあるかは、スレッドで確かめてください）"
+        )),
         Group::Near => Some(format!("同じ版らしいもの {count}（日付の差が小さい）")),
-        Group::Done => matches!(before, Some(Group::Maybe | Group::Near)).then(|| format!("済んだもの {count}")),
+        Group::Done => matches!(before, Some(Group::Maybe | Group::Dlsite | Group::Near)).then(|| format!("済んだもの {count}")),
     }
 }
 
@@ -200,8 +206,58 @@ pub fn near_text(d: &Data, shown: bool) -> String {
 }
 
 /// 日付で比べた行を開いたときの文：「手元のファイルの日付 2023-10-01　・　AS の最新 2023-11-13（43 日あと）」
+/// 「手元のファイルの日付 2023-10-01　・　DLsite の更新 2024-02-03（v1.05、125 日あと）　・　AS のスレッド 2024-02-10」
 pub fn date_line(d: &ByDate) -> String {
-    format!("手元のファイルの日付 {}　・　AS の最新 {}（{} 日あと）", d.local, d.latest, d.days)
+    let mut parts = Vec::new();
+    if !d.local.is_empty() {
+        parts.push(format!("手元のファイルの日付 {}", d.local));
+    }
+    let after = if d.local.is_empty() {
+        String::new()
+    } else {
+        format!("{} 日あと", d.days)
+    };
+    let more: Vec<String> = [ver_text(&d.dlsite_ver), after].into_iter().filter(|s| !s.is_empty()).collect();
+    let more = if more.is_empty() {
+        String::new()
+    } else {
+        format!("（{}）", more.join("、"))
+    };
+    parts.push(format!(
+        "{} {}{more}",
+        if d.dlsite { "DLsite の更新" } else { "AS の最新" },
+        d.latest
+    ));
+    if d.dlsite && !d.posted.is_empty() {
+        parts.push(format!("AS のスレッド {}", d.posted));
+    }
+    parts.join("　・　")
+}
+
+/// 日付で比べた行を開いたときの、わけと、次にすること
+pub fn date_help(d: &ByDate) -> String {
+    if d.same {
+        let place = if d.dlsite { "DLsite" } else { "AS" };
+        return format!("同じ版だと確かめました。{place} にもっと新しい日付のものが出たら、また並びます。");
+    }
+    let why = if !d.dlsite {
+        "版の番号では比べられないので、日付で比べました。"
+    } else if d.posted_after() {
+        "AS のスレッドからは版が比べられないので、DLsite の作品ページの更新情報と比べました。スレッドはその更新のあとに投稿されているので、新しい版が入っていそうです。"
+    } else {
+        "AS のスレッドからは版が比べられないので、DLsite の作品ページの更新情報と比べました。スレッドはその更新より前に投稿されているので、あとから差し替えられていなければ、入っているのは前の版です。"
+    };
+    format!(
+        "{why}手元の日付は、作品の中のいちばん新しいファイルのものです。「スレッド」を開いて確かめ、同じ版なら「同じ版だった」を押してください（もっと新しい版が出るまで、一覧の終わりへ移します）。"
+    )
+}
+
+/// 日付で比べた行の「手元 → 最新」。DLsite の版とフォルダ名の版がどちらもわかれば、版で出す
+pub fn date_arrow(r: &Row, d: &ByDate) -> String {
+    if !d.dlsite_ver.is_empty() && !r.folder_ver.is_empty() {
+        return version_arrow(&r.folder_ver, &d.dlsite_ver);
+    }
+    version_arrow(&d.local, &d.latest)
 }
 
 /// 持っている作品を AS Patch Finder に渡したときの知らせ
@@ -510,6 +566,7 @@ mod tests {
                 days,
                 near: days <= SAME_WITHIN_DAYS,
                 same,
+                ..ByDate::default()
             }),
             ..row(code, "架空", false)
         };
@@ -562,6 +619,34 @@ mod tests {
             "手元のファイルの日付 2023-10-01　・　AS の最新 2023-11-13（43 日あと）"
         );
         d.rows.drain(..3);
+        // DLsite の更新と比べたもの
+        let mut r = dated("RJ01000005", 125, false);
+        let by = r.by_date.as_mut().unwrap();
+        (by.dlsite, by.latest, by.dlsite_ver) = (true, "2024-02-03".into(), "1.05".into());
+        by.posted = "2024-02-10".into();
+        let by = by.clone();
+        assert_eq!(r.group(), Group::Dlsite);
+        assert!(
+            heading(Some(Group::New), Group::Dlsite, 1)
+                .unwrap()
+                .starts_with("DLsite に、もっと新しい版が出ているもの 1")
+        );
+        assert_eq!(
+            date_line(&by),
+            "手元のファイルの日付 2023-10-01　・　DLsite の更新 2024-02-03（v1.05、125 日あと）　・　AS のスレッド 2024-02-10"
+        );
+        assert!(date_help(&by).contains("新しい版が入っていそう"));
+        assert_eq!(date_arrow(&r, &by), "2023-10-01 → 2024-02-03");
+        r.folder_ver = "1.02".into();
+        assert_eq!(date_arrow(&r, &by), "v1.02 → v1.05");
+        let old = ByDate {
+            local: String::new(),
+            posted: "2024-01-01".into(),
+            days: 0,
+            ..by
+        };
+        assert_eq!(date_line(&old), "DLsite の更新 2024-02-03（v1.05）　・　AS のスレッド 2024-01-01");
+        assert!(date_help(&old).contains("その更新より前に投稿"));
         assert_eq!(found_text(&d), "新しい版がある作品は 1 です。");
         assert_eq!(near_text(&d, false), "");
     }

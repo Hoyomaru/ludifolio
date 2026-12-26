@@ -7,7 +7,7 @@ import { SEARCHING_QUESTION } from '../self-update';
 import { addCss, addStyle, badge, el, FETCH_TIMEOUT_MS, fmtDate, nextPageUrl } from './dom';
 import { bgFetch } from './fetch';
 import {
-  canFinishNow, compareLocal, cutCode, diffResults, droppedCodes, errorResult, FLOOD_MAX_TIMES, floodWaitMs, hasCodeIn, isStoreCode, LIST_SEL, markActive,
+  canFinishNow, compareLocal, cutCode, dayOf, diffResults, droppedCodes, errorResult, FLOOD_MAX_TIMES, floodWaitMs, hasCodeIn, isStoreCode, LIST_SEL, markActive,
   mergeChanges, needsRevisions, orphanCodes, parseOwnedList, parseRest, rankThreads, retryAfterSec, returnNote, returnPayload, returnTarget, ROW_SEL, saveNote, searchPageKind,
   setReturnTarget, splitRest, splitReturn, titleKeyword, titleMatches,
 } from './parse';
@@ -25,10 +25,11 @@ const LOCK_TTL_MS = 90000;  // ロックの期限（裏のタブではタイマ�
 // 送るたびに Ludifolio が全部を読み直して画面が止まるため）。最初の 1 件と、止めたとき・終わったときは必ず送る
 const OWNED_SEND_EVERY_MS = 30 * 1000;
 
-// 列：作品コード・種類・見つけ方・最新・バージョン・パッチ/翻訳・新着/更新・URL・タイトル・印・リスト・手元の版・手元と比べて
+// 列：作品コード・種類・見つけ方・最新・バージョン・パッチ/翻訳・新着/更新・URL・タイトル・印・リスト・手元の版・手元と比べて・
+// 投稿日・DLsite の更新日・DLsite の版（最後の 2 つは、更新情報を取った作品の、最新のスレッドの行だけ。いちばん新しい更新のもの）
 // （Ludifolio の「ASの結果を読み込む」は見出しの名前で列を探す。後ろに列を足すのはかまわない）
 const TSV_HEAD = ['作品コード', '種類', '見つけ方', '最新', 'バージョン', 'パッチ/翻訳', '新着/更新', 'URL', 'タイトル',
-  '印', 'リスト', '手元の版', '手元と比べて'];
+  '印', 'リスト', '手元の版', '手元と比べて', '投稿日', 'DLsite の更新日', 'DLsite の版'];
 
 const autoCss = `
   .apf-auto{margin:0 0 14px;padding:10px 12px;border:1px solid rgba(127,127,127,.4);border-radius:6px;font-size:13px}
@@ -321,7 +322,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
           }
           // 比べるのに要るなら、DLsite の更新情報を取る（取れなくても検索結果は残す）
           let rv = revs.cached(code);
-          if (!revs.fresh(code) && needsRevisions(code, rankThreads(threads, rv), localOf(code), rv)) {
+          if (!revs.fresh(code) && needsRevisions(code, rankThreads(threads, rv), localOf(code), rv, auto.list === 'owned')) {
             autoMsg(`${code} の DLsite 更新情報を取得中…`);
             try { rv = await revs.get(code); } catch {}
           }
@@ -380,12 +381,12 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
       const threads = auto.results[c]?.threads;
       if (!threads?.length || revs.fresh(c)) return false;
       const rv = revs.cached(c);
-      return needsRevisions(c, rankThreads(threads, rv), locals[c]?.v || '', rv);
+      return needsRevisions(c, rankThreads(threads, rv), locals[c]?.v || '', rv, true);
     });
     await revs.getAll(codes, i => {
       if (stopReq) return false;
       beatLock();
-      autoMsg(`${text}手元の版と比べるために、DLsite の更新情報を取得中…（${i + 1}/${codes.length}件）`);
+      autoMsg(`${text}手元のものと比べるために、DLsite の更新情報を取得中…（${i + 1}/${codes.length}件）`);
       return true;
     });
     const all = !stopReq;
@@ -445,7 +446,7 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
       const mk = markActive(marks[c], r);
       const local = locals[c]?.v || '';
       const tail = [mk ? MARK_TEXT[mk].replace('✓ ', '') : '', listName, local];
-      const blank = (what: string) => [c, what, '', '', '', '', '', '', '', ...tail, ''];
+      const blank = (what: string) => [c, what, '', '', '', '', '', '', '', ...tail, '', '', '', ''];
       if (!r) { lines.push(blank('未検索')); continue; }
       if (!r.threads.length) { lines.push(blank(r.error ? 'エラー' : 'なし')); continue; }
       const ch = r.changes ? changeText(r.changes) : '';
@@ -454,7 +455,8 @@ export function createAutoPanel(ctx: ApfContext): { open: (hash: string) => void
         lines.push([c, t.kind === 'thread' ? 'スレッド' : '投稿内',
           t.hasCode ? 'コード' : t.byTitle ? '作品名' : 'そのほか', t.isLatest ? '★' : '',
           t.version ? 'v' + t.version : t.dateVer || '', t.isPatch ? '○' : '', t.isLatest ? ch : '', t.url, t.title,
-          ...tail, t.isLatest && local ? CMP_TEXT[compareLocal(local, t, rv)] : '']);
+          ...tail, t.isLatest && local ? CMP_TEXT[compareLocal(local, t, rv)] : '',
+          t.posted ? dayOf(t.posted) : '', (t.isLatest && rv?.[0]?.date) || '', (t.isLatest && rv?.[0]?.version) || '']);
       }
     }
     return lines;

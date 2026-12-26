@@ -316,7 +316,7 @@ test('手元の版と最新の比べ方', () => {
 });
 
 test('比べるために DLsite の更新情報がほしい作品', () => {
-  const need = (titles, local, revs = null, code = 'RJ01234567') => apf.needsRevisions(code, apf.rankThreads(titles.map(t => T(t)), revs), local, revs);
+  const need = (titles, local, revs = null, code = 'RJ01234567', owned = false) => apf.needsRevisions(code, apf.rankThreads(titles.map(t => T(t)), revs), local, revs, owned);
   // 手元の版と最新の版の種類が違う（どちら向きでも）
   assert.ok(need(['Game Ver26.10.03'], '1.0.2'));
   assert.ok(need(['Game v1.0.3'], '2026-10-03'));
@@ -332,6 +332,17 @@ test('比べるために DLsite の更新情報がほしい作品', () => {
   assert.ok(need(['Game v1.0', 'Game Ver26.10.03'], ''));
   // DLsite の作品だけ
   assert.ok(!need(['Game Ver26.10.03'], '1.0.2', null, 'Steam 1234560'));
+
+  // 持っている作品は、最新に版が書いていないか、手元の版がわからないものも（最新が日付版なら、その日付で比べられる）
+  const owned = (titles, local, code) => need(titles, local, null, code, true);
+  assert.ok(owned(['Game English'], ''));
+  assert.ok(owned(['Game English'], '1.0'));
+  assert.ok(owned(['Game v1.2'], ''));
+  assert.ok(!owned(['Game v1.2'], '1.0'));
+  assert.ok(!owned(['Game Ver26.10.03'], ''));
+  assert.ok(owned(['Game Ver26.10.03'], '1.0'));
+  assert.ok(!owned([], ''));
+  assert.ok(!owned(['Game English'], '', 'Steam 1234560'));
 });
 
 test('Ludifolio から渡される持っている作品のリスト', () => {

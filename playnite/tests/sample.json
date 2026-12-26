@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "ludifolio": "C:\\ludifolio\\Ludifolio.exe",
+  "games": [
+    {
+      "id": "RJ01000060",
+      "title": "架空の館",
+      "version": "1.0",
+      "path": "C:\\ゲーム\\RJ01000060 架空の館 v1.0",
+      "installed": true,
+      "exes": [
+        "Config.exe",
+        "Game.exe"
+      ],
+      "cover": "covers/RJ01000060.jpg",
+      "coverAt": "2026-12-01T10%3A00%3A00",
+      "store": "DLsite",
+      "links": [
+        {
+          "name": "DLsite",
+          "url": "https://example.com/RJ01000060"
+        }
+      ],
+      "update": true,
+      "translated": true,
+      "size": 1234567890123
+    },
+    {
+      "id": "path:c:\\ゲーム\\番号のない庭",
+      "title": "番号のない庭",
+      "version": "",
+      "path": "C:\\ゲーム\\番号のない庭",
+      "installed": false,
+      "exes": [],
+      "cover": "",
+      "coverAt": "",
+      "store": "",
+      "links": [],
+      "update": false,
+      "translated": false,
+      "size": -1
+    }
+  ]
+}

@@ -44,3 +44,6 @@ fake-launch.txt
 owned-first-run.done
 # Rust 版のサーバー（server\）を組み立てた物
 /server/target/
+# Playnite のプラグイン（playnite\）を組み立てた物
+/playnite/**/bin/
+/playnite/**/obj/

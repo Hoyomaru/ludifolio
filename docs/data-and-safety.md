@@ -11,7 +11,7 @@
 | `library.json` | ライブラリの目録 |
 | `library-notes.json` | 印・メモ・起動する exe |
 | `covers` | 表紙 |
-| `playnite.json` | Playnite のプラグインに渡す、ライブラリの写し。消しても、次に Ludifolio を開くと作り直します |
+| `playnite.json` | [Playnite のプラグイン](playnite.md)に渡す、ライブラリの写し。消しても、次に Ludifolio を開くと作り直します |
 | `as-results.json` | 前回の AS の結果と、集めた持っている作品 |
 | `dlsite-search-cache.json` | DLsite の検索結果 |
 | `bookmark-backups` | ブックマークのバックアップ |

@@ -1,0 +1,29 @@
+<!-- Playnite 10 のプラグイン。組み立てた物は bin\Release\net462\（Ludifolio.Playnite.dll・extension.yaml・icon.png）。
+     Playnite 10 は .NET Framework 4.6.2 で動く。SDK は、これより新しい 6.x の Playnite でも動くので、要るときだけ上げる（上げると、古い Playnite で読み込めなくなる） -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net462</TargetFramework>
+    <RootNamespace>Ludifolio.Playnite</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>none</SatelliteResourceLanguages>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <None Include="extension.yaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\extension\public\icons\icon128.png" Link="icon.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Playnite.SDK.dll は Playnite のほうにあるので、一緒に配らない -->
+    <PackageReference Include="PlayniteSDK" Version="[6.11.0]" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="[1.0.3]" PrivateAssets="all" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+</Project>

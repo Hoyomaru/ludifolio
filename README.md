@@ -16,6 +16,7 @@ A Windows app and Edge extension that checks which games you already own and fin
 - **[フォルダ名](docs/folder-names.md)**：フォルダ名を `RJ番号 正式な作品名 v版` にそろえ、次から確実に判定できるようにする
 - **[重なった作品](docs/duplicates.md)**：同じ作品が 2 つ以上あるものを見つけて、セーブを守りながら片付ける
 - **[ブックマーク](docs/bookmarks.md)**：DLsite の URL のまとめて追加と、バックアップから戻す
+- **[Playnite で見る・遊ぶ](docs/playnite.md)**：Ludifolio の作品を、Playnite のライブラリに表紙つきで並べるプラグイン（使わなくてもかまいません）
 - **[AS Patch Finder](docs/extension.md#as-patch-finder)**（拡張機能）：フォーラムの検索結果を作品ごとにまとめて、最新版をハイライトする。結果は Ludifolio の画面に直接届く
 
 ## 最初に読むこと

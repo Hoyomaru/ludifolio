@@ -1,5 +1,5 @@
 # push と pull request のたびに、次をチェックする。必須のチェックは js・build・rust・linux（ルールセット protect-main）。
-# - 拡張機能（AS Patch Finder・ブックマーク係）のテスト（Vitest）と手元の片付け（tools/clean.js）のテスト（node --test）・lint（Biome）・拡張機能の型（tsc）と組み立て（WXT）・構文：Ubuntu（js）
+# - 拡張機能（AS Patch Finder・ブックマーク係）のテスト（Vitest）と手元の片付け（tools/clean.js）のテスト（node --test）・lint（Biome）・拡張機能の型（tsc）と組み立て（WXT）・Playnite のプラグイン（playnite\）の組み立てとテスト・構文：Ubuntu（js）
 # - Ludifolio のサーバー（Rust。server\。GPUI の画面を含む）の組み立てと、ターミナルの窓を持たない exe か（build）：Windows
 # - サーバーの書き方と Rust のテスト（rust）：Windows。サーバーのテストは全部ここ（HTTP の振る舞い・exe そのものの動き・GPUI の画面の計算も）
 #   GPUI はまっさらからの組み立てに約 10 分かかるので、rust-cache を必ず使う
@@ -75,6 +75,15 @@ jobs:
       - name: 拡張機能を組み立てられるか（WXT。extension/.output/chrome-mv3）
         working-directory: extension
         run: npm run build
+      # Playnite のプラグイン（playnite\）。.NET Framework 4.6.2 のものだが、組み立てるだけなら Linux でもできる。
+      # テストは Playnite の部品を使わないファイルだけを見る
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Playnite のプラグインを組み立てられるか
+        run: dotnet build playnite -c Release
+      - name: Playnite のプラグインのテスト
+        run: dotnet test playnite/tests
       - name: 手元の道具（tools\）の構文
         run: for f in tools/*.js; do node --check "$f"; done
 

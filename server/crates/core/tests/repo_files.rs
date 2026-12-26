@@ -190,6 +190,17 @@ fn exe_and_extension_versions_match() {
 }
 
 #[test]
+fn playnite_plugin_id_is_kept() {
+    // It: Playnite のプラグインの番号が、はじめのままで、2 か所でそろっている。
+    // 変えると、使っている人の Playnite に入っている作品が、このプラグインのものでなくなる
+    const ID: &str = "f925e9ab-5cad-4eba-9c1d-95f77b73bab4";
+    for name in ["playnite/LudifolioPlugin.cs", "playnite/extension.yaml"] {
+        let text = std::fs::read_to_string(root().join(name)).unwrap();
+        assert!(text.contains(ID), "{name} の番号が変わっている");
+    }
+}
+
+#[test]
 fn extension_key_is_kept() {
     // It: 拡張機能の manifest の設定（extension/wxt.config.ts）に、ID を決める key（3.1.0 で入れた公開鍵）がそのまま入っている。
     // key を消す・作り直すと ID が変わり、使っている人の拡張機能の保存が読めなくなる

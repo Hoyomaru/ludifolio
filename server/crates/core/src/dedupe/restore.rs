@@ -8,7 +8,9 @@
 
 use super::outside::{OutsideSaves, UserDirs, is_user_dir_mark, outside_saves};
 use super::prefs::{Prefs, load_prefs, prefs_rel, read_prefs, save_prefs, swap_prefs};
-use super::saves::{SaveInfo, game_root, is_game_folder, is_save_dir_name, map_rels, root_prefix, save_info, scan_all, scan_of};
+use super::saves::{
+    SaveFile, SaveInfo, Scan, game_root, is_game_folder, is_save_dir_name, map_rels, root_prefix, save_info, scan_all, scan_of,
+};
 use super::{copy_save_files, force_remove};
 use crate::fsx;
 use crate::jobs::JobError;
@@ -39,31 +41,36 @@ pub struct SaveBackup {
     pub before_restore: bool,
     /// 自分で退避したもの（backup_saves）
     pub by_hand: bool,
+    /// 遊び終わったときに、自動で退避したもの（auto.rs）
+    pub auto: bool,
     /// 戻す先の候補（今もあるフォルダだけ）
     pub target: Option<String>,
 }
 
 /// 記録に残っている、退避したときのこと
-struct Logged {
-    kept: String,
+pub(super) struct Logged {
+    /// 退避先の置き場からの相対パス（日時\組の名前\消したものの名前）
+    pub(super) id: String,
+    pub(super) kept: String,
     /// 消したものの中の、ゲームの本体の場所（なければ前の版の記録）
     root: Option<String>,
     /// 一緒に退避した、ゲームのフォルダの外の場所（%LOCALLOW%\会社名\作品名 の形）
     outside: Option<String>,
     before_restore: bool,
     by_hand: bool,
+    pub(super) auto: bool,
 }
 
 #[derive(Default)]
-struct Logs {
+pub(super) struct Logs {
     /// 退避先の id → 記録
-    backups: HashMap<String, Logged>,
+    pub(super) backups: HashMap<String, Logged>,
     /// 前の場所 → 今の場所（名前を変えた・消して残したほう）
     moved: HashMap<String, String>,
 }
 
 /// 記録を読む。読めない記録は飛ばす（候補が出ないだけで、戻す先は選べる）
-fn read_logs(log_dir: &Path) -> Logs {
+pub(super) fn read_logs(log_dir: &Path) -> Logs {
     let mut out = Logs::default();
     let Ok(rd) = fs::read_dir(log_dir) else { return out };
     for e in rd.flatten() {
@@ -88,14 +95,17 @@ fn read_logs(log_dir: &Path) -> Logs {
             if let [.., a, b, c] = parts[..] {
                 let root = get_ci(e, "saveRoot").filter(|x| x.is_string()).map(ps_string);
                 let before_restore = get_ci(e, "restore").is_some_and(truthy);
+                let id = format!("{a}{SEP}{b}{SEP}{c}");
                 out.backups.insert(
-                    ci_key(&format!("{a}{SEP}{b}{SEP}{c}")),
+                    ci_key(&id),
                     Logged {
+                        id,
                         kept,
                         root,
                         outside: Some(text("outside")).filter(|x| !x.is_empty()),
                         before_restore,
                         by_hand: get_ci(e, "byHand").is_some_and(truthy),
+                        auto: get_ci(e, "auto").is_some_and(truthy),
                     },
                 );
             }
@@ -106,7 +116,7 @@ fn read_logs(log_dir: &Path) -> Logs {
 
 impl Logs {
     /// path の今の場所。名前の変更や入れ替えを、今もあるフォルダに着くまでたどる
-    fn now_at(&self, path: &str) -> Option<String> {
+    pub(super) fn now_at(&self, path: &str) -> Option<String> {
         let mut cur = path.to_string();
         for _ in 0..50 {
             if cur.is_empty() {
@@ -151,6 +161,7 @@ pub fn save_backups(save_dir: &Path, log_dir: &Path) -> Vec<SaveBackup> {
                     saves,
                     before_restore: logged.is_some_and(|l| l.before_restore),
                     by_hand: logged.is_some_and(|l| l.by_hand),
+                    auto: logged.is_some_and(|l| l.auto),
                     target: logged.and_then(|l| logs.now_at(&l.kept)),
                     id,
                 });
@@ -391,32 +402,79 @@ pub struct BackedUp {
     pub backup_dir: String,
 }
 
+/// 作品の今のセーブ（作品のフォルダの中と外）
+pub(super) struct NowSaves {
+    inside: Scan,
+    outside: Option<OutsideSaves>,
+}
+
+/// 作品（フォルダ target）の今のセーブを集める。中に開けない場所があれば、その理由
+pub(super) fn saves_now(target: &str, dirs: &UserDirs) -> Result<NowSaves, String> {
+    let now = NowSaves {
+        inside: scan_of(target),
+        outside: outside_saves(target, dirs),
+    };
+    let outside = now.outside.as_ref().and_then(|o| o.unreadable.as_ref());
+    match now.inside.unreadable.as_ref().or(outside) {
+        Some(place) => Err(format!(
+            "中に開けない場所（{place}）があり、セーブを全部は確かめられないので、退避しませんでした。"
+        )),
+        None => Ok(now),
+    }
+}
+
+impl NowSaves {
+    /// PlayerPrefs（Unity の作品で、値があるときだけ）
+    pub(super) fn prefs(&self) -> Option<&Prefs> {
+        self.outside.as_ref().and_then(OutsideSaves::prefs_in_use)
+    }
+
+    /// 外のファイル
+    fn outside_files(&self) -> &[SaveFile] {
+        self.outside.as_ref().map_or(&[], |o| &o.files)
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.inside.saves.is_empty() && self.outside_files().is_empty() && self.prefs().is_none()
+    }
+
+    pub(super) fn bytes(&self) -> u64 {
+        self.inside.save_bytes + self.outside.as_ref().and_then(OutsideSaves::totals).map_or(0, |t| t.1)
+    }
+
+    /// 多すぎて扱わない場所
+    pub(super) fn too_big<'a>(&'a self, target: &'a str) -> Option<&'a str> {
+        let big = |s: Option<&SaveInfo>| s.is_some_and(|s| s.too_big);
+        if big(save_info(&self.inside).as_ref()) {
+            return Some(target);
+        }
+        self.outside.as_ref().filter(|o| big(o.saves.as_ref())).map(|o| o.dir.as_str())
+    }
+
+    /// 全部のファイル。rel は、退避の中での相対パス
+    pub(super) fn files(&self) -> Vec<SaveFile> {
+        let at = self.outside.as_ref().map(|o| o.at.as_str()).unwrap_or_default();
+        let outside = self.outside_files().iter().map(|f| SaveFile {
+            rel: join(at, &f.rel),
+            ..f.clone()
+        });
+        self.inside.saves.iter().cloned().chain(outside).collect()
+    }
+}
+
+/// どうして退避するか（記録に書く名前）
+#[derive(Clone, Copy)]
+pub(super) enum Why {
+    ByHand,
+    Auto,
+}
+
 /// 作品（フォルダ target）の今のセーブを、そのまま退避する（作品の中も外も、何も変えない）。戻すときは、ほかの退避と同じ
 pub fn backup_saves(target: &str, dirs: &UserDirs, save_dir: &Path, log_dir: &Path) -> Result<BackedUp, JobError> {
-    let user = |m: String| JobError::User(m);
     let target = target.trim_end_matches(SEP);
-    let cannot_read = |place: &str| {
-        user(format!(
-            "中に開けない場所（{place}）があり、セーブを全部は確かめられないので、退避しませんでした。"
-        ))
-    };
-    let scan = scan_of(target);
-    if let Some(place) = &scan.unreadable {
-        return Err(cannot_read(place));
-    }
-    let inside = save_info(&scan);
-    let outside = outside_saves(target, dirs);
-    if let Some(o) = outside.as_ref().filter(|o| o.unreadable.is_some()) {
-        return Err(cannot_read(o.unreadable.as_deref().unwrap_or(&o.dir)));
-    }
-    // 退避するもの：(元の場所, 退避の中での置き場, セーブ)
-    let from_outside = outside
-        .iter()
-        .filter_map(|o| o.saves.as_ref().map(|s| (o.dir.as_str(), o.at.as_str(), s)));
-    let all: Vec<(&str, &str, &SaveInfo)> = inside.iter().map(|s| (target, "", s)).chain(from_outside).collect();
-    let prefs = outside.as_ref().and_then(OutsideSaves::prefs_in_use);
-    if all.is_empty() && prefs.is_none() {
-        return Err(user(match &outside {
+    let now = saves_now(target, dirs).map_err(JobError::User)?;
+    if now.is_empty() {
+        return Err(JobError::User(match &now.outside {
             Some(o) => format!("まだセーブがありません（ゲームのフォルダの中と、{} を見ました）。", o.dir),
             None => {
                 "このフォルダの中には、セーブが見つかりませんでした（ゲームによっては、ユーザーのフォルダなど、別の場所に保存します）。"
@@ -424,41 +482,50 @@ pub fn backup_saves(target: &str, dirs: &UserDirs, save_dir: &Path, log_dir: &Pa
             }
         }));
     }
-    if let Some((place, ..)) = all.iter().find(|(_, _, s)| s.too_big) {
-        return Err(user(format!(
+    if let Some(place) = now.too_big(target) {
+        return Err(JobError::User(format!(
             "セーブらしいものが 1 GB を超える（か多すぎる）ので、退避しませんでした。フォルダを開いて、手で写してください（{place}）。"
         )));
     }
+    write_backup(target, &now, Why::ByHand, save_dir, log_dir)
+}
+
+/// 集めたセーブ now を退避して、記録を書く
+pub(super) fn write_backup(target: &str, now: &NowSaves, why: Why, save_dir: &Path, log_dir: &Path) -> Result<BackedUp, JobError> {
     let stamp = Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
     let run = save_dir.join(&stamp);
     let name = leaf(target);
     let backup = join(&join(&run.to_string_lossy(), &safe_file_name(name)), name);
-    let r = all
-        .iter()
-        .try_for_each(|(from, at, s)| copy_save_files(from, &s.files, &place_in(&backup, at), None).map(|_| ()))
-        .and_then(|()| prefs.map_or(Ok(()), |p| save_prefs(&backup, p)))
-        .map_err(|e| format!("セーブを退避できませんでした（{e}）。"))
-        .and_then(|()| {
-            // 戻す先の候補を出すための記録。done は付けない（作品を消した・動かした記録ではないので）
-            let entry = json!({ "path": target, "kept": target, "done": false, "saveBackup": backup, "saveRoot": root_prefix(target),
-                "outside": outside.as_ref().map_or("", |o| o.at.as_str()), "byHand": true });
-            fs::create_dir_all(log_dir)
-                .and_then(|()| {
-                    fsx::write_text_safely(
-                        &log_dir.join(format!("saves-{stamp}.json")),
-                        &json!({ "entries": [entry] }).to_string(),
-                    )
-                })
-                .map_err(|e| format!("記録を書けないので、退避しませんでした（{}）。", fsx::error_text(&e)))
-        });
+    let rels = |files: &[SaveFile]| files.iter().map(|f| f.rel.clone()).collect::<Vec<_>>();
+    let copy = || -> Result<(), String> {
+        copy_save_files(target, &rels(&now.inside.saves), &backup, None)?;
+        if let Some(o) = &now.outside {
+            copy_save_files(&o.dir, &rels(&o.files), &join(&backup, &o.at), None)?;
+        }
+        now.prefs().map_or(Ok(()), |p| save_prefs(&backup, p))
+    };
+    let r = copy().map_err(|e| format!("セーブを退避できませんでした（{e}）。")).and_then(|()| {
+        // 戻す先の候補を出すための記録。done は付けない（作品を消した・動かした記録ではないので）
+        let entry = json!({ "path": target, "kept": target, "done": false, "saveBackup": backup, "saveRoot": root_prefix(target),
+                "outside": now.outside.as_ref().map_or("", |o| o.at.as_str()),
+                "byHand": matches!(why, Why::ByHand), "auto": matches!(why, Why::Auto) });
+        fs::create_dir_all(log_dir)
+            .and_then(|()| {
+                fsx::write_text_safely(
+                    &log_dir.join(format!("saves-{stamp}.json")),
+                    &json!({ "entries": [entry] }).to_string(),
+                )
+            })
+            .map_err(|e| format!("記録を書けないので、退避しませんでした（{}）。", fsx::error_text(&e)))
+    });
     if let Err(e) = r {
         let _ = force_remove(&run.to_string_lossy());
-        return Err(user(e));
+        return Err(JobError::User(e));
     }
-    let files = all.iter().map(|(_, _, s)| s.files.len()).sum::<usize>() + usize::from(prefs.is_some());
+    let outside = now.outside_files().len() + usize::from(now.prefs().is_some());
     Ok(BackedUp {
-        files,
-        outside: files - inside.map_or(0, |s| s.files.len()),
+        files: now.inside.saves.len() + outside,
+        outside,
         backup_dir: backup,
     })
 }

@@ -29,6 +29,13 @@ impl Prefs {
         self.values.iter().map(|v| v.data.len() as u64).sum()
     }
 
+    /// 名前の順の値（比べるため）
+    pub(super) fn sorted(&self) -> Vec<&RegValue> {
+        let mut v: Vec<&RegValue> = self.values.iter().collect();
+        v.sort_by(|a, b| a.name.cmp(&b.name));
+        v
+    }
+
     pub(super) fn names(&self) -> Vec<String> {
         self.values.iter().map(|v| v.name.clone()).collect()
     }

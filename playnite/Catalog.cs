@@ -38,8 +38,26 @@ namespace Ludifolio.Playnite
             return OpenWork && !string.IsNullOrWhiteSpace(id) && !id.Contains("\"") ? "-Work \"" + id + "\"" : "";
         }
 
+        /// <summary>ゲームが終わったら、その exe を -BackupSaves（作品のセーブを退避して終わる）で呼んでほしいか。4.8.0 までの playnite.json にはない（false）</summary>
+        [DataMember(Name = "autoSaves")]
+        public bool AutoSaves { get; set; }
+
+        /// <summary>遊び終わった作品のセーブを退避してもらうときの引数。頼まないときは null</summary>
+        public string BackupArguments(CatalogGame g)
+        {
+            // 終わりの \ は、後ろの " を文字にしてしまう
+            var path = g?.Path?.TrimEnd('\\');
+            return AutoSaves && !string.IsNullOrEmpty(path) && !path.Contains("\"") ? "-BackupSaves \"" + path + "\"" : null;
+        }
+
         [DataMember(Name = "games")]
         public List<CatalogGame> Games { get; set; }
+
+        /// <summary>鍵が id の作品。なければ null</summary>
+        public CatalogGame Find(string id)
+        {
+            return Games.FirstOrDefault(g => string.Equals(g.Id, id, StringComparison.OrdinalIgnoreCase));
+        }
 
         /// <summary>選んだフォルダ（Ludifolio のフォルダか、その中の data）の playnite.json。なければ null</summary>
         public static string FindFile(string folder)

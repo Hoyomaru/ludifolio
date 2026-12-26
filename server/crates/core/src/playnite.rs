@@ -22,6 +22,8 @@ pub struct Export {
     pub ludifolio: String,
     /// その exe が -Work（この作品を出して開く）を受けるか（4.8.0〜。前の exe に渡すと、知らない引数として止まる）
     pub open_work: bool,
+    /// ゲームが終わったら、その exe を -BackupSaves（作品のセーブを退避して終わる）で呼んでほしいか（4.9.0〜。設定で切ってあれば false）
+    pub auto_saves: bool,
     pub games: Vec<Game>,
 }
 
@@ -280,6 +282,7 @@ mod tests {
             format: FORMAT,
             ludifolio: r"C:\ludifolio\Ludifolio.exe".into(),
             open_work: true,
+            auto_saves: true,
             games: vec![house, garden],
         };
         let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../playnite/tests/sample.json");

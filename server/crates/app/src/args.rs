@@ -1,5 +1,5 @@
 // 起動の引数。前の版（owned-web.ps1）の param と同じ名前・同じ既定値（PowerShell と同じく、名前の大文字小文字は区別しない）。
-// -Work だけは、Playnite のプラグインが使う（playnite/LudifolioPlugin.cs）。
+// -Work と -BackupSaves は、Playnite のプラグインが使う（playnite/LudifolioPlugin.cs）。
 // exe を起動するテストは、この引数で exe を起動する（server/crates/bin/tests/common/mod.rs の Server::start）
 
 use std::path::PathBuf;
@@ -30,6 +30,8 @@ pub struct Args {
     pub quit_wait_seconds: u64,
     /// ライブラリで、この作品だけを出して開く（作品の鍵。もう動いていれば、そちらに渡す）
     pub work: Option<String>,
+    /// 窓を開かず、この作品（フォルダ）のセーブを退避して終わる（遊び終わったとき。設定で切ってあれば何もしない）
+    pub backup_saves: Option<String>,
 }
 
 impl Default for Args {
@@ -47,6 +49,7 @@ impl Default for Args {
             play_poll_seconds: 5,
             quit_wait_seconds: 1800,
             work: None,
+            backup_saves: None,
         }
     }
 }
@@ -80,6 +83,7 @@ pub fn parse<I: IntoIterator<Item = String>>(items: I) -> Result<Args, String> {
             "playpollseconds" => a.play_poll_seconds = number("PlayPollSeconds", it.next())?,
             "quitwaitseconds" => a.quit_wait_seconds = number("QuitWaitSeconds", it.next())?,
             "work" => a.work = Some(it.next().filter(|v| !v.trim().is_empty()).ok_or("-Work の値がありません")?),
+            "backupsaves" => a.backup_saves = Some(it.next().filter(|v| !v.trim().is_empty()).ok_or("-BackupSaves の値がありません")?),
             _ => return Err(format!("知らない引数です: {raw}")),
         }
     }
@@ -147,6 +151,9 @@ mod tests {
         assert!(p(&["-Work"]).is_err());
         assert!(p(&["-Work", " "]).is_err());
         assert_eq!(p(&[]).unwrap().work, None);
+        let dir = r"C:\架空\番号のない庭";
+        assert_eq!(p(&["-BackupSaves", dir]).unwrap().backup_saves.as_deref(), Some(dir));
+        assert!(p(&["-BackupSaves"]).is_err());
     }
 
     #[test]

@@ -27,7 +27,7 @@ impl Default for Watch {
 }
 
 impl Watch {
-    /// 毎回の見張り：裏の処理の後始末・AS の途中の結果・Playnite に渡す写し・遊んでいるゲーム・（窓を開かないとき）合図が途絶えたか
+    /// 毎回の見張り：裏の処理の後始末・AS の途中の結果・Playnite に渡す写し・遊んでいるゲーム（終わったらセーブを退避）・（窓を開かないとき）合図が途絶えたか
     pub fn tick(&mut self, app: &App) {
         // 操作が動いている間は待たずに次の回にする（後始末は操作の入口でも行う）
         if let Ok(_g) = app.serial.try_lock() {
@@ -44,6 +44,7 @@ impl Watch {
             if due {
                 app.play_tick();
             }
+            app.save_ended();
         }
         if !app.has_window() {
             self.stop_when_idle(app);

@@ -9,7 +9,7 @@
 // ここは場所を割り出して読むだけ。書くのは退避したセーブを戻すとき（restore.rs）だけで、作品を消しても、ここのものは消さない
 
 use super::prefs::{Prefs, read_prefs};
-use super::saves::{SaveInfo, game_root, is_game_folder, save_info, scan_all, sub_dirs};
+use super::saves::{SaveFile, SaveInfo, game_root, is_game_folder, save_info, scan_all, sub_dirs};
 use crate::identify::{name_without_ext, read_text_any_encoding, unity_app_info};
 use crate::pathsep::SEP;
 use crate::rename::{join, parent};
@@ -234,6 +234,7 @@ pub struct OutsideSaves {
     pub dir: String,
     /// 中のセーブ（dir からの相対パス。なければ None）
     pub saves: Option<SaveInfo>,
+    pub files: Vec<SaveFile>,
     /// Unity の作品の PlayerPrefs（値がないこともある）
     pub prefs: Option<Prefs>,
     /// 開けなかった場所（最初の 1 つ）
@@ -274,6 +275,7 @@ pub fn outside_saves(work: &str, dirs: &UserDirs) -> Option<OutsideSaves> {
         engine: p.engine,
         at: p.at,
         saves: save_info(&scan),
+        files: scan.saves,
         prefs,
         unreadable,
         dir,

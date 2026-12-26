@@ -40,6 +40,10 @@ namespace Ludifolio.Playnite.Tests
             Assert.AreEqual(@"C:\ludifolio\Ludifolio.exe", c.Ludifolio);
             Assert.AreEqual("-Work \"Steam 1234560\"", c.OpenArguments("Steam 1234560"));
             Assert.AreEqual("", c.OpenArguments(null));
+            // 遊び終わったら、作品のフォルダを渡す（終わりの \ は外す）
+            Assert.AreEqual("-BackupSaves \"C:\\ゲーム\\RJ01000060 架空の館 v1.0\"", c.BackupArguments(c.Find("rj01000060")));
+            Assert.AreEqual("-BackupSaves \"C:\\x\"", c.BackupArguments(new CatalogGame { Path = "C:\\x\\" }));
+            Assert.IsNull(c.BackupArguments(c.Find("RJ99999999")));
             Assert.HasCount(2, c.Games);
             var g = c.Games[0];
             Assert.AreEqual("RJ01000060", g.Id);
@@ -101,6 +105,7 @@ namespace Ludifolio.Playnite.Tests
             Assert.AreEqual("RJ01000062", c.Games.Single().Id);
             // 4.7.0 の exe には、作品を渡さない（知らない引数として止まる）
             Assert.AreEqual("", c.OpenArguments("RJ01000062"));
+            Assert.IsNull(c.BackupArguments(c.Games.Single()));
         }
 
         [TestMethod]

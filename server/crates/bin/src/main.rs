@@ -39,7 +39,7 @@ fn main() {
     let parsed = args::parse(raw);
     // 引数を読めないときも、記録はいつもの置き場に書く
     let (data_dir, no_browser) = match &parsed {
-        Ok(a) => (data_dir_of(a, &app_root), a.no_browser),
+        Ok(a) => (data_dir_of(a, &app_root), a.no_browser || a.backup_saves.is_some()),
         Err(_) => (app_root.join(old_data::DATA_DIR_NAME), false),
     };
     let outcome = parsed.and_then(|a| {
@@ -187,6 +187,12 @@ fn take_turn(
 }
 
 fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::NaiveDateTime) -> Result<i32, String> {
+    if let Some(work) = &a.backup_saves {
+        let mut paths = Paths::new(app_root, data_dir);
+        paths.user_dirs = UserDirs::of_user();
+        ludifolio_app::tools::backup_after_play(&paths, work);
+        return Ok(0);
+    }
     // ---------- 二重起動の防止 ----------
     // 置き場ごとの名前付き Mutex を、終わるまでずっと持つ（窓を閉じたあと、動いている処理を区切りまで待つ間も）。
     // 取れなければ、ほかが動いている（か起動している途中）なので、その lock ができるのを待って、そちらの窓を前に出してもらい、終わる。

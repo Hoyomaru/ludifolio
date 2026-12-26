@@ -114,6 +114,8 @@ pub struct PlayState {
     pub sessions: crate::playtime::Sessions,
     /// 前に確かめたとき
     pub checked_at: Instant,
+    /// 遊び終わった作品（セーブを自動で退避するのを待っている）
+    pub ended: Vec<String>,
 }
 
 /// 終わるかどうかの様子
@@ -200,6 +202,7 @@ impl App {
             play: Mutex::new(PlayState {
                 sessions: crate::playtime::Sessions::new(),
                 checked_at: Instant::now(),
+                ended: Vec::new(),
             }),
             rename: Mutex::default(),
             dedupe: Mutex::default(),
@@ -273,7 +276,23 @@ impl App {
                 return;
             }
         };
-        crate::playtime::update_sessions(&mut ps.sessions, &procs);
+        let ended = crate::playtime::update_sessions(&mut ps.sessions, &procs);
+        ps.ended.extend(ended.into_iter().map(|s| s.path));
+    }
+
+    /// 遊び終わった作品のセーブを、自動で退避する。裏の処理（取り込み・片付けなど）が動いていれば、終わってからにする。
+    /// 操作と同じく serial を持ってから呼ぶ（退避している間に、同じ作品を動かす操作が始まらない）
+    pub fn save_ended(&self) {
+        if self.play().ended.is_empty() || self.jobs.is_busy() {
+            return;
+        }
+        let ended = std::mem::take(&mut self.play().ended);
+        for path in ended {
+            if crate::tools::auto_backup(&self.paths, &path) {
+                // 一覧のセーブの数と日付も合わせる
+                crate::library::update_after_changes(self, &[], &[], std::slice::from_ref(&path));
+            }
+        }
     }
 
     pub fn rename(&self) -> MutexGuard<'_, crate::tools::RenameState> {

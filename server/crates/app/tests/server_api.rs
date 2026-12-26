@@ -296,6 +296,44 @@ fn tsv_line(v: &Value) -> String {
     cells.join("\t")
 }
 
+/// フォルダ名に版がない作品は、作品の中から読んだ版で比べる
+#[test]
+fn updates_compare_with_the_version_inside() {
+    let t = temp_dir("updates-inside");
+    let data = t.join("data");
+    let games = t.join("ゲーム-updates-inside");
+    let named = games.join("架空の冒険 v1.02 [RJ01000090]");
+    let read = games.join("架空の庭 [RJ01000091]");
+    let unknown = games.join("架空の空 [RJ01000092]");
+    for d in [&named, &read, &unknown] {
+        write(&d.join("Game.exe"), "x");
+    }
+    write(&named.join("readme.txt"), "ver1.00");
+    write(&read.join("readme.txt"), "架空の庭 Ver1.04");
+    new_updates_data(&data, &[&games]);
+    let srv = Srv::start(&data, |_| {});
+
+    // It: 中から読んだ版も AS Patch Finder に渡す（フォルダ名の版があれば、そちら）
+    let h = srv.job(updates::start_check);
+    assert_eq!((h.owned_count, h.with_version, h.version_inside), (3, 2, 1));
+    for w in ["RJ01000090~1.02", "RJ01000091~1.04"] {
+        assert!(h.url.contains(w), "{w} {}", h.url);
+    }
+    assert!(!h.url.contains("RJ01000092~"), "{}", h.url);
+
+    // It: 新しい版があれば、どこから読んだ版かも出す
+    srv.api(
+        "POST",
+        "/api/as-results",
+        Some(&json!({ "head": head(), "rows": [row("RJ01000091", "v1.10", "1.04", "新しい版あり")], "done": true })),
+    );
+    let r = srv.read(updates::view).rows.remove(0);
+    assert_eq!(
+        (r.folder_ver.as_str(), r.inside_ver.as_str(), r.version_from.as_str(), r.fixed),
+        ("", "1.04", "説明書", false)
+    );
+}
+
 #[test]
 fn updates_typed() {
     let t = temp_dir("typed-updates");

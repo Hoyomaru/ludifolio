@@ -227,8 +227,9 @@ pub fn view(app: &App) -> Result<UpdatesView, ApiError> {
 pub struct AsHandoff {
     pub url: String,
     pub owned_count: usize,
-    /// フォルダ名に版がある作品の数
+    /// 版がわかる作品の数と、そのうち、フォルダ名になくて作品の中から読んだものの数
     pub with_version: usize,
+    pub version_inside: usize,
     pub missing_dirs: Vec<String>,
     pub unreadable_dirs: Vec<String>,
 }
@@ -254,7 +255,11 @@ pub fn start_check(app: &App) -> Result<JobId<AsHandoff>, ApiError> {
                 ctx.check_cancel()?;
                 ctx.message("持っている作品を集めています…");
                 let links = owned::read_links(&links_path)?;
-                let owned = owned_works(&s.sources, &s.bookmark_folder, &backups, &cands, s.threshold, &links).map_err(JobError::User)?;
+                let mut owned =
+                    owned_works(&s.sources, &s.bookmark_folder, &backups, &cands, s.threshold, &links).map_err(JobError::User)?;
+                ctx.check_cancel()?;
+                ctx.message("フォルダ名に版がない作品の版を、中から読んでいます…");
+                fill_inside_versions(&mut owned);
                 ctx.keep(OwnedOutput {
                     owned,
                     missing,
@@ -351,6 +356,7 @@ fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
         url: handoff_url(app, AsList::Owned, handoff_works(&out.owned)),
         owned_count: out.owned.len(),
         with_version: out.owned.iter().filter(|o| !o.version.is_empty()).count(),
+        version_inside: out.owned.iter().filter(|o| !o.version_from.is_empty()).count(),
         missing_dirs: out.missing,
         unreadable_dirs: out.unreadable,
     }

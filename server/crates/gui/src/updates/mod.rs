@@ -307,10 +307,7 @@ impl UpdatesPage {
             |this, r, window, cx| {
                 match r {
                     Ok(v) => {
-                        let head = format!(
-                            "持っている {} 作品（フォルダ名に版があるもの {} 作品）を AS Patch Finder に渡しました。",
-                            v.owned_count, v.with_version
-                        );
+                        let head = m::handed_text(&v);
                         this.as_url = safe_url(&v.url);
                         if let Some(url) = this.as_url.clone()
                             && !this.api.app().args.no_browser
@@ -780,7 +777,7 @@ mod tests {
         wait_until(cx, &page, |p| p.job.is_none() && p.polling);
         let (waiting, url) = read(cx, &page, |p| (p.waiting.clone().unwrap_or_default(), p.as_url.clone()));
         assert!(
-            waiting.starts_with("持っている 2 作品（フォルダ名に版があるもの 2 作品）を AS Patch Finder に渡しました。"),
+            waiting.starts_with("持っている 2 作品（版がわかるもの 2 作品）を AS Patch Finder に渡しました。"),
             "{waiting}"
         );
         assert!(url.is_some_and(|u| u.starts_with("https://www.anime-sharing.com/")));

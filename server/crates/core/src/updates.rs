@@ -9,7 +9,7 @@
 use crate::bookmark_file::ps_compact_json;
 use crate::error::ApiError;
 use crate::fsx;
-use crate::identify::work_code;
+use crate::identify::{INSIDE_PARALLEL, inside_version, parallel_map, version_from_label, work_code};
 use crate::owned::{self, Candidates, Links, leaf};
 use crate::pathsep::SEP;
 use crate::patterns;
@@ -236,8 +236,10 @@ pub struct OwnedWork {
     pub code: String,
     pub path: String,
     pub name: String,
-    /// フォルダ名から読んだ版
+    /// フォルダ名から読んだ版。なければ、作品の中から読んだもの（fill_inside_versions）
     pub version: String,
+    /// 版を中から読んだときの、読んだ所（identify::VERSION_FROM の値。フォルダ名からなら空）
+    pub version_from: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -325,6 +327,7 @@ fn parse_state(v: &Value) -> WebState {
                     path: f("Path"),
                     name: f("Name"),
                     version: f("Version"),
+                    version_from: f("VersionFrom"),
                 }
             })
             .collect();
@@ -343,7 +346,7 @@ pub fn save_web_state(path: &Path, s: &WebState) -> std::io::Result<()> {
     let owned: Vec<Value> = s
         .owned
         .iter()
-        .map(|o| json!({ "Code": o.code, "Path": o.path, "Name": o.name, "Version": o.version }))
+        .map(|o| json!({ "Code": o.code, "Path": o.path, "Name": o.name, "Version": o.version, "VersionFrom": o.version_from }))
         .collect();
     let o = json!({
         "ReceivedAt": s.received_at, "OwnedAt": s.owned_at,
@@ -434,7 +437,7 @@ pub fn owned_works(
                 code: r.code,
                 path: r.match_path,
                 name: r.match_name,
-                version: String::new(),
+                ..OwnedWork::default()
             };
             put(&mut out, w, true);
         }
@@ -445,7 +448,7 @@ pub fn owned_works(
                 code: code.clone(),
                 path: c.path.clone(),
                 name: c.name.clone(),
-                version: String::new(),
+                ..OwnedWork::default()
             };
             put(&mut out, w, false);
         }
@@ -458,7 +461,7 @@ pub fn owned_works(
                 code,
                 path: c.path.clone(),
                 name: c.name.clone(),
-                version: String::new(),
+                ..OwnedWork::default()
             };
             put(&mut out, w, false);
         }
@@ -467,6 +470,17 @@ pub fn owned_works(
         o.version = folder_version(&o.name);
     }
     Ok(out)
+}
+
+/// フォルダ名に版がない作品の版を、作品の中から読んで入れる（アーカイブのままのものは読めない）
+pub fn fill_inside_versions(owned: &mut [OwnedWork]) {
+    let mut left: Vec<&mut OwnedWork> = owned.iter_mut().filter(|o| o.version.is_empty()).collect();
+    let paths: Vec<String> = left.iter().map(|o| o.path.clone()).collect();
+    for (o, v) in left.iter_mut().zip(parallel_map(&paths, INSIDE_PARALLEL, |p| inside_version(p))) {
+        if let Some(v) = v {
+            (o.version, o.version_from) = (v.version, v.from);
+        }
+    }
 }
 
 /// フォルダ名から、AS で検索する作品名を作る：頭のお店の番号と、版の部分を除く
@@ -488,6 +502,8 @@ struct UpdateRow {
     name: String,
     is_archive: bool,
     folder_ver: String,
+    inside_ver: String,
+    version_from: String,
     local_ver: String,
     latest: String,
     url: String,
@@ -507,7 +523,10 @@ fn update_rows(owned: &[OwnedWork], info: &AsInfo) -> Vec<UpdateRow> {
             let i = info.get(&o.code).filter(|i| ci_eq(&i.cmp, "新しい版あり"))?;
             let folder_ver = folder_version(&o.name);
             let fk = version_key(&folder_ver);
+            let inside = !o.version_from.is_empty();
             Some(UpdateRow {
+                inside_ver: if inside { o.version.clone() } else { String::new() },
+                version_from: version_from_label(&o.version_from).into(),
                 code: o.code.clone(),
                 path: o.path.clone(),
                 name: o.name.clone(),
@@ -543,6 +562,9 @@ pub struct UpdateRowView {
     pub is_archive: bool,
     pub local_ver: String,
     pub folder_ver: String,
+    /// フォルダ名に版がない作品の、中から読んだ版と、読んだ所（「説明書」など。なければ空）
+    pub inside_ver: String,
+    pub version_from: String,
     pub latest: String,
     /// AS のページ（https でなければ空）
     pub url: String,
@@ -565,6 +587,8 @@ fn update_dto(r: &UpdateRow, undo_log: &str) -> UpdateRowView {
         is_archive: r.is_archive,
         local_ver: r.local_ver.clone(),
         folder_ver: r.folder_ver.clone(),
+        inside_ver: r.inside_ver.clone(),
+        version_from: r.version_from.clone(),
         latest: r.latest.clone(),
         url: if is_https(&r.url) { r.url.clone() } else { String::new() },
         by_title: r.by_title,
@@ -631,7 +655,7 @@ pub fn as_cell(a: &AsItem) -> AsCellView {
     }
 }
 
-/// 持っている作品の 1 件の場所を変える（名前を変えた・戻したあと）
+/// 持っている作品の 1 件の場所を変える（名前を変えた・戻したあと）。新しい名前に版がなければ、中から読んだ版はそのまま
 pub fn set_owned_path(o: &mut OwnedWork, new_path: &str) {
     let l = leaf(new_path).to_string();
     o.path = new_path.to_string();
@@ -641,7 +665,11 @@ pub fn set_owned_path(o: &mut OwnedWork, new_path: &str) {
     } else {
         l
     };
-    o.version = folder_version(&o.name);
+    let named = folder_version(&o.name);
+    if !named.is_empty() || o.version_from.is_empty() {
+        o.version = named;
+        o.version_from.clear();
+    }
 }
 
 /// フォルダを動かした・消したあと、持っている作品の場所を直す。moves は（元, 今）、removed は（消したもの, 残したほう。なければ空）。
@@ -668,6 +696,8 @@ pub fn follow_folder_changes(st: &mut WebState, moves: &[(String, String)], remo
             }
             touched.push(o.code.clone());
             if !kept.is_empty() {
+                // 中から読んだ版は、消したほうのもの
+                o.version_from.clear();
                 set_owned_path(o, &trim(kept));
             }
             !kept.is_empty()
@@ -782,7 +812,8 @@ mod tests {
                 code: "RJ01000001".into(),
                 path: r"C:\g\a".into(),
                 name: "a".into(),
-                version: String::new(),
+                version: "1.2".into(),
+                version_from: "readme".into(),
             }],
             done: true,
             ..WebState::default()
@@ -844,6 +875,18 @@ mod tests {
                 ("RJ03", win(r"C:\g\c v2.0"), "2.0")
             ]
         );
+        // 中から読んだ版は、名前に版が入るまで残る。消したほうのものは残さない
+        let mut st = WebState {
+            owned: vec![w("RJ05", r"C:\g\e"), w("RJ06", r"C:\g\f"), w("RJ07", r"C:\g\h")],
+            ..WebState::default()
+        };
+        for o in &mut st.owned {
+            (o.version, o.version_from) = ("1.4".into(), "readme".into());
+        }
+        let moves = [pair(r"C:\g\e", r"C:\g\e2"), pair(r"C:\g\f", r"C:\g\f v1.5")];
+        assert!(follow_folder_changes(&mut st, &moves, &[pair(r"C:\g\h", r"C:\g\h2")]));
+        let got: Vec<(&str, &str)> = st.owned.iter().map(|o| (o.version.as_str(), o.version_from.as_str())).collect();
+        assert_eq!(got, [("1.4", "readme"), ("1.5", ""), ("", "")]);
         // 場所が変わったものの「元に戻す」は外す
         assert!(st.logs.is_empty());
         // 関係のない場所なら、何も変えない

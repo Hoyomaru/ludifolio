@@ -4,7 +4,7 @@
 use crate::api::open_in_edge;
 use crate::job;
 use crate::library::Navigate;
-use crate::library_model::{safe_url, ver_text, when_text};
+use crate::library_model::{safe_url, when_text};
 use crate::ui;
 use crate::updates_model::{self as m, Data, Old, Row, View};
 use chrono::Local;
@@ -333,7 +333,6 @@ impl UpdatesPage {
                         )
                     }),
             );
-        let folder_ver = ver_text(&r.folder_ver);
         let right =
             div()
                 .flex_1()
@@ -342,11 +341,12 @@ impl UpdatesPage {
                 .flex_col()
                 .gap_1()
                 .child(ui::label("版"))
-                .child(format!(
-                    "フォルダ名 {}　・　AS の最新 {}",
-                    if folder_ver.is_empty() { "なし".into() } else { folder_ver },
-                    if r.latest.is_empty() { "不明" } else { r.latest.as_str() }
+                .child(m::version_line(r))
+                .when(!r.inside_ver.is_empty() && !r.fixed, |d| {
+                    d.child(ui::faint(
+                    "手元の版は、作品の中から読んだものです。作者が書き直し忘れて古いままのこともあるので、合っているか確かめてください。",
                 ))
+                })
                 .when(r.by_title && !r.fixed, |d| {
                     d.child(div().text_color(ui::warn()).child(
                         "作品名で見つけたスレッドです。続編や別の作品のこともあるので、「スレッド」を開いて、同じ作品か確かめてください。",

@@ -96,7 +96,7 @@ export class ApfData {
   }
 
   // 作品ごとの印 { 作品コード: { s: 'done'（確認済み）| 'skip'（見送り）, at } } と、
-  // 手元の版 { 作品コード: { v: '1.02', src: 'folder'（フォルダ名から）| 'hand'（手で入力） } }。
+  // 手元の版 { 作品コード: { v: '1.02', src: 'folder'（Ludifolio から）| 'hand'（手で入力） } }。
   // 別のタブで書き換えられていても消さないよう、書くときは読み直してから1件だけ変える
   readMap<T>(key: string): Record<string, T> {
     try { return (this.load(key) as Record<string, T> | null) || {}; } catch { return {}; }

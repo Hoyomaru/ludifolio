@@ -3,7 +3,7 @@
 use crate::library_model::{date_of, fold, ver_text};
 use chrono::NaiveDateTime;
 use ludifolio_app::import::{Imported, NewVersionPreview};
-use ludifolio_app::updates::{UpdateRowView, UpdatesView};
+use ludifolio_app::updates::{AsHandoff, UpdateRowView, UpdatesView};
 
 /// GET /api/updates の 1 行：持っている作品のうち、AS に手元より新しい版があるもの
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -14,6 +14,9 @@ pub struct Row {
     pub path: String,
     pub is_archive: bool,
     pub folder_ver: String,
+    /// フォルダ名に版がない作品の、中から読んだ版と、読んだ所（なければ空）
+    pub inside_ver: String,
+    pub version_from: String,
     pub local_ver: String,
     pub latest: String,
     pub url: String,
@@ -36,6 +39,8 @@ impl Row {
             path: v.path.clone(),
             is_archive: v.is_archive,
             folder_ver: v.folder_ver.clone(),
+            inside_ver: v.inside_ver.clone(),
+            version_from: v.version_from.clone(),
             local_ver: v.local_ver.clone(),
             latest: v.latest.clone(),
             url: v.url.clone(),
@@ -109,6 +114,30 @@ pub fn view(d: &Data) -> View {
     } else {
         View::List
     }
+}
+
+/// 持っている作品を AS Patch Finder に渡したときの知らせ
+pub fn handed_text(v: &AsHandoff) -> String {
+    let inside = if v.version_inside > 0 {
+        format!("。うち {} 作品は、作品の中から読んだ版", v.version_inside)
+    } else {
+        String::new()
+    };
+    format!(
+        "持っている {} 作品（版がわかるもの {} 作品{inside}）を AS Patch Finder に渡しました。",
+        v.owned_count, v.with_version
+    )
+}
+
+/// 開いた行の版の文：「フォルダ名 v1.02　・　AS の最新 v1.10」「フォルダ名 なし（説明書では v1.02）　・　…」
+pub fn version_line(r: &Row) -> String {
+    let folder = match (ver_text(&r.folder_ver), ver_text(&r.inside_ver)) {
+        (f, _) if !f.is_empty() => f,
+        (_, i) if !i.is_empty() => format!("なし（{}では {i}）", r.version_from),
+        _ => "なし".into(),
+    };
+    let latest = if r.latest.is_empty() { "不明" } else { r.latest.as_str() };
+    format!("フォルダ名 {folder}　・　AS の最新 {latest}")
 }
 
 /// 「手元 → AS の最新」。分からない方は —
@@ -289,6 +318,8 @@ mod tests {
             is_archive: false,
             local_ver: "1.02".into(),
             folder_ver: "1.02".into(),
+            inside_ver: String::new(),
+            version_from: String::new(),
             latest: "1.10".into(),
             url: "https://example.com/".into(),
             by_title: true,
@@ -342,6 +373,27 @@ mod tests {
         assert_eq!(version_arrow("1.02", "1.10"), "v1.02 → v1.10");
         assert_eq!(version_arrow("", "2026-11-20"), "— → 2026-11-20");
         assert_eq!(fix_label("v1.10"), "版を v1.10 に");
+        let mut r = Row {
+            inside_ver: "1.02".into(),
+            version_from: "説明書".into(),
+            latest: "v1.10".into(),
+            ..Row::default()
+        };
+        assert_eq!(version_line(&r), "フォルダ名 なし（説明書では v1.02）　・　AS の最新 v1.10");
+        r.folder_ver = "1.03".into();
+        assert_eq!(version_line(&r), "フォルダ名 v1.03　・　AS の最新 v1.10");
+        assert_eq!(version_line(&Row::default()), "フォルダ名 なし　・　AS の最新 不明");
+        let mut h = AsHandoff {
+            owned_count: 5,
+            with_version: 3,
+            ..AsHandoff::default()
+        };
+        assert_eq!(
+            handed_text(&h),
+            "持っている 5 作品（版がわかるもの 3 作品）を AS Patch Finder に渡しました。"
+        );
+        h.version_inside = 2;
+        assert!(handed_text(&h).contains("3 作品。うち 2 作品は、作品の中から読んだ版）"));
         assert_eq!(fix_label(""), "版を入れる…");
     }
 

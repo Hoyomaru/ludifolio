@@ -10,8 +10,8 @@ use crate::playtime;
 use crate::server::{ApiError, App, Paths};
 use crate::settings;
 use crate::title::ci_eq;
-use chrono::{DateTime, Local};
 use ludifolio_core::pathsep::SEP;
+use platform::clock;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -44,7 +44,7 @@ pub fn save_backups_view(app: &App) -> Vec<SaveBackupView> {
     dedupe::save_backups(&app.paths.save_backups, &app.paths.rename_logs)
         .into_iter()
         .map(|b| SaveBackupView {
-            at: b.at.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()).unwrap_or_default(),
+            at: b.at.map(clock::text).unwrap_or_default(),
             name: b.name,
             count: b.saves.count,
             bytes: b.saves.bytes,
@@ -84,7 +84,7 @@ pub fn outside_view(app: &App, path: &str) -> Option<OutsideView> {
 }
 
 fn time_text(t: SystemTime) -> String {
-    DateTime::<Local>::from(t).format("%Y-%m-%dT%H:%M:%S").to_string()
+    clock::text(clock::local(t))
 }
 
 /// レジストリの鍵を、画面に出す形にする

@@ -2,7 +2,7 @@
 
 use crate::bookmark_ops::file_label;
 use crate::library_model::{date, when_text};
-use chrono::NaiveDateTime;
+use ::platform::clock::DateTime;
 use ludifolio_app::bookmark_tools::{BackupsView, BulkPreview, Restored};
 
 /// バックアップ 1 つ
@@ -11,7 +11,7 @@ pub struct Backup {
     pub name: String,
     /// どのブラウザのものか（わからなければ空）
     pub browser: String,
-    pub at: Option<NaiveDateTime>,
+    pub at: Option<DateTime>,
 }
 
 /// GET /api/backups の中身
@@ -75,7 +75,7 @@ pub fn nothing_text(lines: &[String]) -> String {
 }
 
 /// バックアップで戻す前に確かめる行
-pub fn restore_lines(b: &Backup, file: &str, now: NaiveDateTime) -> Vec<String> {
+pub fn restore_lines(b: &Backup, file: &str, now: DateTime) -> Vec<String> {
     vec![
         format!("戻す時点：{}（{}）", when_text(b.at, now), b.name),
         format!("戻し先：{}", file_label(file)),
@@ -110,14 +110,14 @@ pub fn append_text(cur: &str, add: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Backup, Backups, append_text, nothing_text, preview_lines, restore_lines, restore_result};
-    use chrono::NaiveDateTime;
+    use ::platform::clock::{self, DateTime};
     use ludifolio_app::bookmark_tools::{BackupView, BackupsView, BulkPreview, Restored};
 
-    fn at(s: &str) -> NaiveDateTime {
-        NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").unwrap()
+    fn at(s: &str) -> DateTime {
+        clock::parse(s, "%Y-%m-%dT%H:%M:%S").unwrap()
     }
 
-    fn now() -> NaiveDateTime {
+    fn now() -> DateTime {
         at("2026-12-01T10:00:00")
     }
 

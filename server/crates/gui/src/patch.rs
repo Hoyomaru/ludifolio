@@ -5,7 +5,7 @@ use crate::api::Api;
 use crate::job::{self, CANCELLED, Job, JobPage};
 use crate::library_model::{date, when_text};
 use crate::ui;
-use chrono::Local;
+use ::platform::clock;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Disableable, Sizable};
@@ -249,7 +249,7 @@ impl PatchPanel {
         } else {
             format!(
                 "当てた日 {} ・ 上書き {} 個 ・ 足した {} 個",
-                when_text(date(&r.at), Local::now().naive_local()),
+                when_text(date(&r.at), clock::now()),
                 r.overwritten,
                 r.added
             )

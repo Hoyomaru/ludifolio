@@ -9,7 +9,7 @@ use crate::job::{self, Job, JobPage};
 use crate::library_model::size_text;
 use crate::saves::SavesPanel;
 use crate::ui;
-use chrono::Local;
+use ::platform::clock;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
@@ -411,7 +411,7 @@ impl DedupePage {
 
     /// 組の 1 つ（ix0：画面の中で通しの番号の始まり。行とチェックの id に使う）。行を押すと、消すほうのチェックが切り替わる
     fn group_box(&self, gi: usize, g: &Group, ix0: usize, cx: &mut Context<Self>) -> Div {
-        let now = Local::now().naive_local();
+        let now = clock::now();
         let busy = self.job.is_some();
         let how = g.items.first().map(|it| it.how.clone()).unwrap_or_default();
         let mut out = div().flex().flex_col().child(

@@ -7,7 +7,6 @@ description = "Ludifolio の App の状態と操作（型のある操作・HTTP 
 publish.workspace = true
 
 [dependencies]
-chrono.workspace = true
 fancy-regex.workspace = true
 regex.workspace = true
 serde.workspace = true

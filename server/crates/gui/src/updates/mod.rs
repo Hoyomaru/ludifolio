@@ -15,7 +15,7 @@ use crate::job::{self, CANCELLED, Job, JobPage};
 use crate::library::Navigate;
 use crate::library_model::{safe_url, ver_text, when_text};
 use crate::updates_model::{self as m, Data, Old, Row};
-use chrono::Local;
+use ::platform::clock;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use ludifolio_app::import::{ImportChoice, NewVersion, NewVersionPreview, Password};
@@ -267,7 +267,7 @@ impl UpdatesPage {
                     last = d.received_at;
                 }
                 let stop = this.update(cx, |this, cx| {
-                    let now = Local::now().naive_local();
+                    let now = clock::now();
                     let checking = d.checking;
                     if !checking {
                         this.polling = false;

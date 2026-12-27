@@ -5,7 +5,7 @@ use crate::job;
 use crate::library_model::when_text;
 use crate::rename_model::{self as m, Data, Row};
 use crate::ui;
-use chrono::Local;
+use ::platform::clock;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
@@ -356,7 +356,7 @@ impl RenamePage {
         if d.logs.is_empty() {
             return None;
         }
-        let now = Local::now().naive_local();
+        let now = clock::now();
         let section = ui::section("名前を変えた記録");
         let busy = self.job.is_some();
         let rest = d.logs.len().saturating_sub(self.log_limit);

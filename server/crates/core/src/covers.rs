@@ -6,6 +6,7 @@ use crate::settings::read_saved;
 use crate::stores::{self, StoreCover, split_url};
 use crate::title::{ci_key, upper_invariant};
 use crate::values::{ps_string, truthy};
+use platform::clock;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -232,7 +233,7 @@ static IMAGE_TYPE_RES: LazyLock<[(Regex, &str); 3]> = LazyLock::new(|| {
 });
 
 pub(crate) fn now_text() -> String {
-    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
+    clock::now_text()
 }
 
 pub(crate) fn sleep_ms(ms: u64) {

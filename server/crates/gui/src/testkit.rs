@@ -3,6 +3,7 @@
 // 作品名・パスはすべて架空のもの
 
 use crate::api::Api;
+use ::platform::clock;
 use gpui_kit::base::Root;
 use gpui_kit::{AppContext, Context, Entity, Render, TestAppContext, Window, WindowHandle};
 use ludifolio_app::args::Args;
@@ -40,13 +41,7 @@ pub fn api_with(data: &Path, change: impl FnOnce(&mut Args)) -> Api {
     change(&mut a);
     let mut paths = Paths::new(repo_root(), data.to_path_buf());
     paths.user_dirs = ludifolio_core::dedupe::UserDirs::under(&data.join("user"));
-    Api::new(Arc::new(App::new(
-        a,
-        paths,
-        PORT,
-        TOKEN.to_string(),
-        chrono::Local::now().naive_local(),
-    )))
+    Api::new(Arc::new(App::new(a, paths, PORT, TOKEN.to_string(), clock::now())))
 }
 
 /// ブックマークのファイルを書く。ブックマーク バーのフォルダ shelf に、作品（番号, 作品名）を入れる

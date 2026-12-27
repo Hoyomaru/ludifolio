@@ -2,7 +2,7 @@
 // （Save-BrokenCopy・Get-BrokenCopies）、失敗の記録（owned-web-core.ps1 の Write-OwnedLog）
 
 use crate::pathsep::SEP;
-use chrono::{Local, NaiveDateTime};
+use platform::clock::{self, DateTime};
 use regex::Regex;
 use std::fs;
 use std::io::{self, Write};
@@ -110,7 +110,7 @@ pub fn save_broken_copy(path: &Path) -> io::Result<Option<PathBuf>> {
     }
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-    let name = format!("{stem}.broken-{}{ext}", Local::now().format(STAMP));
+    let name = format!("{stem}.broken-{}{ext}", clock::now().strftime(STAMP));
     let dest = path.with_file_name(name);
     let mut copied = COPIED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(same) = same_broken_copy(path)? {
@@ -132,7 +132,7 @@ fn same_broken_copy(path: &Path) -> io::Result<Option<PathBuf>> {
     };
     let file = file.to_string_lossy();
     let mut text: Option<Vec<u8>> = None;
-    for b in broken_copies(dir, NaiveDateTime::MIN).into_iter().rev().filter(|b| b.file == file) {
+    for b in broken_copies(dir, DateTime::MIN).into_iter().rev().filter(|b| b.file == file) {
         let copy = dir.join(&b.copy);
         let now = match &text {
             Some(t) => t,
@@ -156,7 +156,7 @@ pub struct BrokenCopy {
 static BROKEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?<n>.+)\.broken-(?<t>\d{8}-\d{6}-\d{3})(?<e>\.[^.]+)?$").unwrap());
 
 /// dir にある、since より後に作った写し（名前の日時で見る）。写しの名前の順
-pub fn broken_copies(dir: &Path, since: NaiveDateTime) -> Vec<BrokenCopy> {
+pub fn broken_copies(dir: &Path, since: DateTime) -> Vec<BrokenCopy> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
     let mut out: Vec<BrokenCopy> = entries
         .flatten()
@@ -164,7 +164,7 @@ pub fn broken_copies(dir: &Path, since: NaiveDateTime) -> Vec<BrokenCopy> {
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             let c = BROKEN_RE.captures(&name)?;
-            let at = NaiveDateTime::parse_from_str(&c["t"], STAMP).ok()?;
+            let at = clock::parse(&c["t"], STAMP)?;
             if at <= since {
                 return None;
             }
@@ -205,7 +205,7 @@ pub fn write_log_max(dir: &Path, text: &str, max_bytes: u64) {
         if is_new {
             f.write_all(b"\xEF\xBB\xBF")?;
         }
-        let line = format!("{}  {}\r\n", Local::now().format("%Y-%m-%dT%H:%M:%S"), text);
+        let line = format!("{}  {}\r\n", clock::now_text(), text);
         f.write_all(line.as_bytes())
     })();
 }
@@ -213,6 +213,7 @@ pub fn write_log_max(dir: &Path, text: &str, max_bytes: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use platform::clock::SignedDuration;
 
     fn temp_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("owned-web-test-{name}-{}", std::process::id()));
@@ -259,13 +260,13 @@ mod tests {
         let d = temp_dir("broken");
         let p = d.join("settings.json");
         fs::write(&p, "{ 壊れた").unwrap();
-        let before = Local::now().naive_local() - chrono::Duration::seconds(1);
+        let before = clock::now() - SignedDuration::from_secs(1);
         let copy = save_broken_copy(&p).unwrap().unwrap();
         let list = broken_copies(&d, before);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].file, "settings.json");
         assert_eq!(list[0].copy, copy.file_name().unwrap().to_string_lossy());
-        assert!(broken_copies(&d, Local::now().naive_local() + chrono::Duration::seconds(1)).is_empty());
+        assert!(broken_copies(&d, clock::now() + SignedDuration::from_secs(1)).is_empty());
         // 同じ中身なら、何度読んでも写しは 1 つ。前に動かしたときの写しなら、日時を今にする
         assert_eq!(save_broken_copy(&p).unwrap().unwrap(), copy);
         COPIED.lock().unwrap().retain(|(x, _)| *x != p);

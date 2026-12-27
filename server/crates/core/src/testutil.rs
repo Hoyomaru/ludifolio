@@ -1,5 +1,6 @@
 // テストで使う部品：テストごとの一時フォルダ（短い名前は platform::sys::short_path）と、動いているゲームの作り物
 
+use platform::clock;
 use std::path::PathBuf;
 use std::sync::Once;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -47,12 +48,12 @@ pub fn long_temp_dir(name: &str) -> PathBuf {
 pub fn write_dated(path: &std::path::Path, text: &str, date: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
-    let day = date.parse::<chrono::NaiveDate>().unwrap().and_hms_opt(12, 0, 0).unwrap();
-    let at = day.and_local_timezone(chrono::Local).unwrap();
+    let noon = clock::parse_date(date).unwrap().at(12, 0, 0, 0);
+    let at = std::time::SystemTime::try_from(clock::instant(noon).unwrap()).unwrap();
     std::fs::File::options()
         .write(true)
         .open(path)
-        .and_then(|f| f.set_modified(at.into()))
+        .and_then(|f| f.set_modified(at))
         .unwrap();
 }
 

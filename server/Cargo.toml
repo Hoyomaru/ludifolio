@@ -21,7 +21,7 @@ publish = false
 # 依存のクレートの版と機能は、ここにまとめて書く（各クレートは `名前.workspace = true` で使う）
 [workspace.dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
-chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+jiff = "1.1.1"
 # ほかの OS（テスト用）で CP932 などを読む（Windows は MultiByteToWideChar）
 encoding_rs = "0.8.35"
 fancy-regex = "0.21.0"

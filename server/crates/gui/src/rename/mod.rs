@@ -12,7 +12,7 @@ use crate::api::Api;
 use crate::job::{self, CANCELLED, Job, JobPage};
 use crate::library_model::when_text;
 use crate::rename_model::{self as m, Data, Row};
-use chrono::Local;
+use ::platform::clock;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use std::collections::BTreeSet;
@@ -499,7 +499,7 @@ impl RenamePage {
         self.asking = Some(Asking {
             title: format!(
                 "{} に変えた {} 件を、元の名前に戻します",
-                when_text(log.at, Local::now().naive_local()),
+                when_text(log.at, clock::now()),
                 log.count
             ),
             lines: vec!["ゲームを起動中のものは戻せません。".into()],

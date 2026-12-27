@@ -4,6 +4,7 @@
 // 選ぶ窓はエクスプローラーと同じ形（IFileOpenDialog）。PowerShell 版の FolderBrowserDialog（古い木の形）には合わせない
 
 use crate::server::ApiError;
+use platform::clock;
 pub use platform::ui::{Pick, desktop_dir};
 use std::path::{Path, PathBuf};
 
@@ -89,7 +90,7 @@ pub fn first_run_notice(exe: &Path, data_dir: &Path, desktop: Option<&Path>, log
         return None;
     }
     let notice = desktop.and_then(|d| place_desktop_shortcut(exe, d, &log));
-    let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let stamp = clock::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
     if let Err(e) = crate::fsx::write_text_safely(&mark, &stamp) {
         log(&format!("{FIRST_RUN_MARK} を書けませんでした（{}）", crate::fsx::error_text(&e)));
     }

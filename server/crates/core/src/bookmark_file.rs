@@ -6,8 +6,8 @@ use crate::fsx;
 use crate::settings::read_json;
 use crate::title::{ci_capture1, ci_eq, ci_is_match, ci_key, find_code};
 use crate::values::{get_ci, get_ci_mut, items, ps_string, remove_ci, truthy};
-use chrono::Local;
 use fancy_regex::Regex;
+use platform::clock;
 use platform::sys;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -176,7 +176,7 @@ pub fn backup_file(path: &Path, backup_dir: &Path, tag: &str) -> std::io::Result
         prefix = format!("{prefix}-{tag}");
     }
     // 同じ秒に何本か取る（プロフィールが 2 つ）ことがあるので、すでにあれば -2・-3 … を付けて上書きしない
-    let base = format!("Bookmarks-{prefix}-{}", Local::now().format("%Y%m%d-%H%M%S"));
+    let base = format!("Bookmarks-{prefix}-{}", clock::now().strftime("%Y%m%d-%H%M%S"));
     let mut bk = backup_dir.join(&base);
     let mut n = 2;
     while bk.exists() {

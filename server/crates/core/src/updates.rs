@@ -21,8 +21,8 @@ use crate::title::{NET_W, ci_eq, ci_group, ci_key, ci_replace, lower_invariant, 
 use crate::values::{fold_ordinal, get_ci, items, ps_string, truthy};
 use crate::wishlist::{Wish, read_wishlist};
 use crate::work_date::work_date;
-use chrono::{Local, NaiveDate, NaiveDateTime};
 use fancy_regex::Regex;
+use platform::clock::{self, Date, SignedDuration};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -31,7 +31,7 @@ use std::sync::LazyLock;
 const NOW_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 
 pub fn now_text() -> String {
-    Local::now().format(NOW_FORMAT).to_string()
+    clock::now().strftime(NOW_FORMAT).to_string()
 }
 
 // ---------- 版 ----------
@@ -608,7 +608,7 @@ fn by_date(o: &OwnedWork, i: &AsItem, same: &str) -> Option<ByDate> {
         return None;
     }
     let as_date = version_date(&version_key(&i.version));
-    let latest = as_date.or_else(|| i.dlsite_date.parse().ok())?;
+    let latest = as_date.or_else(|| clock::parse_date(&i.dlsite_date))?;
     let dlsite = as_date.is_none();
     let my_ver = version_key(&o.version);
     // DLsite の版の番号が手元と比べられるなら、日付より先に見る。中から読んだ版は、書き直し忘れて古いことがあるので、日付も見る
@@ -622,9 +622,9 @@ fn by_date(o: &OwnedWork, i: &AsItem, same: &str) -> Option<ByDate> {
     }
     let sure = order == Some(1) && o.version_from.is_empty();
     // 手元の版が日付版なら、その日。ほかはファイルの日付
-    let local: Option<NaiveDate> = version_date(&my_ver).or_else(|| o.file_date.parse().ok());
+    let local: Option<Date> = version_date(&my_ver).or_else(|| clock::parse_date(&o.file_date));
     let days = match local {
-        Some(d) => (latest - d).num_days(),
+        Some(d) => latest.duration_since(d).as_hours() / 24,
         None if order == Some(1) => 0,
         None => return None,
     };
@@ -636,7 +636,7 @@ fn by_date(o: &OwnedWork, i: &AsItem, same: &str) -> Option<ByDate> {
         latest: latest.to_string(),
         days,
         near: local.is_some() && days <= SAME_WITHIN_DAYS && !sure,
-        same: same.parse::<NaiveDate>().is_ok_and(|d| latest <= d),
+        same: clock::parse_date(same).is_some_and(|d| latest <= d),
         dlsite,
         dlsite_ver: if dlsite { i.dlsite_ver.clone() } else { String::new() },
         posted: i.posted.clone(),
@@ -797,11 +797,11 @@ pub fn checking(st: &WebState) -> bool {
     let Some(at) = st.check_started_at.as_deref().filter(|_| !st.done) else {
         return false;
     };
-    let parsed = NaiveDateTime::parse_from_str(at, NOW_FORMAT).or_else(|_| NaiveDateTime::parse_from_str(at, "%Y-%m-%dT%H:%M:%S%.f"));
-    let Ok(t) = parsed else {
+    let parsed = clock::parse(at, NOW_FORMAT).or_else(|| clock::parse(at, "%Y-%m-%dT%H:%M:%S%.f"));
+    let Some(t) = parsed else {
         return false;
     };
-    (Local::now().naive_local() - t).num_milliseconds() < 24 * 3600 * 1000
+    clock::now().duration_since(t) < SignedDuration::from_hours(24)
 }
 
 /// 照らし合わせの行の「as」

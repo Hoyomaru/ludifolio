@@ -9,7 +9,7 @@ use crate::server::{ApiError, App};
 use crate::settings::{self, Settings, is_bookmarks_file};
 use crate::title::ci_eq;
 use crate::wishlist::{Wish, read_wishlist};
-use chrono::Local;
+use platform::clock;
 use platform::sys;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
@@ -207,7 +207,7 @@ fn finish_check(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
     st.missing = out.missing;
     st.unreadable = out.unreadable;
     st.wish_count = out.wish_count;
-    st.ran_at = Some(Local::now().format("%Y-%m-%dT%H:%M:%S").to_string());
+    st.ran_at = Some(clock::now_text());
     let cand_count = out.cands.len();
     st.cands = Some(out.cands);
     Ok(Checked {

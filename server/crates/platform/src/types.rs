@@ -1,6 +1,6 @@
 // Windows とほかの OS で同じ形にする型と定数（sys・ui から公開する）
 
-use chrono::{DateTime, Local};
+use crate::clock::Timestamp;
 
 /// 動いているプロセスの 1 つ（Toolhelp の写しから）
 #[derive(Debug, Clone, PartialEq)]
@@ -10,11 +10,11 @@ pub struct ProcInfo {
     /// exe のパス（取れなければ空）
     pub path: String,
     /// 作られた時刻（取れなければ None＝.NET の DateTime.MinValue）
-    pub created: Option<DateTime<Local>>,
+    pub created: Option<Timestamp>,
 }
 
 /// 起動したプロセスの番号と作られた時刻
-pub type Launched = (u32, Option<DateTime<Local>>);
+pub type Launched = (u32, Option<Timestamp>);
 
 /// ファイルの属性（Windows の FILE_ATTRIBUTE_*。ほかの OS では近いものを作る）
 pub const FILE_ATTRIBUTE_READONLY: u32 = 0x1;

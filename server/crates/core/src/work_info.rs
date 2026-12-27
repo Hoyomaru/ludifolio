@@ -8,7 +8,7 @@ use crate::jobs::JobCtx;
 use crate::settings::read_saved;
 use crate::title::upper_invariant;
 use crate::values::get_ci;
-use chrono::NaiveDate;
+use platform::clock;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -89,7 +89,7 @@ fn parse_product(json: &str) -> Result<Option<(WorkInfo, Vec<String>)>, String> 
     // 「2026-12-01 16:00:00」の日付の所だけ
     let date = text_of(o, "regist_date");
     let released = date.split(' ').next().unwrap_or_default();
-    let released = NaiveDate::parse_from_str(released, "%Y-%m-%d").map_or(String::new(), |d| d.format("%Y-%m-%d").to_string());
+    let released = clock::parse_date(released).map_or(String::new(), |d| d.to_string());
     let info = WorkInfo {
         maker: text_of(o, "maker_name"),
         genres,

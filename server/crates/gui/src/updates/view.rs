@@ -7,7 +7,7 @@ use crate::library::Navigate;
 use crate::library_model::{safe_url, when_text};
 use crate::ui;
 use crate::updates_model::{self as m, Data, Old, Row, View};
-use chrono::Local;
+use ::platform::clock;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
@@ -30,7 +30,7 @@ impl UpdatesPage {
             "更新".into()
         };
         let meta = match d.received_at {
-            Some(t) => format!("AS で調べた日時 {}", when_text(Some(t), Local::now().naive_local())),
+            Some(t) => format!("AS で調べた日時 {}", when_text(Some(t), clock::now())),
             None => String::new(),
         };
         div()

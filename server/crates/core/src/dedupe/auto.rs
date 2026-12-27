@@ -10,7 +10,7 @@ use super::{UserDirs, force_remove};
 use crate::jobs::JobError;
 use crate::pathsep::SEP;
 use crate::title::{ci_eq, ci_key};
-use chrono::NaiveDateTime;
+use platform::clock;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -96,10 +96,7 @@ fn is_same(backup: &str, files: &[SaveFile], prefs: Option<&Prefs>) -> bool {
 fn remove_backup(save_dir: &Path, log_dir: &Path, id: &str) {
     let stamp = id.split(SEP).next().unwrap_or_default();
     // 日時の形でないものは、退避したものではない
-    if stamp
-        .get(..15)
-        .is_none_or(|s| NaiveDateTime::parse_from_str(s, "%Y%m%d-%H%M%S").is_err())
-    {
+    if stamp.get(..15).is_none_or(|s| clock::parse(s, "%Y%m%d-%H%M%S").is_none()) {
         return;
     }
     if force_remove(&save_dir.join(stamp).to_string_lossy()).is_ok() {

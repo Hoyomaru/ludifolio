@@ -2,7 +2,7 @@
 
 use crate::api::encode;
 use crate::library_model::{date, fold};
-use chrono::NaiveDateTime;
+use ::platform::clock::DateTime;
 use ludifolio_app::tools::{Applied, RenameRowView, RenameView};
 use ludifolio_app::updates::Undone;
 use std::collections::BTreeSet;
@@ -116,7 +116,7 @@ impl Row {
 pub struct Log {
     pub name: String,
     pub path: String,
-    pub at: Option<NaiveDateTime>,
+    pub at: Option<DateTime>,
     /// 戻せるもの
     pub count: i64,
 }

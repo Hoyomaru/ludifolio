@@ -19,9 +19,9 @@ use ludifolio_core::pathsep::SEP;
 use ludifolio_core::{fsx, jobs};
 use platform::sys;
 
-use chrono::Local;
 use ludifolio_app::server::{App, Paths};
 use md5::{Digest, Md5};
+use platform::clock::{self, DateTime};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -33,7 +33,7 @@ use sys::InstanceMutex;
 static STARTED: AtomicBool = AtomicBool::new(false);
 
 fn main() {
-    let started_at = Local::now().naive_local();
+    let started_at = clock::now();
     let app_root = find_app_root();
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let parsed = args::parse(raw);
@@ -186,7 +186,7 @@ fn take_turn(
     }
 }
 
-fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::NaiveDateTime) -> Result<i32, String> {
+fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: DateTime) -> Result<i32, String> {
     if let Some(work) = &a.backup_saves {
         let mut paths = Paths::new(app_root, data_dir);
         paths.user_dirs = UserDirs::of_user();

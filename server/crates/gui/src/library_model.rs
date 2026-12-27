@@ -1,6 +1,6 @@
 // ライブラリの画面の、絞り込み・並べ替え・表示の形を作る関数（画面に頼らない。テストする）。
 
-use chrono::{Duration, NaiveDateTime};
+use ::platform::clock::{self, DateTime, SignedDuration};
 use ludifolio_app::library::{CoversTaken, ItemView, LibraryView};
 use ludifolio_app::tools::{RemovePreview, WorksRemoved};
 use ludifolio_app::updates::shown_title;
@@ -14,7 +14,7 @@ const DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 /// ライブラリの一覧（ludifolio_app::library::LibraryView を画面で使う形にしたもの）
 #[derive(Debug, PartialEq)]
 pub struct Data {
-    pub scanned_at: Option<NaiveDateTime>,
+    pub scanned_at: Option<DateTime>,
     pub missing_dirs: Vec<String>,
     pub unreadable_dirs: Vec<String>,
     pub as_received: bool,
@@ -26,7 +26,7 @@ pub struct Data {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Saves {
     pub count: i64,
-    pub latest: Option<NaiveDateTime>,
+    pub latest: Option<DateTime>,
 }
 
 /// Playnite の記録
@@ -34,7 +34,7 @@ pub struct Saves {
 pub struct Played {
     /// 自分で付けたプレイ状況の名前（なければ空）
     pub status: String,
-    pub last: Option<NaiveDateTime>,
+    pub last: Option<DateTime>,
     /// 遊んだ時間（秒）
     pub seconds: i64,
 }
@@ -72,7 +72,7 @@ pub struct Item {
     pub exists: bool,
     /// 大きさ（分からなければ -1）
     pub size: i64,
-    pub modified: Option<NaiveDateTime>,
+    pub modified: Option<DateTime>,
     /// ゲームのフォルダの中と外（AppData）を合わせたもの
     pub saves: Option<Saves>,
     /// ゲームのフォルダの外にセーブがある
@@ -95,17 +95,17 @@ pub struct Item {
 const LONG_AGO_DAYS: i64 = 180;
 
 /// サーバーの日時の文字を日時にする（形がちがえば None）
-pub fn date(s: &str) -> Option<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(s, DATE_FORMAT).ok()
+pub fn date(s: &str) -> Option<DateTime> {
+    clock::parse(s, DATE_FORMAT)
 }
 
 /// サーバーの日時の文字（なければ None）を日時にする
-pub fn date_of(s: &Option<String>) -> Option<NaiveDateTime> {
+pub fn date_of(s: &Option<String>) -> Option<DateTime> {
     s.as_deref().and_then(date)
 }
 
 impl Item {
-    pub fn from_view(v: &ItemView, now: NaiveDateTime) -> Item {
+    pub fn from_view(v: &ItemView, now: DateTime) -> Item {
         let playnite = v.playnite.as_ref().map(|p| Played {
             status: p.status.clone(),
             last: date_of(&p.last),
@@ -115,7 +115,7 @@ impl Item {
             long_ago: playnite
                 .as_ref()
                 .and_then(|p| p.last)
-                .is_some_and(|d| now - d >= Duration::days(LONG_AGO_DAYS)),
+                .is_some_and(|d| now.duration_since(d) >= SignedDuration::from_hours(24 * LONG_AGO_DAYS)),
             playnite,
             key: v.key.clone(),
             path: v.path.clone(),
@@ -164,7 +164,7 @@ impl Item {
 }
 
 impl Data {
-    pub fn from_view(v: &LibraryView, now: NaiveDateTime) -> Data {
+    pub fn from_view(v: &LibraryView, now: DateTime) -> Data {
         Data {
             scanned_at: date_of(&v.scanned_at),
             missing_dirs: v.missing_dirs.clone(),
@@ -210,20 +210,20 @@ pub fn ver_text(v: &str) -> String {
 }
 
 /// 「今日 9:05」「昨日 21:10」「11/20 8:00」「2025/11/20 8:00」
-pub fn when_text(d: Option<NaiveDateTime>, now: NaiveDateTime) -> String {
+pub fn when_text(d: Option<DateTime>, now: DateTime) -> String {
     let Some(d) = d else { return String::new() };
-    let time = d.format("%-H:%M").to_string();
+    let time = d.strftime("%-H:%M").to_string();
     if d.date() == now.date() {
         return format!("今日 {time}");
     }
-    if d.date() == (now - Duration::days(1)).date() {
+    if d.date() == (now - SignedDuration::from_hours(24)).date() {
         return format!("昨日 {time}");
     }
-    let md = d.format("%-m/%-d").to_string();
-    if d.format("%Y").to_string() == now.format("%Y").to_string() {
+    let md = d.strftime("%-m/%-d").to_string();
+    if d.strftime("%Y").to_string() == now.strftime("%Y").to_string() {
         format!("{md} {time}")
     } else {
-        format!("{}/{md} {time}", d.format("%Y"))
+        format!("{}/{md} {time}", d.strftime("%Y"))
     }
 }
 
@@ -244,24 +244,24 @@ pub fn size_text(n: i64) -> String {
 }
 
 /// セーブ：「3 件・11/30」（今年でなければ「2025/2/1」）
-pub fn save_text(s: &Saves, now: NaiveDateTime) -> String {
+pub fn save_text(s: &Saves, now: DateTime) -> String {
     match s.latest {
         None => format!("{} 件", s.count),
-        Some(d) if d.format("%Y").to_string() == now.format("%Y").to_string() => {
-            format!("{} 件・{}", s.count, d.format("%-m/%-d"))
+        Some(d) if d.strftime("%Y").to_string() == now.strftime("%Y").to_string() => {
+            format!("{} 件・{}", s.count, d.strftime("%-m/%-d"))
         }
-        Some(d) => format!("{} 件・{}", s.count, d.format("%Y/%-m/%-d")),
+        Some(d) => format!("{} 件・{}", s.count, d.strftime("%Y/%-m/%-d")),
     }
 }
 
 /// Playnite の記録：「遊んだ日 11/30・12 時間」（今年でなければ「2025/2/1」）「まだ遊んでいない」
-pub fn played_text(p: &Played, now: NaiveDateTime) -> String {
+pub fn played_text(p: &Played, now: DateTime) -> String {
     if p.never() {
         return "まだ遊んでいない".into();
     }
     let day = p.last.map(|d| {
-        let same_year = d.format("%Y").to_string() == now.format("%Y").to_string();
-        format!("遊んだ日 {}", d.format(if same_year { "%-m/%-d" } else { "%Y/%-m/%-d" }))
+        let same_year = d.strftime("%Y").to_string() == now.strftime("%Y").to_string();
+        format!("遊んだ日 {}", d.strftime(if same_year { "%-m/%-d" } else { "%Y/%-m/%-d" }))
     });
     let time = match p.seconds {
         s if s >= 3600 => Some(format!("{} 時間", s / 3600)),
@@ -682,8 +682,8 @@ mod tests {
     use super::*;
     use ludifolio_app::library::CoverResult;
 
-    fn at(s: &str) -> NaiveDateTime {
-        NaiveDateTime::parse_from_str(s, DATE_FORMAT).unwrap()
+    fn at(s: &str) -> DateTime {
+        clock::parse(s, DATE_FORMAT).unwrap()
     }
 
     /// 足りないものは空（大きさは「分からない」）
@@ -867,7 +867,7 @@ mod tests {
                 is_archive,
                 ..ItemView::default()
             };
-            Item::from_view(&v, NaiveDateTime::default())
+            Item::from_view(&v, DateTime::default())
         };
         // お店の作品名があれば、それを出す。フォルダ名に入っていないときだけ、下の行にフォルダ名も出す
         let it = item("MistyHarbor_Win", "霧の港", false);

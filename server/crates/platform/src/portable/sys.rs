@@ -6,11 +6,11 @@
 // - 文字コードは encoding_rs で読む。OEM は 932 とみなす
 // - ごみ箱・プロセスの一覧・ファイルを開く・Edge・窓は使えない（失敗か空を返す）
 
+use crate::clock::Timestamp;
 pub use crate::types::{
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM,
     HideWindow, Launched, MetadataAttrs, ProcInfo,
 };
-use chrono::{DateTime, Local};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -202,7 +202,7 @@ pub fn process_snapshot() -> Result<Vec<ProcInfo>, String> {
     Err("この OS ではプロセスの一覧を取れません".into())
 }
 
-pub fn process_created(_pid: u32) -> Option<DateTime<Local>> {
+pub fn process_created(_pid: u32) -> Option<Timestamp> {
     None
 }
 

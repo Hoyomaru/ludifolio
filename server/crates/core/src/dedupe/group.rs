@@ -6,6 +6,7 @@ use crate::pathsep::SEP;
 use crate::rename::strip_prefix_ci;
 use crate::title::{ci_eq, ci_is_match};
 use fancy_regex::Regex;
+use platform::clock::Date;
 use platform::sys;
 use platform::sys::MetadataAttrs;
 use std::fs;
@@ -166,7 +167,7 @@ pub fn duplicate_groups(items: Vec<DedupeItem>) -> Vec<DedupeGroup> {
 /// 版を比べるための形（ConvertTo-WorkVersion）
 #[derive(Debug, Clone, PartialEq)]
 enum WorkVersion {
-    Date(chrono::NaiveDate),
+    Date(Date),
     /// 数の並び（書いてあるままの数字）と、後ろの英字
     Num(Vec<String>, String),
 }
@@ -184,12 +185,12 @@ fn work_version(v: &str) -> Option<WorkVersion> {
         && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
         && (len(parts[0]) == 4 || (len(parts[0]) == 2 && len(parts[1]) == 2 && len(parts[2]) == 2))
     {
-        let mut y: i32 = parts[0].parse().ok()?;
+        let mut y: i16 = parts[0].parse().ok()?;
         if len(parts[0]) == 2 {
             y += 2000;
         }
-        let (m, d): (u32, u32) = (parts[1].parse().ok()?, parts[2].parse().ok()?);
-        if let Some(date) = chrono::NaiveDate::from_ymd_opt(y, m, d).filter(|_| y >= 1) {
+        let (m, d): (i8, i8) = (parts[1].parse().ok()?, parts[2].parse().ok()?);
+        if let Some(date) = Date::new(y, m, d).ok().filter(|_| y >= 1) {
             return Some(WorkVersion::Date(date));
         }
     }
@@ -214,7 +215,7 @@ fn work_version(v: &str) -> Option<WorkVersion> {
 }
 
 /// 日付版（「2023-11-13」「23.11.13」など）なら、その日
-pub fn version_date(v: &str) -> Option<chrono::NaiveDate> {
+pub fn version_date(v: &str) -> Option<Date> {
     match work_version(v)? {
         WorkVersion::Date(d) => Some(d),
         WorkVersion::Num(..) => None,

@@ -7,12 +7,13 @@ pub use ludifolio_core::version_check::*;
 use crate::fsx;
 use crate::server::{ApiError, App};
 use crate::settings::{read_saved, set_broken_aside};
+use platform::clock::Timestamp;
 
 /// 今の Ludifolio の版（server/Cargo.toml の workspace の版。extension/package.json の版（拡張機能の manifest の版になる）とそろえる）
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 fn now() -> i64 {
-    chrono::Utc::now().timestamp()
+    Timestamp::now().as_second()
 }
 
 /// 状態を読む。ないときは空。壊れていたら横に写しを残して空から続ける。読めなければ Err

@@ -16,9 +16,9 @@ use crate::title::{ci_eq, ci_key};
 use crate::updates;
 use crate::values::{get_ci, truthy};
 use crate::work_info;
-use chrono::{DateTime, Local};
 use ludifolio_core::pathsep::SEP;
 use ludifolio_core::playnite::read_played;
+use platform::clock::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -303,7 +303,7 @@ pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
     // 遊んでいる間を見張り始める（その間は消す・名前を変えるなどを断る）。起動したプロセスが分からなくても、作品のフォルダの中の exe で見る
     if track {
         let (pid, created) = proc_info.unwrap_or((0, None));
-        playtime::add_session(&mut app.play().sessions, &path, pid, created, Local::now());
+        playtime::add_session(&mut app.play().sessions, &path, pid, created, Timestamp::now());
     }
     if !chosen.is_empty() && !ci_eq(&t.rel, &saved) {
         set_exe(&mut notes, &key, &t.rel);
@@ -401,7 +401,7 @@ pub struct CollectOutput {
 }
 
 /// テスト用：ランチャー型のゲームの代わり。cmd（ランチャー）が ping（秒数ほど動く）を start で起動してすぐ終わる
-fn start_fake_launcher(seconds: u64) -> std::io::Result<(u32, Option<DateTime<Local>>)> {
+fn start_fake_launcher(seconds: u64) -> std::io::Result<(u32, Option<Timestamp>)> {
     use platform::sys::HideWindow;
     let n = (seconds + 1).to_string();
     let child = std::process::Command::new("cmd.exe")

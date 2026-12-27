@@ -10,7 +10,7 @@
 use crate::pathsep::SEP;
 use crate::rename::strip_prefix_ci;
 use crate::title::ci_key;
-use chrono::{DateTime, Local, TimeDelta};
+use platform::clock::{SignedDuration, Timestamp};
 use platform::sys::ProcInfo;
 use std::collections::{HashMap, HashSet};
 
@@ -22,9 +22,9 @@ pub const END_MISSES: u32 = 2;
 /// 追っているプロセス
 #[derive(Debug, Clone, PartialEq)]
 pub struct Known {
-    pub created: Option<DateTime<Local>>,
+    pub created: Option<Timestamp>,
     /// この時刻までに生まれた子を追う
-    pub until: DateTime<Local>,
+    pub until: Timestamp,
 }
 
 /// 遊んでいる 1 作品
@@ -45,16 +45,16 @@ pub fn folder_key(path: &str) -> String {
 }
 
 /// 作られた時刻が同じか（どちらか分からなければ同じとみなす。取り方で 1 秒未満ずれることがある）
-fn same_created(a: Option<DateTime<Local>>, b: Option<DateTime<Local>>) -> bool {
+fn same_created(a: Option<Timestamp>, b: Option<Timestamp>) -> bool {
     match (a, b) {
-        (Some(a), Some(b)) => (a - b).num_milliseconds().abs() < 1000,
+        (Some(a), Some(b)) => a.duration_since(b).as_millis().abs() < 1000,
         _ => true,
     }
 }
 
 /// 起動したものを見張り始める。同じフォルダを見張っている途中なら、そのプロセスも見る。
 /// process_id が 0（起動したプロセスが分からない）なら、作品のフォルダの中の exe だけで見る
-pub fn add_session(s: &mut Sessions, path: &str, process_id: u32, created: Option<DateTime<Local>>, now: DateTime<Local>) {
+pub fn add_session(s: &mut Sessions, path: &str, process_id: u32, created: Option<Timestamp>, now: Timestamp) {
     let ses = s.entry(folder_key(path)).or_insert_with(|| PlaySession {
         path: path.trim_end_matches(SEP).to_string(),
         misses: 0,
@@ -65,7 +65,7 @@ pub fn add_session(s: &mut Sessions, path: &str, process_id: u32, created: Optio
             process_id,
             Known {
                 created,
-                until: now + TimeDelta::seconds(HANDOFF_SECONDS),
+                until: now + SignedDuration::from_secs(HANDOFF_SECONDS),
             },
         );
     }
@@ -83,7 +83,7 @@ pub fn is_alive(ses: &mut PlaySession, procs: &[ProcInfo]) -> bool {
             let Some(parent) = ses.known.get(&p.parent_id) else { continue };
             let Some(created) = p.created else { continue };
             // 親より前に作られた（番号の使い回し）
-            if parent.created.is_some_and(|pc| created < pc - TimeDelta::seconds(1)) {
+            if parent.created.is_some_and(|pc| created < pc - SignedDuration::from_secs(1)) {
                 continue;
             }
             if created > parent.until {
@@ -173,14 +173,13 @@ pub fn assert_not_playing(s: &Sessions, paths: &[String], what: &str) -> Result<
 mod tests {
     use super::*;
     use crate::testutil::win;
-    use chrono::TimeZone;
 
-    fn t0() -> DateTime<Local> {
-        Local.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap()
+    fn t0() -> Timestamp {
+        "2026-12-01T10:00:00Z".parse().unwrap()
     }
 
-    fn at(s: i64) -> DateTime<Local> {
-        t0() + TimeDelta::seconds(s)
+    fn at(s: i64) -> Timestamp {
+        t0() + SignedDuration::from_secs(s)
     }
 
     fn proc(id: u32, parent: u32, path: &str, created: i64) -> ProcInfo {

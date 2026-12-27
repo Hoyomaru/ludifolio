@@ -4,7 +4,7 @@
 // 見るのは名前と日時だけで、ファイルの中は読まない
 
 use crate::dedupe::{is_save_dir_name, is_save_file_name};
-use chrono::{DateTime, Local, NaiveDate};
+use platform::clock::{self, Date};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
@@ -13,7 +13,7 @@ const BEFORE_PLACED: Duration = Duration::from_secs(60);
 
 /// 作品（フォルダ）の中のファイルの、いちばん新しい元の日付。
 /// 元の日付が残っているものが半分もなければ（展開したときの日付になっている など）わからないことにする。アーカイブのままのものも None
-pub fn work_date(work: &str) -> Option<NaiveDate> {
+pub fn work_date(work: &str) -> Option<Date> {
     let mut times = Vec::new();
     let mut stack = vec![PathBuf::from(work)];
     while let Some(dir) = stack.pop() {
@@ -34,7 +34,7 @@ pub fn work_date(work: &str) -> Option<NaiveDate> {
             }
         }
     }
-    newest_original(&times).map(|t| DateTime::<Local>::from(t).date_naive())
+    newest_original(&times).map(|t| clock::local(t).date())
 }
 
 /// 作者が作ったのでないファイルの名前か：セーブと、配った人が足すインターネットのショートカット
@@ -91,7 +91,7 @@ mod tests {
         // 遊んだときに書いた設定
         std::fs::write(d.join("架空").join("config.ini"), "x").unwrap();
         let path = d.to_string_lossy().into_owned();
-        assert_eq!(work_date(&path), NaiveDate::from_ymd_opt(2023, 11, 12));
+        assert_eq!(work_date(&path), Date::new(2023, 11, 12).ok());
         // アーカイブ・ないもの
         assert_eq!(work_date(&d.join("ここから.URL").to_string_lossy()), None);
         assert_eq!(work_date(&d.join("ない").to_string_lossy()), None);

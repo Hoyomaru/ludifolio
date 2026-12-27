@@ -2,11 +2,11 @@
 // 知らせの窓、画面（Edge のアプリ窓）やファイルを開く、ごみ箱・ドライブの種類・ファイルの実体の印・名前の型での検索・文字コード。
 // ほかの OS の代わりは portable/sys.rs（関数の名前と形をそろえる）
 
+use crate::clock::Timestamp;
 pub use crate::types::{
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM,
     HideWindow, Launched, MetadataAttrs, ProcInfo,
 };
-use chrono::{DateTime, Local};
 use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -406,19 +406,19 @@ pub fn short_path(p: &Path) -> String {
     OsString::from_wide(&buf[..n]).to_string_lossy().into_owned()
 }
 
-/// FILETIME（1601 年からの 100 ナノ秒）をローカル時刻に。0 以下は None
-fn filetime_local(ft: FILETIME) -> Option<DateTime<Local>> {
+/// FILETIME（1601 年からの 100 ナノ秒）を時点に。0 以下は None
+fn filetime_instant(ft: FILETIME) -> Option<Timestamp> {
     let t = (i64::from(ft.dwHighDateTime) << 32) | i64::from(ft.dwLowDateTime);
     if t <= 0 {
         return None;
     }
     let secs = t / 10_000_000 - 11_644_473_600;
-    let nanos = u32::try_from((t % 10_000_000) * 100).ok()?;
-    Some(DateTime::from_timestamp(secs, nanos)?.with_timezone(&Local))
+    let nanos = i32::try_from((t % 10_000_000) * 100).ok()?;
+    Timestamp::new(secs, nanos).ok()
 }
 
 /// 開いたプロセスの作られた時刻
-fn handle_created(h: HANDLE) -> Option<DateTime<Local>> {
+fn handle_created(h: HANDLE) -> Option<Timestamp> {
     let z = FILETIME {
         dwLowDateTime: 0,
         dwHighDateTime: 0,
@@ -426,7 +426,7 @@ fn handle_created(h: HANDLE) -> Option<DateTime<Local>> {
     let (mut c, mut x, mut k, mut u) = (z, z, z, z);
     // SAFETY: h は開いたプロセスの HANDLE。4 つの FILETIME に書く
     (unsafe { GetProcessTimes(h, &mut c, &mut x, &mut k, &mut u) } != 0)
-        .then(|| filetime_local(c))
+        .then(|| filetime_instant(c))
         .flatten()
 }
 
@@ -468,7 +468,7 @@ pub fn process_snapshot() -> Result<Vec<ProcInfo>, String> {
 }
 
 /// プロセスの作られた時刻（.NET の Process.StartTime）。取れなければ None
-pub fn process_created(pid: u32) -> Option<DateTime<Local>> {
+pub fn process_created(pid: u32) -> Option<Timestamp> {
     // SAFETY: 開けたら閉じる
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -645,7 +645,7 @@ mod tests {
             .unwrap();
         assert!(me.path.to_lowercase().ends_with(".exe"));
         let created = me.created.unwrap();
-        assert!(created <= Local::now());
+        assert!(created <= Timestamp::now());
         assert_eq!(process_created(std::process::id()), Some(created));
         let d = crate::testutil::temp_dir("sys-find");
         std::fs::write(d.join("a.exe"), "x").unwrap();

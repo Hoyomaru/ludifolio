@@ -7,7 +7,7 @@ use crate::args::Args;
 use crate::fsx;
 use crate::jobs::{JobHost, JobState, JobView, Payload};
 use crate::web;
-use chrono::{Local, NaiveDateTime};
+use platform::clock::{DateTime, Timestamp};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -147,7 +147,7 @@ pub struct App {
     pub port: u16,
     pub token: String,
     /// これより後に横に写した、読めなかった保存ファイルを画面に知らせる
-    pub started_at: NaiveDateTime,
+    pub started_at: DateTime,
     pub jobs: JobHost,
     pub life: Mutex<Life>,
     /// 操作を 1 つずつ動かす（PowerShell 版と同じく、設定や記録を同時に書かない）
@@ -182,7 +182,7 @@ fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl App {
-    pub fn new(args: Args, paths: Paths, port: u16, token: String, started_at: NaiveDateTime) -> App {
+    pub fn new(args: Args, paths: Paths, port: u16, token: String, started_at: DateTime) -> App {
         let show_work = args.work.clone();
         let mut app = App {
             args,
@@ -249,7 +249,7 @@ impl App {
         let running = crate::playtime::works_running(works, &self.processes());
         let mut ps = self.play();
         for p in running {
-            crate::playtime::add_session(&mut ps.sessions, &p, 0, None, Local::now());
+            crate::playtime::add_session(&mut ps.sessions, &p, 0, None, Timestamp::now());
         }
     }
 
@@ -608,6 +608,7 @@ pub fn job_cancel(app: &App, id: &str) -> Result<bool, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use platform::clock;
 
     fn app() -> App {
         let root = std::env::temp_dir().join(format!("owned-web-test-server-{}", std::process::id()));
@@ -616,7 +617,7 @@ mod tests {
             Paths::new(root.clone(), root.join("data")),
             18731,
             "tok".into(),
-            chrono::Local::now().naive_local(),
+            clock::now(),
         )
     }
 

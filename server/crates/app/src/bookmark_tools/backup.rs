@@ -10,7 +10,7 @@ use crate::server::{ApiError, App};
 use crate::settings::{self, is_bookmarks_file};
 use crate::title::{ci_eq, ci_regex};
 use crate::values::ps_sort;
-use chrono::{Local, NaiveDateTime};
+use platform::clock;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -59,14 +59,14 @@ pub fn backups(app: &App) -> Result<BackupsView, ApiError> {
                 .and_then(|n| n.as_str().parse().ok())
                 .unwrap_or(1);
             let at = match cap {
-                Some(m) => NaiveDateTime::parse_from_str(&format!("{}{}", &m[1], &m[2]), "%Y%m%d%H%M%S")
-                    .map_err(|e| ApiError::Bug(format!("バックアップの名前の日時を読めません（{name}）: {e}")))?
-                    .format("%Y-%m-%dT%H:%M:%S")
-                    .to_string(),
+                Some(m) => clock::text(
+                    clock::parse(&format!("{}{}", &m[1], &m[2]), "%Y%m%d%H%M%S")
+                        .ok_or_else(|| ApiError::Bug(format!("バックアップの名前の日時を読めません（{name}）")))?,
+                ),
                 None => meta
                     .as_ref()
                     .and_then(|m| m.modified().ok())
-                    .map(|t| chrono::DateTime::<Local>::from(t).format("%Y-%m-%dT%H:%M:%S").to_string())
+                    .map(|t| clock::text(clock::local(t)))
                     .unwrap_or_default(),
             };
             let browser = BACKUP_BROWSER_RE.captures(&name).map(|m| m[1].to_string()).unwrap_or_default();

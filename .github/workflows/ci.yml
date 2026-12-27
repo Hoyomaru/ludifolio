@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.x'
+          node-version: '26.x'
           cache: npm
           cache-dependency-path: extension/package-lock.json
       # 拡張機能（extension\）の依存。WXT の型（.wxt\）も、ここで作られる（package.json の postinstall の wxt prepare）
@@ -68,7 +68,7 @@ jobs:
       - name: 手元の片付けのテスト（node --test。tests/）
         run: node --test "tests/*.test.js"
       - name: JavaScript・TypeScript の lint（Biome。設定は biome.json。根には package.json を作らず、版を固定して npx で動かす）
-        run: npx --yes @biomejs/biome@2.6.10 lint
+        run: npx --yes @biomejs/biome@2.6.11 lint
       - name: 拡張機能の型（tsc。設定は extension/tsconfig.json。TypeScript・strict）
         working-directory: extension
         run: npm run typecheck

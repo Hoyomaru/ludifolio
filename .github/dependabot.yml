@@ -24,3 +24,16 @@ updates:
       extension:
         patterns: ["*"]
         exclude-patterns: ["wxt"]
+  # サーバー（server/）の Rust の依存。上がるのは server/Cargo.toml と crates/*/Cargo.toml に書いたものだけ
+  # （その先の依存は、手で cargo update を回したときに上がる）。
+  # gpui-kit は見た目や動きが変わることがあるので、まとめから外して 1 つの PR にし、自動ではマージしない（dependabot-auto-merge.yml）
+  - package-ecosystem: "cargo"
+    directory: "/server"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      server:
+        patterns: ["*"]
+        exclude-patterns: ["gpui-kit"]

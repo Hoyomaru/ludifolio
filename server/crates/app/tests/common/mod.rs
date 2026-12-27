@@ -7,6 +7,7 @@
 use ludifolio_app::args::Args;
 use ludifolio_app::jobs::{JobId, JobResult, JobState, JobView};
 use ludifolio_app::server::{self, ApiError, App, Incoming, Paths, dispatch};
+use platform::clock;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -70,7 +71,7 @@ impl Srv {
         args(&mut a);
         let mut paths = Paths::new(repo_root(), data.to_path_buf());
         paths.user_dirs = ludifolio_core::dedupe::UserDirs::under(&data.join("user"));
-        let app = App::new(a, paths, PORT, TOKEN.to_string(), chrono::Local::now().naive_local());
+        let app = App::new(a, paths, PORT, TOKEN.to_string(), clock::now());
         Srv {
             app: Arc::new(app),
             data: data.to_path_buf(),

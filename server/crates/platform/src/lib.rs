@@ -2,6 +2,7 @@
 //!
 //! - `sys`：名前付き Mutex、プロセス、ファイルの名前と属性、文字コード、並び、ごみ箱、ファイルを開く、知らせの窓（エラー）
 //! - `reg`：レジストリの、利用者の鍵の値
+//! - `clock`：日付と時刻（どの OS でも同じ）
 //! - `ui`：フォルダ・ファイルを選ぶ窓、ショートカット、デスクトップの場所、知らせの窓
 //!
 //! どれも、Windows では Windows の API を使い（`windows/`）、ほかの OS ではテストのための代わりを使う（`portable/`）。
@@ -9,6 +10,7 @@
 //! 代わりの答えは Windows と同じとは限らない（並び・短い名前・文字コード・ごみ箱・プロセス）。
 //! 答えが Windows と変わりうるもののテストは、Windows でだけ回す（docs/dev/history.md）。
 
+pub mod clock;
 mod types;
 
 #[cfg_attr(windows, path = "windows/sys.rs")]

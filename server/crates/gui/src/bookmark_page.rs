@@ -10,7 +10,7 @@ use crate::bookmark_page_model::{self as m, Backup, Backups};
 use crate::job::{self, Job, JobPage};
 use crate::library_model::when_text;
 use crate::ui;
-use chrono::Local;
+use ::platform::clock;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Textarea, TextareaState};
@@ -249,7 +249,7 @@ impl BookmarksPage {
         self.asking = Some(Asking {
             ask: Ask::Restore(b.name.clone(), file.clone()),
             title: "ブックマークを、この時点のものに置き換えます".into(),
-            lines: m::restore_lines(b, &file, Local::now().naive_local()),
+            lines: m::restore_lines(b, &file, clock::now()),
             ok: "この時点に戻す",
         });
         cx.notify();
@@ -377,7 +377,7 @@ impl BookmarksPage {
                 "バックアップはまだありません。ブックマークを追加する・消す・まとめる前に、自動で取ります。",
             ));
         }
-        let now = Local::now().naive_local();
+        let now = clock::now();
         let busy = self.job.is_some() || self.write.is_some() || self.asking.is_some();
         let section = section
             .child(ui::help(

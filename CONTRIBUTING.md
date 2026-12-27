@@ -39,7 +39,7 @@ Rust の Cargo の Workspace です。根の `server/Cargo.toml` に、依存の
 | `http` | HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動が、開いている窓を前に出す。`-Work` で頼まれた作品も渡す）・`GET /api/ping` だけで、ほかは 404。要求を `dispatch` に渡し、答えに安全のための見出しを付ける |
 | `core` | 判定などの中身。画面・HTTP・App の状態は持たない。Linux でもテストする |
 | `net` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
-| `platform` | OS の部品。`sys`（名前付き Mutex・プロセス・文字コード・ごみ箱・ファイルを開く など）・`reg`（レジストリの利用者の鍵）・`ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では `src/windows/`、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。ほかのクレートは `platform::sys::…` のように直接呼ぶ |
+| `platform` | OS の部品。`sys`（名前付き Mutex・プロセス・文字コード・ごみ箱・ファイルを開く など）・`reg`（レジストリの利用者の鍵）・`ui`（選ぶ窓・ショートカット・知らせの窓）・`clock`（日付と時刻。どの OS でも同じ。ほかのクレートは jiff をじかに使わず、ここを通す）。`clock` のほかは、Windows では `src/windows/`、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。ほかのクレートは `platform::sys::…` のように直接呼ぶ |
 
 いろいろな画面で使う core の部品は、`title.rs`（作品名の整え・似かた・RJ番号）、`stores.rs`（お店の番号・作品名・表紙の取り方）、`owned.rs`（手元の候補集め・照らし合わせ・`links.json`）、`fsx.rs`（ファイルの読み書き）、`jobs.rs`（裏の処理）、`playtime.rs`（遊んでいる作品の見張り）、`covers.rs`（表紙）、`work_info.rs`（Playnite に出す作品情報）です。
 

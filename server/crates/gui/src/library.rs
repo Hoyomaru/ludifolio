@@ -16,7 +16,7 @@ use crate::library_model::{self as m, Data, Item};
 use crate::patch::PatchPanel;
 use crate::saves::SavesPanel;
 use crate::ui;
-use chrono::{Local, NaiveDateTime};
+use ::platform::clock::{self, DateTime};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
@@ -213,7 +213,7 @@ impl LibraryPage {
     // ---------- 読む ----------
 
     fn read_library(api: &Api) -> Result<Data, String> {
-        let mut d = Data::from_view(&api.library()?, Local::now().naive_local());
+        let mut d = Data::from_view(&api.library()?, clock::now());
         // 表紙のファイルは、表紙の置き場の中の、名前の形が合うものだけ（web 版の /covers/ と同じ確かめ）
         let dir = &api.app().paths.covers;
         for it in &mut d.items {
@@ -1079,7 +1079,7 @@ impl LibraryPage {
     }
 
     /// 遊んだ日と時間（まだ遊んでいなければ出さない）
-    fn played(it: &Item, now: NaiveDateTime) -> Option<Div> {
+    fn played(it: &Item, now: DateTime) -> Option<Div> {
         let p = it.playnite.as_ref().filter(|p| !p.never())?;
         Some(Self::small_faint(m::played_text(p, now)))
     }
@@ -1109,7 +1109,7 @@ impl LibraryPage {
             .child(div().w(px(ACTIONS_W)).flex_none())
     }
 
-    fn table_row(&self, i: usize, now: NaiveDateTime, cx: &mut Context<Self>) -> AnyElement {
+    fn table_row(&self, i: usize, now: DateTime, cx: &mut Context<Self>) -> AnyElement {
         let Some(it) = self.data.as_ref().and_then(|d| d.items.get(self.rows[i])) else {
             return div().into_any_element();
         };
@@ -1160,7 +1160,7 @@ impl LibraryPage {
 
     // ---------- カード ----------
 
-    fn card(&self, i: usize, now: NaiveDateTime, cx: &mut Context<Self>) -> AnyElement {
+    fn card(&self, i: usize, now: DateTime, cx: &mut Context<Self>) -> AnyElement {
         let Some(it) = self.data.as_ref().and_then(|d| d.items.get(self.rows[i])) else {
             return div().flex_1().into_any_element();
         };
@@ -1214,7 +1214,7 @@ impl LibraryPage {
             .into_any_element()
     }
 
-    fn card_row(&self, r: usize, now: NaiveDateTime, cx: &mut Context<Self>) -> AnyElement {
+    fn card_row(&self, r: usize, now: DateTime, cx: &mut Context<Self>) -> AnyElement {
         let cols = self.cols.max(1);
         let start = r * cols;
         let end = (start + cols).min(self.rows.len());
@@ -1410,7 +1410,7 @@ impl LibraryPage {
                 format!(
                     "{}（{} に集めました）",
                     m::count_text(self.rows.len(), d.items.len()),
-                    m::when_text(Some(t), Local::now().naive_local())
+                    m::when_text(Some(t), clock::now())
                 )
             })
             .unwrap_or_default();
@@ -1559,7 +1559,7 @@ impl LibraryPage {
                         "library-rows",
                         self.rows.len(),
                         cx.processor(|this, range: Range<usize>, _, cx| {
-                            let now = Local::now().naive_local();
+                            let now = clock::now();
                             range.map(|i| this.table_row(i, now, cx)).collect::<Vec<_>>()
                         }),
                     )
@@ -1577,7 +1577,7 @@ impl LibraryPage {
                             "library-cards",
                             n,
                             cx.processor(|this, range: Range<usize>, _, cx| {
-                                let now = Local::now().naive_local();
+                                let now = clock::now();
                                 range.map(|r| this.card_row(r, now, cx)).collect::<Vec<_>>()
                             }),
                         )

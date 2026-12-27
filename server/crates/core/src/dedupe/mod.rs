@@ -25,7 +25,7 @@ use crate::owned::{self, Links, leaf};
 use crate::pathsep::SEP;
 use crate::rename::{join, safe_file_name, strip_prefix_ci};
 use crate::title::ci_eq;
-use chrono::Local;
+use platform::clock;
 use platform::sys;
 use platform::sys::MetadataAttrs;
 use serde_json::{Value, json};
@@ -283,7 +283,7 @@ pub fn dedupe_delete(
     save_backup_dir: Option<&Path>,
 ) -> std::io::Result<DeleteResult> {
     let mut out = DeleteResult::default();
-    let stamp = Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+    let stamp = clock::stamp();
     let save_run = save_backup_dir.map(|d| d.join(&stamp).to_string_lossy().into_owned());
     let mut todo: Vec<Todo> = Vec::new();
     for g in groups {

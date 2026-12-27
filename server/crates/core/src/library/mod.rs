@@ -21,7 +21,7 @@ use crate::settings::read_saved;
 use crate::title::{ci_eq, ci_key, upper_invariant};
 use crate::updates::{self, folder_version};
 use crate::values::{get_ci, items, ps_string, truthy};
-use chrono::{DateTime, Local, NaiveDateTime};
+use platform::clock::{self, Date, DateTime};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::Path;
@@ -29,20 +29,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 
-fn date_text(d: Option<NaiveDateTime>) -> Value {
+fn date_text(d: Option<DateTime>) -> Value {
     d.map_or(Value::Null, |d| json!(date_str(d)))
 }
 
-fn date_str(d: NaiveDateTime) -> String {
-    d.format(DATE_FORMAT).to_string()
+fn date_str(d: DateTime) -> String {
+    d.strftime(DATE_FORMAT).to_string()
 }
 
 pub fn now_text() -> String {
-    Local::now().format(DATE_FORMAT).to_string()
+    clock::now().strftime(DATE_FORMAT).to_string()
 }
 
 /// [datetime]::Parse（InvariantCulture）のうち、目録に書く形（'s'）と小数つき・空白区切り。読めなければ None（DateTime.MinValue）
-fn parse_date(v: &Value) -> Option<NaiveDateTime> {
+fn parse_date(v: &Value) -> Option<DateTime> {
     if !truthy(v) {
         return None;
     }
@@ -50,12 +50,12 @@ fn parse_date(v: &Value) -> Option<NaiveDateTime> {
     let s = s.trim();
     ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f", "%Y/%m/%d %H:%M:%S"]
         .iter()
-        .find_map(|f| NaiveDateTime::parse_from_str(s, f).ok())
-        .filter(|d| d.and_utc().timestamp() > -62_135_596_800)
+        .find_map(|f| clock::parse(s, f))
+        .filter(|d| *d > Date::constant(1, 1, 1).at(0, 0, 0, 0))
 }
 
-fn to_local(t: std::time::SystemTime) -> NaiveDateTime {
-    DateTime::<Local>::from(t).naive_local()
+fn to_local(t: std::time::SystemTime) -> DateTime {
+    clock::local(t)
 }
 
 /// フォルダかファイルがあるか
@@ -69,7 +69,7 @@ fn exists(p: &str) -> bool {
 pub struct ItemSaves {
     pub count: i64,
     pub bytes: i64,
-    pub latest: Option<NaiveDateTime>,
+    pub latest: Option<DateTime>,
 }
 
 /// 目録の 1 行
@@ -85,7 +85,7 @@ pub struct Item {
     pub is_archive: bool,
     /// まだ数えていなければ -1
     pub size: i64,
-    pub modified: Option<NaiveDateTime>,
+    pub modified: Option<DateTime>,
     /// 作品のフォルダの中のセーブ
     pub saves: Option<ItemSaves>,
     /// ゲームのフォルダの外（AppData）の保存先。エンジンの決まりから割り出せた作品だけ
@@ -557,6 +557,7 @@ mod tests {
     use crate::playtime::{self, Sessions};
     use crate::testutil::{temp_dir, win};
     use crate::title::lower_invariant;
+    use platform::clock::Timestamp;
 
     fn item(path: &str, name: &str, code: &str) -> Item {
         Item {
@@ -604,7 +605,7 @@ mod tests {
         let cp = d.join("library.json");
         let mut it = item(r"C:\g\作品 v1.0", "作品 v1.0", "RJ01000001");
         it.size = 1234;
-        it.modified = NaiveDateTime::parse_from_str("2026-12-01T10:00:00", DATE_FORMAT).ok();
+        it.modified = clock::parse("2026-12-01T10:00:00", DATE_FORMAT);
         it.saves = Some(ItemSaves {
             count: 2,
             bytes: 10,
@@ -847,7 +848,7 @@ mod tests {
             },
         );
         let mut s = Sessions::new();
-        playtime::add_session(&mut s, r"C:\g\[RJ01000060] 館", 0, None, Local::now());
+        playtime::add_session(&mut s, r"C:\g\[RJ01000060] 館", 0, None, Timestamp::now());
         // 同じ番号の別のフォルダは、遊んでいることにしない
         let other = item(r"C:\g\[RJ01000060] 館 v2", "[RJ01000060] 館 v2", "RJ01000060");
         let list = library_dtos(&[it, other], None, &n, &covers, &s, &Default::default());

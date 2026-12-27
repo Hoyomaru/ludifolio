@@ -6,7 +6,7 @@ use crate::api::Api;
 use crate::job::{self, CANCELLED, Job, JobPage};
 use crate::library_model::{date, size_text, when_text};
 use crate::ui;
-use chrono::Local;
+use ::platform::clock;
 use gpui_kit::component::button::*;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
@@ -45,7 +45,7 @@ impl JobPage for SavesPanel {
 }
 
 fn when(text: &str) -> String {
-    when_text(date(text), Local::now().naive_local())
+    when_text(date(text), clock::now())
 }
 
 /// 確かめる欄の文

@@ -699,6 +699,7 @@ mod tests {
     use crate::args::Args;
     use crate::server::Paths;
     use crate::testutil::temp_dir;
+    use platform::clock;
 
     #[test]
     fn store_works_are_handed_over_with_titles() {
@@ -730,7 +731,7 @@ mod tests {
         let root = temp_dir("too-many");
         let paths = Paths::new(root.clone(), root.join("data"));
         std::fs::create_dir_all(&paths.data_dir).unwrap();
-        let app = App::new(Args::default(), paths, 18731, "tok".into(), chrono::Local::now().naive_local());
+        let app = App::new(Args::default(), paths, 18731, "tok".into(), clock::now());
         let run = |n: usize| {
             let owned = (0..n)
                 .map(|i| OwnedWork {

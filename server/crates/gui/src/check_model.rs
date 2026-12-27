@@ -1,7 +1,7 @@
 // 「照らし合わせ」の画面の中身（描かない計算）。テストはこのファイルの下
 
 use crate::library_model::{date_of, fold};
-use chrono::NaiveDateTime;
+use ::platform::clock::DateTime;
 use ludifolio_app::check::{CheckRowView, CheckView};
 use std::collections::{HashMap, HashSet};
 
@@ -100,7 +100,7 @@ impl Row {
 pub struct Data {
     /// 照らし合わせたか（起動してからまだなら false）
     pub ran: bool,
-    pub ran_at: Option<NaiveDateTime>,
+    pub ran_at: Option<DateTime>,
     pub wish_count: i64,
     pub rows: Vec<Row>,
     pub bookmark_folder: String,

@@ -1,7 +1,7 @@
 // 「更新」の画面の中身（描かない計算）。テストはこのファイルの下
 
 use crate::library_model::{date_of, fold, ver_text, without_ext};
-use chrono::NaiveDateTime;
+use ::platform::clock::DateTime;
 use ludifolio_app::import::{Imported, NewVersionPreview};
 use ludifolio_app::updates::shown_title;
 use ludifolio_app::updates::{AsHandoff, ByDate, SAME_WITHIN_DAYS, UpdateRowView, UpdatesView};
@@ -131,7 +131,7 @@ pub fn heading(before: Option<Group>, group: Group, count: usize) -> Option<(Str
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
-    pub received_at: Option<NaiveDateTime>,
+    pub received_at: Option<DateTime>,
     pub owned_count: i64,
     pub missing_dirs: Vec<String>,
     pub unreadable_dirs: Vec<String>,
@@ -140,7 +140,7 @@ pub struct Data {
     /// AS で調べている途中（結果が届くのを待つ）
     pub checking: bool,
     pub done: bool,
-    pub done_at: Option<NaiveDateTime>,
+    pub done_at: Option<DateTime>,
 }
 
 impl Data {

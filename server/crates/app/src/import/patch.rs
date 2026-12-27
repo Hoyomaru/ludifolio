@@ -12,9 +12,9 @@ use crate::server::{ApiError, App};
 use crate::settings;
 use crate::title::ci_eq;
 use crate::updates::BUSY;
-use chrono::Local;
 use ludifolio_core::patching::{self, PatchPlan};
 use ludifolio_core::pathsep::SEP;
+use platform::clock;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -115,10 +115,7 @@ pub fn start_patch_look(app: &App, path: &str, source: &str, password: Password)
                 };
                 let dir = if is_archive {
                     // 作品と同じドライブに展開する（空きが足りないことを、作品に触る前に知る）
-                    let tmp = join(
-                        &parent(&path),
-                        &format!("{TEMP_PREFIX}{}", Local::now().format("%Y%m%d-%H%M%S-%3f")),
-                    );
+                    let tmp = join(&parent(&path), &format!("{TEMP_PREFIX}{}", clock::stamp()));
                     ctx.message("パッチを展開しています…");
                     let mut prog = Prog {
                         ctx: Some(ctx),
@@ -264,7 +261,7 @@ pub fn patches_view(app: &App, path: &str) -> Vec<PatchView> {
         .map(|p| PatchView {
             id: p.id,
             name: p.name,
-            at: p.at.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()).unwrap_or_default(),
+            at: p.at.map(clock::text).unwrap_or_default(),
             overwritten: p.overwritten,
             added: p.added,
             unfinished: p.unfinished,

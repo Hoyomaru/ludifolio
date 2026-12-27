@@ -6,8 +6,8 @@ use crate::fsx;
 use crate::pathsep::SEP;
 use crate::rename::{join, strip_prefix_ci};
 use crate::title::{ci_eq, ci_is_match};
-use chrono::{DateTime, Local};
 use fancy_regex::Regex;
+use platform::clock;
 use platform::sys;
 use platform::sys::MetadataAttrs;
 use std::fs;
@@ -221,7 +221,7 @@ impl SaveInfo {
     /// latest を .NET の ToString('s')（ローカル時刻）の形で
     pub fn latest_text(&self) -> String {
         match self.latest {
-            Some(t) => DateTime::<Local>::from(t).format("%Y-%m-%dT%H:%M:%S").to_string(),
+            Some(t) => clock::text(clock::local(t)),
             None => "0001-01-01T00:00:00".into(),
         }
     }

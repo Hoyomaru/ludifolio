@@ -12,10 +12,10 @@ use crate::owned::leaf;
 use crate::rename::join;
 use crate::title::{ci_eq, ci_group, ci_is_match};
 use crate::values::fold_ordinal;
-use chrono::{Local, TimeZone};
 use fancy_regex::Regex;
 use ludifolio_core::arrivals::rar_has_next;
 use ludifolio_core::pathsep::{SEP, SEP_STR};
+use platform::clock::{self, DateTime};
 use platform::sys;
 use platform::sys::HideWindow;
 use std::fs;
@@ -512,24 +512,23 @@ fn expand_zip(archive: &str, dest: &str, prog: &mut Prog, password: &str) -> Res
                 out.write_all(&buf[..n]).map_err(io)?;
             }
             // .NET の ExtractToFile と同じく、中の日時（ローカル時刻）を書いた日時にする
-            if let Some(t) = modified.and_then(|m| {
-                Local
-                    .with_ymd_and_hms(
-                        i32::from(m.year()),
-                        u32::from(m.month()),
-                        u32::from(m.day()),
-                        u32::from(m.hour()),
-                        u32::from(m.minute()),
-                        u32::from(m.second()),
-                    )
-                    .earliest()
-            }) {
-                let _ = out.set_modified(t.into());
+            if let Some(t) = modified.and_then(zip_time) {
+                let _ = out.set_modified(t);
             }
         }
         prog.step();
     }
     Ok(())
+}
+
+/// zip の中の日時（ローカル時刻）を時点にする。ありえない日時は None
+fn zip_time(m: zip::DateTime) -> Option<std::time::SystemTime> {
+    let part = |n: u8| i8::try_from(n).ok();
+    let year = i16::try_from(m.year()).ok()?;
+    let (month, day) = (part(m.month())?, part(m.day())?);
+    let (hour, minute, second) = (part(m.hour())?, part(m.minute())?, part(m.second())?);
+    let d = DateTime::new(year, month, day, hour, minute, second, 0).ok()?;
+    clock::instant(d)?.try_into().ok()
 }
 
 /// 7-Zip（NanaZip）で展開する。パスワードがないときは -p に違う文字を渡しておき、パスワード付きは聞かずに失敗させる

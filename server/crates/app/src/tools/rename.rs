@@ -12,7 +12,7 @@ use crate::settings;
 use crate::stores;
 use crate::title::{ci_eq, ci_key};
 use crate::values::{get_ci, items, ps_string, truthy};
-use chrono::{DateTime, Local};
+use platform::clock;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -104,7 +104,7 @@ fn code_label(code: &str, title: &str) -> String {
 }
 
 fn time_text(t: std::time::SystemTime) -> String {
-    DateTime::<Local>::from(t).format("%Y-%m-%dT%H:%M:%S").to_string()
+    clock::text(clock::local(t))
 }
 
 /// フォルダ名をそろえる画面に渡すもの（GET /api/rename の中身）
@@ -438,7 +438,7 @@ pub fn start_rename_search(app: &App) -> Result<(JobId<RenameSearched>, usize), 
                         term.clone(),
                         SearchEntry {
                             ok,
-                            at: Local::now().format("%Y-%m-%d").to_string(),
+                            at: clock::now().strftime("%Y-%m-%d").to_string(),
                             hits: r.hits,
                             v: 2,
                         },

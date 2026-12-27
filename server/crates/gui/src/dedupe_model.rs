@@ -1,7 +1,7 @@
 // 「重なった作品」の画面の、読み取り・選び方・表示の形を作る関数（画面に頼らない。テストする）。
 
 use crate::library_model::{date, size_text, without_ext};
-use chrono::{Datelike, NaiveDateTime};
+use ::platform::clock::DateTime;
 use ludifolio_app::tools::{DedupeDeleted, DedupeItemView, DedupeView};
 use ludifolio_app::updates::shown_title;
 use std::collections::BTreeSet;
@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Saves {
     pub count: i64,
-    pub latest: Option<NaiveDateTime>,
+    pub latest: Option<DateTime>,
     /// 多すぎて消さないもの
     pub too_big: bool,
 }
@@ -128,15 +128,15 @@ pub fn freed(items: &[&Item]) -> i64 {
 }
 
 /// 「セーブ」の欄：「3 件・11/30」（今年でなければ「2025/2/1」）。多すぎるものは消さないことを書く。なければ空
-pub fn save_cell(s: Option<&Saves>, now: NaiveDateTime) -> String {
+pub fn save_cell(s: Option<&Saves>, now: DateTime) -> String {
     let Some(s) = s else { return String::new() };
     if s.too_big {
         return "多すぎます（消しません）".into();
     }
     match s.latest {
         None => format!("{} 件", s.count),
-        Some(d) if d.year() == now.year() => format!("{} 件・{}", s.count, d.format("%-m/%-d")),
-        Some(d) => format!("{} 件・{}", s.count, d.format("%Y/%-m/%-d")),
+        Some(d) if d.year() == now.year() => format!("{} 件・{}", s.count, d.strftime("%-m/%-d")),
+        Some(d) => format!("{} 件・{}", s.count, d.strftime("%Y/%-m/%-d")),
     }
 }
 
@@ -239,12 +239,12 @@ fn percent_decode(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{Data, can_mark, delete_ask, freed, hard_lines, result_text, route_code, save_cell, split_path};
-    use chrono::NaiveDateTime;
+    use ::platform::clock::{self, DateTime};
     use ludifolio_app::tools::{DedupeDeleted, DedupeGroupView, DedupeItemView, DedupeSavesView, DedupeView, DeleteFailure};
     use std::collections::BTreeSet;
 
-    fn now() -> NaiveDateTime {
-        NaiveDateTime::parse_from_str("2026-12-01T10:00:00", "%Y-%m-%dT%H:%M:%S").unwrap()
+    fn now() -> DateTime {
+        clock::parse("2026-12-01T10:00:00", "%Y-%m-%dT%H:%M:%S").unwrap()
     }
 
     /// 1 つ（足りないものは空）
@@ -357,7 +357,7 @@ mod tests {
         assert_eq!(save_cell(d.groups[0].items[0].saves.as_ref(), now()), "");
         assert_eq!(save_cell(d.groups[0].items[1].saves.as_ref(), now()), "3 件・11/30");
         assert_eq!(save_cell(d.groups[1].items[0].saves.as_ref(), now()), "多すぎます（消しません）");
-        let later = NaiveDateTime::parse_from_str("2027-01-02T00:00:00", "%Y-%m-%dT%H:%M:%S").unwrap();
+        let later = clock::parse("2027-01-02T00:00:00", "%Y-%m-%dT%H:%M:%S").unwrap();
         assert_eq!(save_cell(d.groups[0].items[1].saves.as_ref(), later), "3 件・2026/11/30");
     }
 

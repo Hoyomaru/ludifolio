@@ -4,7 +4,7 @@
 // result は処理の種類を問わず同じ形で持ち、後始末（App::finisher）に渡すので JSON で持つ。処理を始める操作は JobId<R> を返し、
 // 画面は R（処理の種類ごとの結果の型）で読む（JobId::result）。名前がちがえば黙って 0 にならず、読めないと知らせる
 
-use chrono::{DateTime, Local};
+use platform::clock::Timestamp;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -61,7 +61,7 @@ pub struct JobData {
     pub error: String,
     /// バグのときの中身（記録に書く）
     pub error_detail: String,
-    pub ended_at: Option<DateTime<Local>>,
+    pub ended_at: Option<Timestamp>,
     /// 後始末（finisher）を済ませたか
     pub finished: bool,
     /// 失敗を記録に書いたか
@@ -270,7 +270,7 @@ impl JobHost {
 
     /// 処理を始めて id を返す。動いているものがあれば断る
     pub fn start(&self, kind: &str, body: JobBody) -> Result<String, String> {
-        self.start_at(kind, body, Local::now())
+        self.start_at(kind, body, Timestamp::now())
     }
 
     /// 処理を始めて、結果の型 R の付いた id を返す。R は、処理（後始末があれば後始末）が into_value で返す型にする
@@ -278,7 +278,7 @@ impl JobHost {
         self.start(kind, body).map(JobId::new)
     }
 
-    fn start_at(&self, kind: &str, body: JobBody, now: DateTime<Local>) -> Result<String, String> {
+    fn start_at(&self, kind: &str, body: JobBody, now: Timestamp) -> Result<String, String> {
         let mut inner = self.lock();
         if Self::reap(&mut inner) {
             return Err("ほかの処理が動いています。終わるのを待ってください。".into());
@@ -312,7 +312,7 @@ impl JobHost {
         Ok(id)
     }
 
-    fn remove_ended(inner: &mut HostInner, now: DateTime<Local>) -> usize {
+    fn remove_ended(inner: &mut HostInner, now: Timestamp) -> usize {
         let current = inner.current.as_ref().map(|c| c.id.clone());
         let old: Vec<String> = inner
             .jobs
@@ -320,7 +320,7 @@ impl JobHost {
             .filter(|j| {
                 let d = j.data();
                 d.state != JobState::Running
-                    && d.ended_at.is_some_and(|e| (now - e).num_minutes() >= KEEP_MINUTES)
+                    && d.ended_at.is_some_and(|e| now.duration_since(e).as_mins() >= KEEP_MINUTES)
                     && current.as_deref() != Some(j.id.as_str())
             })
             .map(|j| j.id.clone())
@@ -433,7 +433,7 @@ fn run_job(job: &Job, body: JobBody) {
     if d.state != JobState::Done {
         d.payload = None;
     }
-    d.ended_at = Some(Local::now());
+    d.ended_at = Some(Timestamp::now());
 }
 
 pub fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
@@ -449,6 +449,7 @@ pub fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use platform::clock::SignedDuration;
     use serde_json::json;
     use std::time::{Duration, Instant};
 
@@ -548,7 +549,7 @@ mod tests {
         let h = JobHost::default();
         let id = h.start("a", Box::new(|_| Ok(Value::Null))).unwrap();
         wait_idle(&h);
-        let later = Local::now() + chrono::Duration::minutes(KEEP_MINUTES);
+        let later = Timestamp::now() + SignedDuration::from_mins(KEEP_MINUTES);
         h.start_at("b", Box::new(|_| Ok(Value::Null)), later).unwrap();
         assert!(h.get(&id).is_none());
     }

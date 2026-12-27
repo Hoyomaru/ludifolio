@@ -20,7 +20,7 @@ use crate::rename::{join, parent, safe_file_name, strip_prefix_ci};
 use crate::settings::read_json;
 use crate::title::{ci_eq, ci_key};
 use crate::values::{get_ci, ps_string, truthy};
-use chrono::{Local, NaiveDateTime};
+use platform::clock::{self, DateTime};
 use platform::reg::RegValue;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -33,7 +33,7 @@ pub struct SaveBackup {
     /// 退避先の置き場からの相対パス（日時\組の名前\消したものの名前）
     pub id: String,
     /// 退避したとき
-    pub at: Option<NaiveDateTime>,
+    pub at: Option<DateTime>,
     /// 消したものの名前（戻す前の退避なら、戻した先の名前）
     pub name: String,
     pub saves: SaveInfo,
@@ -145,7 +145,7 @@ pub fn save_backups(save_dir: &Path, log_dir: &Path) -> Vec<SaveBackup> {
     let mut out = Vec::new();
     for stamp in sub_dir_names(save_dir) {
         // 日時の形でないものは、退避したものではない
-        let Some(at) = stamp.get(..15).and_then(|s| NaiveDateTime::parse_from_str(s, "%Y%m%d-%H%M%S").ok()) else {
+        let Some(at) = stamp.get(..15).and_then(|s| clock::parse(s, "%Y%m%d-%H%M%S")) else {
             continue;
         };
         for group in sub_dir_names(&save_dir.join(&stamp)) {
@@ -492,7 +492,7 @@ pub fn backup_saves(target: &str, dirs: &UserDirs, save_dir: &Path, log_dir: &Pa
 
 /// 集めたセーブ now を退避して、記録を書く
 pub(super) fn write_backup(target: &str, now: &NowSaves, why: Why, save_dir: &Path, log_dir: &Path) -> Result<BackedUp, JobError> {
-    let stamp = Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+    let stamp = clock::stamp();
     let run = save_dir.join(&stamp);
     let name = leaf(target);
     let backup = join(&join(&run.to_string_lossy(), &safe_file_name(name)), name);
@@ -556,7 +556,7 @@ fn restore_saves_with(
     cancelled: &dyn Fn() -> bool,
     remove: &dyn Fn(&str) -> Result<(), String>,
 ) -> Result<Restored, JobError> {
-    let stamp = Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+    let stamp = clock::stamp();
     let target = plan.target.as_str();
     let user = |m: String| JobError::User(m);
     let run = save_dir.join(&stamp);

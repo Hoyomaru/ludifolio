@@ -24,8 +24,8 @@ use crate::server::{ApiError, App};
 use crate::settings;
 use crate::title::ci_eq;
 use crate::updates::{self, BUSY, OwnedWork, folder_version_text, version_reads_back, versioned_name};
-use chrono::Local;
 use ludifolio_core::pathsep::SEP;
+use platform::clock;
 use platform::sys;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -240,7 +240,7 @@ fn place(p: &Place, name: &dyn Fn(&str) -> String, prog: &mut Prog) -> Result<St
         })?;
         return Ok(new);
     }
-    let tmp = join(p.dir, &format!("{TEMP_PREFIX}{}", Local::now().format("%Y%m%d-%H%M%S-%3f")));
+    let tmp = join(p.dir, &format!("{TEMP_PREFIX}{}", clock::stamp()));
     prog.say("展開しています…");
     expand_archive(p.source, &tmp, prog, p.seven_zip, p.password)?;
     let placed = (|| {

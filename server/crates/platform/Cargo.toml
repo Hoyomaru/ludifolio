@@ -7,7 +7,7 @@ description = "Ludifolio の OS の部品（Windows の API と、ほかの OS �
 publish.workspace = true
 
 [dependencies]
-chrono.workspace = true
+jiff.workspace = true
 
 # Windows の API（COM を使う選ぶ窓・ショートカットは windows、ほかは windows-sys）
 [target.'cfg(windows)'.dependencies]

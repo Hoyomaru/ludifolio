@@ -1,5 +1,6 @@
 // 「設定」の画面の中身（描かない計算）。テストはこのファイルの下
 
+use ::platform::clock::{self, Timestamp};
 use ludifolio_app::settings::BrowserBookmarks;
 use ludifolio_app::version_check::View;
 
@@ -8,8 +9,8 @@ pub fn version_summary(v: &View) -> String {
     let current = v.current.as_str();
     let when = v
         .last_check
-        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
-        .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string());
+        .and_then(|t| Timestamp::from_second(t).ok())
+        .map(|t| clock::civil(t).strftime("%Y-%m-%d %H:%M").to_string());
     let latest = match (when, v.latest.as_deref()) {
         (None, _) => "まだ確かめていません".to_string(),
         (Some(w), Some(l)) if ludifolio_app::version_check::is_newer(l, current) => {

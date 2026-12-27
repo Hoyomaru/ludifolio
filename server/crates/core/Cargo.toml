@@ -7,7 +7,6 @@ description = "Ludifolio の中身（判定・ファイルの読み書き・名�
 publish.workspace = true
 
 [dependencies]
-chrono.workspace = true
 fancy-regex.workspace = true
 getrandom.workspace = true
 md-5.workspace = true

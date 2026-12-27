@@ -13,9 +13,9 @@ use crate::rename::{parent, same_or_under};
 use crate::server::{ApiError, App};
 use crate::settings::{self, read_saved, set_broken_aside};
 use crate::title::ci_eq;
-use chrono::{DateTime, Local};
 use ludifolio_core::arrivals::{self, Found, Shelf, Watches};
 use ludifolio_core::pathsep::SEP;
+use platform::clock;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::time::SystemTime;
@@ -240,7 +240,7 @@ pub fn finish(app: &App, looked: Looked) -> Result<ArrivalsView, ApiError> {
                 name: leaf(&f.path).to_string(),
                 files: f.files.len(),
                 size: f.size,
-                at: DateTime::<Local>::from(f.arrived).format("%Y-%m-%dT%H:%M:%S").to_string(),
+                at: clock::text(clock::local(f.arrived)),
                 version: a.version,
                 suggest: a.suggest,
                 lines: a.lines,

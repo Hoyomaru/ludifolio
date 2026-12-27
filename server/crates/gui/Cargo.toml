@@ -12,7 +12,6 @@ gpui-kit = "=1.1.0"
 ludifolio-app = { path = "../app" }
 # OS の部品（ファイルや URL を開く）
 platform = { path = "../platform" }
-chrono.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]

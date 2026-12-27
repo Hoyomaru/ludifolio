@@ -7,7 +7,7 @@ use crate::fsx;
 use crate::owned::{self, Links, leaf};
 use crate::pathsep::SEP;
 use crate::title::ci_eq;
-use chrono::Local;
+use platform::clock;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
@@ -52,7 +52,7 @@ pub fn remove_works(
     if todo.is_empty() {
         return Ok(out);
     }
-    let stamp = Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+    let stamp = clock::stamp();
     let run = save_backup_dir.join(&stamp).to_string_lossy().into_owned();
     fs::create_dir_all(log_dir)?;
     let log = log_dir.join(format!("remove-{stamp}.json"));

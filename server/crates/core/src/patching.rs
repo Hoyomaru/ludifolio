@@ -14,7 +14,7 @@ use crate::rename::{join, parent};
 use crate::settings::read_json;
 use crate::title::{ci_eq, ci_key};
 use crate::values::{get_ci, ps_string, truthy};
-use chrono::{DateTime, Local, NaiveDateTime};
+use platform::clock::{self, DateTime, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -233,7 +233,7 @@ fn read_manifest(dir: &Path) -> Option<Manifest> {
 fn stamp_of(path: &str) -> Option<(u64, i64)> {
     let m = fs::metadata(path).ok()?;
     let at = m.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-    Some((m.len(), DateTime::<Local>::from(at).timestamp_millis()))
+    Some((m.len(), Timestamp::try_from(at).ok()?.as_millisecond()))
 }
 
 /// src を dst に写す（dst があれば置き換える）。大きさも確かめる。
@@ -269,7 +269,7 @@ pub struct PatchApplied {
 /// 計画どおりに当てる。step は 1 つ置くごとに呼び、偽なら止めて元に戻す。失敗したときも元に戻す
 pub fn apply_patch(plan: &PatchPlan, name: &str, patch_dir: &Path, step: &mut dyn FnMut(usize) -> bool) -> Result<PatchApplied, JobError> {
     let user = |m: String| JobError::User(m);
-    let id = Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+    let id = clock::stamp();
     let dir = patch_dir.join(&id);
     let kept = dir.join("files").to_string_lossy().into_owned();
     let drop_backup = || {
@@ -396,7 +396,7 @@ fn put_back(m: &Manifest, target: &str, kept: &str, always: bool) -> Vec<(String
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppliedPatch {
     pub id: String,
-    pub at: Option<NaiveDateTime>,
+    pub at: Option<DateTime>,
     pub name: String,
     /// 作品の今の場所
     pub target: String,
@@ -451,7 +451,7 @@ pub fn applied_patches(patch_dir: &Path, log_dir: &Path) -> Vec<AppliedPatch> {
         .flatten()
         .filter_map(|e| {
             let id = e.file_name().to_string_lossy().into_owned();
-            let at = NaiveDateTime::parse_from_str(id.get(..15)?, "%Y%m%d-%H%M%S").ok()?;
+            let at = clock::parse(id.get(..15)?, "%Y%m%d-%H%M%S")?;
             let m = read_manifest(&e.path())?;
             let overwritten = m.files.iter().filter(|f| f.had).count();
             Some(AppliedPatch {

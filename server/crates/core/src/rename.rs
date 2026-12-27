@@ -9,7 +9,7 @@ use crate::pathsep::SEP;
 use crate::settings::read_json;
 use crate::title::ci_eq;
 use crate::values::{fold_ordinal, get_ci, items, ps_string, set_ci, truthy};
-use chrono::Local;
+use platform::clock;
 use platform::sys;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -160,7 +160,7 @@ pub fn invoke_folder_rename(targets: &[RenameTarget], log_dir: &Path, links_path
         return Ok(out);
     }
     std::fs::create_dir_all(log_dir)?;
-    let log = log_dir.join(format!("rename-{}.json", Local::now().format("%Y%m%d-%H%M%S-%3f")));
+    let log = log_dir.join(format!("rename-{}.json", clock::stamp()));
     if let Some(lp) = links_path.filter(|p| p.exists()) {
         let _ = std::fs::copy(lp, log.with_extension("links.json"));
     }

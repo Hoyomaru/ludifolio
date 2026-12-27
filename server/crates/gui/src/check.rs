@@ -14,7 +14,7 @@ use crate::library::Navigate;
 use crate::library_model::{dlsite_url, safe_url, when_text};
 use crate::ui;
 use crate::updates_model::skipped_dirs_text;
-use chrono::Local;
+use ::platform::clock;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -476,7 +476,7 @@ impl CheckPage {
             format!(
                 "気になるリスト {} 作品（{} に照らし合わせました）",
                 d.wish_count,
-                when_text(d.ran_at, Local::now().naive_local())
+                when_text(d.ran_at, clock::now())
             )
         } else {
             String::new()

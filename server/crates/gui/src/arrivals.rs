@@ -6,7 +6,7 @@
 use crate::api::Api;
 use crate::library_model::{date, size_text, when_text};
 use crate::ui;
-use chrono::Local;
+use ::platform::clock::{self, DateTime};
 use gpui_kit::component::button::*;
 use gpui_kit::component::{Selectable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
@@ -61,7 +61,7 @@ pub struct ArrivalsPanel {
 }
 
 /// 名前の下に出す 1 行（分割の数・大きさ・届いた日時・場所）
-fn sub_line(a: &Arrival, now: chrono::NaiveDateTime) -> String {
+fn sub_line(a: &Arrival, now: DateTime) -> String {
     let mut parts = Vec::new();
     if a.files > 1 {
         parts.push(format!("{} 個に分割", a.files));
@@ -284,7 +284,7 @@ impl ArrivalsPanel {
             .py_2()
             .when(ix > 0, |d| d.border_t_1().border_color(ui::line()))
             .child(div().font_weight(FontWeight::SEMIBOLD).truncate().child(a.name.clone()))
-            .child(ui::faint(sub_line(a, Local::now().naive_local())))
+            .child(ui::faint(sub_line(a, clock::now())))
             .children(a.lines.iter().map(|l| div().child(l.clone())))
             .children(self.work_buttons(ix, a, cx))
             .child(self.how_buttons(ix, a, cx))
@@ -427,6 +427,7 @@ mod tests {
     // use super::* にしない（gpui_kit::* の test が、標準の #[test] を上書きしてしまう）
     use super::{ArrivalsPanel, Choice, sub_line, waiting_text};
     use crate::testkit::{act, api, open, read, temp_dir, wait_until};
+    use ::platform::clock::DateTime;
     use gpui_kit::TestAppContext;
     use ludifolio_app::arrivals::{Arrival, Suggest};
     use ludifolio_app::settings::SettingsPatch;
@@ -504,10 +505,7 @@ mod tests {
             works: vec![],
             other_tool: false,
         };
-        let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 26)
-            .unwrap()
-            .and_hms_opt(12, 0, 0)
-            .unwrap();
+        let now = DateTime::new(2026, 12, 26, 12, 0, 0, 0).unwrap();
         assert_eq!(sub_line(&a, now), "3 個に分割 ・ 3 MB ・ 今日 9:05 ・ D:\\落とし先\\架空.part1.rar");
         assert_eq!(waiting_text(&[]), "");
         let names: Vec<String> = ["a.zip", "b.zip", "c.zip", "d.zip"].map(String::from).into();

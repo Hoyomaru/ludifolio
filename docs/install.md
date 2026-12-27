@@ -12,7 +12,7 @@
   - 展開する前に、ZIP を右クリック →「プロパティ」→「許可する」にチェックを入れます。入れないと、起動するたびにセキュリティの警告が出ることがあります
   - GitHub の「Code」→「Download ZIP」や「Tags」の ZIP には、`Ludifolio.exe` が入っていません。Release の ZIP を使ってください
 - **git を使う場合**：`git clone https://github.com/Hoyomaru/ludifolio.git`
-  - `Ludifolio.exe` は git に入っていません。Release の ZIP の `Ludifolio.exe` を clone したフォルダに置くか、Rust（https://rustup.rs）で組み立てて置きます（`server` フォルダで `cargo build --release` を回し、できた `server\target\release\ludifolio-bin.exe` を `Ludifolio.exe` の名前で写す）
+  - `Ludifolio.exe` は git に入っていません。Release の ZIP の `Ludifolio.exe` を clone したフォルダに置くか、Rust（https://rustup.rs。1.100 以上）で組み立てて置きます（`server` フォルダで `cargo build --release` を回し、できた `server\target\release\ludifolio-bin.exe` を `Ludifolio.exe` の名前で写す）
   - 拡張機能も組み立てます。Node.js（22 以上）を入れ、`extension` フォルダで `npm ci` → `npm run build` を回すと、`extension\.output\chrome-mv3` にできます。Edge ではこのフォルダを「展開して読み込み」します。拡張機能を新しくしたら、もう一度 `npm run build` を回してから「再読み込み」を押します
 
 `Ludifolio.exe` をダブルクリックします。Ludifolio の窓が開きます。

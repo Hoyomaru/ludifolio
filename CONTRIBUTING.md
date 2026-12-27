@@ -213,7 +213,7 @@ AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくる�
 
 ### サーバー（Rust）
 
-Rust は https://rustup.rs から入れます。
+Rust は https://rustup.rs から入れます（1.100 以上。`server/Cargo.toml` の `rust-version`）。
 
 ```
 cd server

@@ -23,7 +23,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `tools/clean.js` | 根で `node --test "tests/*.test.js"` と lint |
 | 文書だけ | `server/` で `cargo test -p ludifolio-core --test repo_files`（リンクの先があるか・もうないファイルを案内していないか） |
 
-lint は、根で `npx --yes @biomejs/biome@2.6.10 lint` です。
+lint は、根で `npx --yes @biomejs/biome@2.6.11 lint` です。
 
 ## ファイル
 
@@ -140,7 +140,7 @@ Ludifolio のライブラリを Playnite 10 に並べるプラグインです（
 | `.github/workflows/ci.yml` | テストと組み立て（[CI](#ci)） |
 | `.github/workflows/codeql.yml` | コードの安全の点検（CodeQL）。Rust は時間がかかるので週に 1 回だけ、ほかの言語は PR でも回す |
 | `.github/workflows/release.yml` | タグ `vX.Y.Z` の push で、Release を出して ZIP を付ける（[版を出す](#版を出す)） |
-| `.github/dependabot.yml`・`.github/workflows/dependabot-auto-merge.yml` | GitHub Actions と拡張機能の npm の版を、毎月まとめて上げる PR（公開から 7 日たった版だけ）と、その PR に auto-merge を付ける仕組み。メジャーの更新と `wxt`（0.x）は、中身を見てから手でマージする |
+| `.github/dependabot.yml`・`.github/workflows/dependabot-auto-merge.yml` | GitHub Actions・拡張機能の npm・サーバーの Rust の依存の版を、毎月まとめて上げる PR（公開から 7 日たった版だけ）と、その PR に auto-merge を付ける仕組み。メジャーの更新と、`wxt`（0.x）・`gpui-kit`（画面の部品）は、中身を見てから手でマージする。`gpui-kit` を上げるときは、窓を写して前の版と比べる |
 | `.github/ISSUE_TEMPLATE/` | issue のフォーム（`bug_report.yml`）と、空の issue を止めて docs へ案内する `config.yml` |
 | `.github/SECURITY.md` | 安全にかかわる不具合の知らせ方 |
 | `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定とひな形。新しい依存のライセンスが `accepted` になければ、CI の `build` が落ちる。足してよいかを確かめてから足す |
@@ -270,7 +270,7 @@ npm run build
 根で回します。根には package.json を作らず、Biome は版を固定して npx で動かします。指摘が誤りのときは、その行に `biome-ignore` と理由を書きます。
 
 ```
-npx --yes @biomejs/biome@2.6.10 lint
+npx --yes @biomejs/biome@2.6.11 lint
 node --test "tests/*.test.js"
 ```
 

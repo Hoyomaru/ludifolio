@@ -18,15 +18,16 @@ jobs:
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-      # wxt（拡張機能を組み立てる道具）は 0.x なので、小さな上げでも壊れることがある。いつも手で確かめてからマージする
-      - name: メジャー以外で、wxt でなければ auto-merge を付ける
-        if: steps.meta.outputs.update-type != 'version-update:semver-major' && steps.meta.outputs.dependency-names != 'wxt'
+      # wxt（拡張機能を組み立てる道具）は 0.x なので、小さな上げでも壊れることがある。
+      # gpui-kit（画面の部品）は、テストが通っても見た目や動きが変わることがある。どちらも、いつも手で確かめてからマージする
+      - name: メジャー以外で、wxt と gpui-kit でなければ auto-merge を付ける
+        if: steps.meta.outputs.update-type != 'version-update:semver-major' && !contains(fromJSON('["wxt", "gpui-kit"]'), steps.meta.outputs.dependency-names)
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
         run: gh pr merge --auto --squash "$PR_URL"
-      - name: メジャーの更新と wxt は残す
-        if: steps.meta.outputs.update-type == 'version-update:semver-major' || steps.meta.outputs.dependency-names == 'wxt'
+      - name: メジャーの更新と、wxt・gpui-kit は残す
+        if: steps.meta.outputs.update-type == 'version-update:semver-major' || contains(fromJSON('["wxt", "gpui-kit"]'), steps.meta.outputs.dependency-names)
         env:
           NAMES: ${{ steps.meta.outputs.dependency-names }}
-        run: echo "メジャーの更新か wxt（$NAMES）なので auto-merge は付けません。中身を見てから手でマージしてください"
+        run: echo "メジャーの更新か、手で確かめるもの（$NAMES）なので auto-merge は付けません。中身を見てから手でマージしてください"

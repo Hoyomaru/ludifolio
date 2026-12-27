@@ -17,7 +17,7 @@ Ludifolio は 2 つでできている（ほかに、作品を Playnite に並べ
 ```
 cd extension && npm ci && cd ..   # 拡張機能の依存（最初と、package-lock.json が変わったとき）
 node --test "tests/*.test.js"   # 手元の片付け（tools/clean.js）のテスト
-npx --yes @biomejs/biome@2.6.10 lint   # JS の lint
+npx --yes @biomejs/biome@2.6.11 lint   # JS の lint
 cd extension && npm test && npm run typecheck && npm run build && cd ..   # 拡張機能のテスト（Vitest。extension/tests）・型（TypeScript。strict）・組み立て（WXT。.output/chrome-mv3）
 dotnet build playnite -c Release && dotnet test playnite/tests   # Playnite のプラグイン（playnite/ か playnite.json の形を変えたとき。.NET SDK 10 以上）
 ```
@@ -29,7 +29,7 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 - main へ直接 push しない（ルールセットで止まる）。ブランチを切って PR を作る。
 - 必須のチェック `js`・`build`・`rust`・`linux` が通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。テストが落ちている PR に auto-merge を付けない。
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。
-- Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
+- Dependabot の PR は、メジャーと `wxt`・`gpui-kit` 以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
 - 文章（README・docs・コメント・PR）は日本語で、むずかしい言葉を避けて書く。ファイルを足したら CONTRIBUTING.md の「ファイル」の表も直す。
 - 画面のボタンの名前や動きを変えたら、docs の使い方のページも同じ PR で直す（docs はボタンの名前を画面と同じ字で書いている。前の名前で探して直す）。
 - 画面や部品を足す・直すときは、CONTRIBUTING.md の「画面の決まり」に合わせる（飾りと説明を減らす・ボタンは何をどうするかを書く・札は例外だけ・行の全体を押せる）。

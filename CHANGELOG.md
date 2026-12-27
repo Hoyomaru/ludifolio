@@ -6,9 +6,18 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.12.1] - 2026-12-27
+
+中で使っている部品を、まとめて新しくした版です。使い方は 4.12.0 と同じです。
+
+- 拡張機能の版が 4.12.1 になります（中身は 4.12.0 と同じです）。4.5.0 以降から更新するときは、次に Ludifolio から AS や DLsite を開いたときに自動で新しくなります
+- Playnite のプラグインは変わっていません。`Ludifolio.pext` を入れ直さなくてかまいません
+
 ### 変更
 
 - 画面を作っている部品（GPUI）を新しくしました。見た目と使い方は同じです。`Ludifolio.exe` が少し小さくなりました
+- 日付と時刻を扱う部品を、保守の終わった物から、今も直されている物に替えました。日時の出し方は同じです
+- アーカイブの展開や通信などに使う部品も、新しい版にしました
 
 ## [4.12.0] - 2026-12-27
 
@@ -401,7 +410,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.12.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.12.1...HEAD
+[4.12.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.12.0...v4.12.1
 [4.12.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.11.0...v4.12.0
 [4.11.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.10.0...v4.11.0
 [4.10.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.9.0...v4.10.0

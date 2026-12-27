@@ -15,7 +15,7 @@ resolver = "3"
 [workspace.package]
 version = "4.12.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.100"
 publish = false
 
 # 依存のクレートの版と機能は、ここにまとめて書く（各クレートは `名前.workspace = true` で使う）

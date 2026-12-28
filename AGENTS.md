@@ -22,7 +22,7 @@ cd extension && npm test && npm run typecheck && npm run build && cd ..   # 拡�
 dotnet build playnite -c Release && dotnet test playnite/tests   # Playnite のプラグイン（playnite/ か playnite.json の形を変えたとき。.NET SDK 10 以上）
 ```
 
-Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーのテストは全部 Rust で、`cargo test`（速く回すなら `cargo nextest run`。CI はこちら）で回る。型のある操作と HTTP の 3 本（as-results・show・ping）は `server/crates/app/tests/`（exe を起動せず、画面と同じ操作や dispatch を直接呼ぶ）、exe そのものの動き（起動・二重起動・終わり方）は `server/crates/bin/tests/`（cargo が組み立てた exe をふだんと同じ形で起動する）。
+Rust 版のサーバー（`server/`）を変えたら、fmt・clippy と、直したクレートのテストを通す（`cargo nextest run --lib -E "package(ludifolio-gui)"`。回し方は CONTRIBUTING.md の「テスト」）。全体のテストは CI が回すので、手元では、起動・終わり方か、いくつものクレートにまたがる所を直したときだけ回す（`cargo nextest run`）。型のある操作と HTTP の 3 本（as-results・show・ping）は `server/crates/app/tests/`（exe を起動せず、画面と同じ操作や dispatch を直接呼ぶ）、exe そのものの動き（起動・二重起動・終わり方）は `server/crates/bin/tests/`（cargo が組み立てた exe をふだんと同じ形で起動する）。
 
 ## 進め方
 

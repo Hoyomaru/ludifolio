@@ -12,12 +12,12 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 
 1. main からブランチを切ります（main へ直接は push できません）
 2. 変えます。ファイルを足したら下の [ファイル](#ファイル) の表も、画面のボタンや動きを変えたら `docs/` のページも直します。使う人に見える変更は、`CHANGELOG.md` の「未リリース」に書きます
-3. push の前に、変えた所の [テスト](#テスト) を通します（CI と同じもの）
+3. push の前に、変えた所の [テスト](#テスト) を通します（全体のテストは CI が回します）
 4. PR を作ります。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」にします（squash でマージされ、そのままコミットになります）
 
 | 変えた所 | 回すもの |
 |---|---|
-| `server/` | `server/` で `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings`・`cargo test` |
+| `server/` | `server/` で `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings`・直したクレートのテスト（[サーバー](#サーバーrust)） |
 | `extension/` | `extension/` で `npm test`・`npm run typecheck`・`npm run build`、根で lint |
 | `playnite/` | 根で `dotnet build playnite -c Release` と `dotnet test playnite/tests`。形（`playnite.json`）を変えたら `server/` の `cargo test` も |
 | `tools/clean.js` | 根で `node --test "tests/*.test.js"` と lint |
@@ -224,6 +224,15 @@ cd ..
 ```
 
 `cargo test` の代わりに `cargo nextest run` でも回せます（CI はこちら。テストを全部同時に回すので、手元では約 50 秒が約 22 秒になります）。入れるには `cargo install cargo-nextest --locked` か、https://nexte.st の組み立て済みの exe を使います。テストごとに別のプロセスになるので、port や一時フォルダの名前はテストごとに変えます。
+
+push の前に手元で回すのは、直したクレートのテストだけで足ります（全体は CI が回し、落ちた PR はマージされません）。全体の約 3 分の 1 の時間で済みます。
+
+```
+cargo nextest run --lib -E "package(ludifolio-gui)"                  # gui を直したとき
+cargo nextest run --lib --test import -E "package(ludifolio-app)"    # app の取り込みを直したとき（関係する tests/ のファイルを --test で足す）
+```
+
+起動・終わり方（`crates/bin`）や、いくつものクレートにまたがる所を直したときは、手元でも全体を回します。
 
 `-p ludifolio-core` のようにクレートを選ぶと、cargo は依存を別の機能の組で作り直します（全体のテストの後でも、初めは約 20 秒かかり、`server\target` も 0.3 GB ほど増えます）。1 つのテストのファイルだけを回すなら、`-p` を付けずに `--test 名前` で選びます。
 

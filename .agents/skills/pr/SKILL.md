@@ -11,7 +11,7 @@ description: ludifolio で変更を PR にしてマージまで運ぶ手順。�
 3. push の前に確かめる
    - いつも：`node --test "tests/*.test.js"` と、`extension` で `npm test`
    - 拡張機能（TypeScript）や `tools/` の JS を変えたら：`npx --yes @biomejs/biome@2.6.11 lint`・`extension` で `npm run typecheck`・`npm run build`
-   - `server/` を変えたら：`server/` で `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings`・`cargo test`（`cargo nextest run` でもよい。速い）
+   - `server/` を変えたら：`server/` で `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings`・直したクレートのテスト（`cargo nextest run --lib -E "package(ludifolio-gui)"`。関係する `tests/` のファイルは `--test import` のように足す）。全体のテスト（`cargo nextest run`）は CI が回すので、手元では、起動・終わり方か、いくつものクレートにまたがる所を直したときだけ
    - 文書だけなら：`server/` で `cargo test --test repo_files`（もうないファイルを案内していないか。`-p` は付けない。付けると依存を作り直す）
 4. PR を作る
    - タイトル：「領域：何をするか（補足）」（例：「文書：README の注意を枠にし、困ったときのページと SECURITY.md を足す」）

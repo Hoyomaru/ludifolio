@@ -72,9 +72,12 @@ jobs:
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-about@0.9.3
+      # このジョブは Rust を組み立てないので、target はまだない。cargo about はフォルダを作らないので、先に作る
       - name: ライセンスの一覧
         working-directory: server
-        run: cargo about generate about.hbs -o target/THIRD-PARTY-LICENSES.html
+        run: |
+          New-Item -ItemType Directory -Force target | Out-Null
+          cargo about generate about.hbs -o target/THIRD-PARTY-LICENSES.html
       # 拡張機能を WXT で組み立てる（extension/.output/chrome-mv3。版は extension/package.json から入る）
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

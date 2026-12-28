@@ -4,8 +4,9 @@
 # - サーバーの書き方と Rust のテスト（rust）：Windows。サーバーのテストは全部ここ（HTTP の振る舞い・exe そのものの動き・GPUI の画面の計算も）
 #   GPUI はまっさらからの組み立てに約 10 分かかるので、rust-cache を必ず使う
 # - サーバーが Linux でも組み立てられ、Linux で回せるテストが通るか（linux）：Ubuntu
-# PR で変わったのが文書だけ（docs/・*.md・LICENSE・.github の SECURITY.md と ISSUE_TEMPLATE）なら、build・linux は飛ばし、
-# rust は文書を読むテスト（repo_files）だけを回す（changes）。飛ばしたジョブは「通った」扱いになるので、必須のチェックのままマージできる。
+# PR で変わったのが文書だけ（docs/・*.md・LICENSE・エージェントの手順の .agents/ と .claude/・.github の SECURITY.md と ISSUE_TEMPLATE）なら、
+# build・rust は飛ばし、linux は文書を読むテスト（repo_files）だけを回す（changes）。Windows の runner はキャッシュを戻すだけで 30 秒以上かかるため。
+# 飛ばしたジョブは「通った」扱いになるので、必須のチェックのままマージできる。
 # changes が失敗したときは、全部を回す（!= 'false' で見る）。main への push は、いつも全部を回す
 name: CI
 
@@ -47,7 +48,7 @@ jobs:
           if [ "$EVENT" != pull_request ]; then printf 'code=true\nrelease=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(git diff --name-only "$BASE...$HEAD")
           echo "$files"
-          others=$(printf '%s\n' "$files" | grep -Ev '^(docs/.*|[^/]*\.md|LICENSE|\.github/SECURITY\.md|\.github/ISSUE_TEMPLATE/.*)$' || true)
+          others=$(printf '%s\n' "$files" | grep -Ev '^(docs/.*|\.agents/.*|\.claude/.*|[^/]*\.md|LICENSE|\.github/SECURITY\.md|\.github/ISSUE_TEMPLATE/.*)$' || true)
           if [ -n "$others" ]; then echo code=true; else echo code=false; fi >> "$GITHUB_OUTPUT"
           # release の組み立てとライセンスの一覧（build）は、依存・組み立ての設定・一覧の設定が変わった PR だけで確かめる
           deps=$(printf '%s\n' "$files" | grep -E '^(server/(.*/)?(Cargo\.toml|build\.rs)|server/Cargo\.lock|server/about\.(toml|hbs)|\.github/workflows/ci\.yml)$' || true)
@@ -133,13 +134,10 @@ jobs:
   # 各クレートの単体テスト、HTTP の振る舞い（crates/app/tests。exe を起動せず dispatch を直接呼ぶ）、
   # exe そのものの動き（crates/bin/tests。cargo が組み立てた exe を起動する）、リポジトリの形（crates/core/tests/repo_files.rs）。
   # 速さのため debug で回す（数のあふれも調べるので、テストはむしろ厳しい）
-  # 文書だけの PR では、文書を読むテスト（repo_files。もうないファイルを案内していないか）だけを回す
   rust:
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: windows-latest
-    env:
-      CODE: ${{ needs.changes.outputs.code != 'false' }}
     defaults:
       run:
         working-directory: server
@@ -150,57 +148,59 @@ jobs:
           workspaces: server
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: 書き方（rustfmt）
-        if: env.CODE == 'true'
         run: cargo fmt --check
       - name: clippy
-        if: env.CODE == 'true'
         run: cargo clippy --all-targets -- -D warnings
       # cargo test はテストの exe を 1 つずつ順に回す。nextest は全部のテストを同時に回すので速い（doc test は回さない。今はない）
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
-        if: env.CODE == 'true'
         with:
           tool: cargo-nextest@0.9.154
       - name: Rust のテスト
-        if: env.CODE == 'true'
         run: cargo nextest run
       # 開くたびにターミナルの窓が出ないよう、窓を持たない exe（PE のサブシステムが Windows GUI = 2）か確かめる。
       # この段は Windows PowerShell 5.1 で動くので、中身は ASCII だけにする
       - name: 窓を持たない exe か
-        if: env.CODE == 'true'
         shell: powershell
         working-directory: .
         run: |
           $b = [IO.File]::ReadAllBytes((Resolve-Path server/target/debug/ludifolio-bin.exe).Path)
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
           if ($sub -ne 2) { Write-Host "::error::ludifolio-bin.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
-      - name: 文書を読むテスト（文書だけの PR）
-        if: env.CODE != 'true'
-        run: cargo test -p ludifolio-core --test repo_files
 
   # Linux でも組み立てられ、Linux で回せるテストが通るか（OS の部品は server/crates/platform で、ほかの OS ではテスト用の代わりを使う）。
-  # Windows の答えに頼るテスト（ごみ箱・並び・プロセスの見張り・大文字小文字を区別しないファイルシステム）は、理由つきで ignore になる
+  # Windows の答えに頼るテスト（ごみ箱・並び・プロセスの見張り・大文字小文字を区別しないファイルシステム）は、理由つきで ignore になる。
+  # 文書だけの PR では、文書を読むテスト（repo_files。もうないファイルを案内していないか・リンク切れ）だけを回す
   linux:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: server
     env:
       CARGO_INCREMENTAL: 0
+      CODE: ${{ needs.changes.outputs.code != 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: server
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # クレートの選び方は、下の「core と net のテスト」とそろえる（ちがうと、cargo が依存を別の組で作り直す）
+      - name: 文書を読むテスト（文書だけの PR）
+        if: env.CODE != 'true'
+        run: cargo test -p ludifolio-core -p net --test repo_files
       # GPUI の画面（crates/gui）は Linux では組み立てない（窓の部品のライブラリが要る。exe も Windows のときだけ使う。Windows の build・rust で見る）
       - name: clippy（Linux 用の cfg を見る）
+        if: env.CODE == 'true'
         run: cargo clippy --workspace --exclude ludifolio-gui --all-targets -- -D warnings
       - name: platform のテスト（ほかの OS の代わり）
+        if: env.CODE == 'true'
         run: cargo test -p platform
       - name: core と net のテスト（リポジトリの形を含む）
+        if: env.CODE == 'true'
         run: cargo test -p ludifolio-core -p net
       # HTTP の振る舞い（exe を起動せず dispatch を直接呼ぶ）と、exe を起動するテスト
       - name: app の HTTP のテストと、exe を起動するテスト
+        if: env.CODE == 'true'
         run: cargo test -p ludifolio-app --test '*' -p ludifolio-bin --test '*'

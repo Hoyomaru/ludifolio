@@ -13,9 +13,6 @@ use std::path::Path;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
-/// 元のファイルが変わったかを見る間
-const LOOK_EVERY: Duration = Duration::from_secs(2);
-
 /// 元のファイルの日時と大きさ（なければ None）
 type Stamp = Vec<Option<(SystemTime, u64)>>;
 
@@ -46,7 +43,8 @@ fn stamp(app: &App) -> Stamp {
 /// 見張りから呼ぶ（操作の順番 serial を持ってから）。変わっていれば、別のスレッドで書き始める
 pub(crate) fn tick(app: &App) {
     let mut st = app.playnite();
-    if st.looked_at.is_some_and(|t| t.elapsed() < LOOK_EVERY) || st.writing.as_ref().is_some_and(|h| !h.is_finished()) {
+    let every = Duration::from_millis(app.args.playnite_look_ms);
+    if st.looked_at.is_some_and(|t| t.elapsed() < every) || st.writing.as_ref().is_some_and(|h| !h.is_finished()) {
         return;
     }
     st.looked_at = Some(Instant::now());

@@ -588,7 +588,12 @@ pub struct OpWait {
 impl OpWait {
     /// Edge がブックマークを書き出すのを待つ（最大 10 秒）。答えはファイルが書き換わったか。App の順番の外で呼ぶ
     pub fn wait(&self) -> bool {
-        bookmark_file::wait_file_changed(&self.file, self.before, Duration::from_secs(10))
+        self.wait_up_to(Duration::from_secs(10))
+    }
+
+    /// 待つ長さを変えて待つ（テスト用。ふだんは wait）
+    pub fn wait_up_to(&self, limit: Duration) -> bool {
+        bookmark_file::wait_file_changed(&self.file, self.before, limit)
     }
 }
 

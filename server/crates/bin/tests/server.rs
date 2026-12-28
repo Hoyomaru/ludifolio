@@ -193,7 +193,8 @@ fn review_findings_over_http() {
         );
     }
     assert!(!has_exited(&mut srv.process));
-    srv.stop();
+    // 合図が途絶えたら終わるのは server_basics で見たので、ここでは待たずに終わらせる
+    kill(&mut srv.process);
 }
 
 #[test]

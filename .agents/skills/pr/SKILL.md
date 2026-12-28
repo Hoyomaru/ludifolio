@@ -18,6 +18,7 @@ description: ludifolio で変更を PR にしてマージまで運ぶ手順。�
    - 本文：「## 内容」と「## 確かめたこと（手元）」。日本語で、むずかしい言葉を避ける。手元で確かめられなかったことは、そう書く
    - squash でマージされ、タイトルと本文がそのままコミットになる
 5. 手元のテストが通っていれば `gh pr merge <番号> --auto --squash`。必須のチェック `js`・`build`・`rust`・`linux` が通るとマージされる。落ちている PR に auto-merge を付けない
+   - 待つときは `gh pr checks <番号> --watch --fail-fast` を裏で 1 本だけ動かし、その間に次の作業を進める（CI は約 4〜7 分）。終わったら `gh pr view <番号> --json state` でマージされたかを見る
 6. マージされたら、main を取り込み、作業のブランチを消す（`git switch main && git pull --ff-only && git branch -D <ブランチ>`）
 
 ## 気をつけること

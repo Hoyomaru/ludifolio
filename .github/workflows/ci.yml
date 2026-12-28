@@ -104,6 +104,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # 依存のクレートの置き場（CARGO_HOME）を、作業フォルダと同じ速いドライブ（D:）に移す。元の C: は遅く、
+      # 約 3 万ファイルを広げるのに、D: の 3 倍かかる（C: 約 40 秒・D: 約 13 秒）。キャッシュを戻す段より前に置く
+      - name: 依存の置き場を速いドライブに移す
+        run: '"CARGO_HOME=$(Split-Path $env:GITHUB_WORKSPACE -Qualifier)\cargo" >> $env:GITHUB_ENV'
       # 依存のクレートの組み立てをキャッシュする。保存は main だけ（PR は main のキャッシュを読むだけにして、置き場を食わない）
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -145,6 +149,9 @@ jobs:
         working-directory: server
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # build と同じ（わけは build に書いた）
+      - name: 依存の置き場を速いドライブに移す
+        run: '"CARGO_HOME=$(Split-Path $env:GITHUB_WORKSPACE -Qualifier)\cargo" >> $env:GITHUB_ENV'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: server

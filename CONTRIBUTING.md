@@ -302,7 +302,7 @@ push と PR で、`.github/workflows/ci.yml` が次を回します。**必須の
 - PR で変わったのが文書だけ（`docs/`・`*.md`・`LICENSE`・`.github/SECURITY.md`・`.github/ISSUE_TEMPLATE/`）のときは、`build`・`linux` を飛ばし、`rust` は `repo_files.rs` だけを回します
 - PR で `build` が回るのは、依存・組み立ての設定（`Cargo.toml`・`Cargo.lock`・`build.rs`）・ライセンスの一覧の設定・`ci.yml` が変わったときだけです。版の番号の行だけが変わったとき（版を出す PR）は回しません。飛ばしたときは、`rust` が debug の exe で、ターミナルの窓を出さない exe かを確かめます
 - 飛ばしたジョブは「通った」扱いなので、そのままマージできます。main への push では、いつも全部を回します
-- `build` と `rust` は、依存のクレートの組み立てをキャッシュします（保存は main のときだけ）
+- `build` と `rust` は、依存のクレートの組み立てをキャッシュします（保存は main のときだけ）。依存の置き場（`CARGO_HOME`）は、広げるのが速い作業フォルダのドライブ（`D:`）に移しています
 
 ## 版を出す
 

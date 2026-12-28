@@ -21,7 +21,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `extension/` | `extension/` で `npm test`・`npm run typecheck`・`npm run build`、根で lint |
 | `playnite/` | 根で `dotnet build playnite -c Release` と `dotnet test playnite/tests`。形（`playnite.json`）を変えたら `server/` の `cargo test` も |
 | `tools/clean.js` | 根で `node --test "tests/*.test.js"` と lint |
-| 文書だけ | `server/` で `cargo test -p ludifolio-core --test repo_files`（リンクの先があるか・もうないファイルを案内していないか） |
+| 文書だけ | `server/` で `cargo test --test repo_files`（リンクの先があるか・もうないファイルを案内していないか） |
 
 lint は、根で `npx --yes @biomejs/biome@2.6.11 lint` です。
 
@@ -224,6 +224,8 @@ cd ..
 ```
 
 `cargo test` の代わりに `cargo nextest run` でも回せます（CI はこちら。テストを全部同時に回すので、手元では約 50 秒が約 22 秒になります）。入れるには `cargo install cargo-nextest --locked` か、https://nexte.st の組み立て済みの exe を使います。テストごとに別のプロセスになるので、port や一時フォルダの名前はテストごとに変えます。
+
+`-p ludifolio-core` のようにクレートを選ぶと、cargo は依存を別の機能の組で作り直します（全体のテストの後でも、初めは約 20 秒かかり、`server\target` も 0.3 GB ほど増えます）。1 つのテストのファイルだけを回すなら、`-p` を付けずに `--test 名前` で選びます。
 
 | 場所（`server/crates/`） | 確かめること |
 |---|---|

@@ -309,7 +309,7 @@ ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです�
 ## 拡張機能の版と ID
 
 - `extension/` を変えたら、`extension/package.json` の `version` を上げます（WXT が manifest の版にします）。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、古い拡張機能は自分を読み込み直します（できないときは「古いままです」と知らせます）
-- `server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にします（ちがうと `repo_files.rs` が落ちます）。exe の版で、新しい版の知らせは、これと GitHub のタグを比べます
+- `server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にします（ちがうと `repo_files.rs` が落ちます）。exe の版で、新しい版の知らせは、これと GitHub のタグを比べます。この版を使うのは exe の `crates/bin` だけで、`App::new` に渡します。ほかのクレートの版は `0.0.0` のまま変えません（変えると、中身が同じでも全部の組み立て直しになります）
 - `extension/wxt.config.ts` の `key`（公開鍵）は、消さない・作り直さないでください。拡張機能の ID（`kdgnakgbjhejkflgkjcnodfoloahhdjn`）はこれで決まり、変わると使っている人の保存が読めなくなります。秘密鍵は `.crx` に固めるときしか要らないので、持っていません
 
 ## 片付け

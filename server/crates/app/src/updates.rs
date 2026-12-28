@@ -731,7 +731,7 @@ mod tests {
         let root = temp_dir("too-many");
         let paths = Paths::new(root.clone(), root.join("data"));
         std::fs::create_dir_all(&paths.data_dir).unwrap();
-        let app = App::new(Args::default(), paths, 18731, "tok".into(), clock::now());
+        let app = App::new("1.0.0", Args::default(), paths, 18731, "tok".into(), clock::now());
         let run = |n: usize| {
             let owned = (0..n)
                 .map(|i| OwnedWork {

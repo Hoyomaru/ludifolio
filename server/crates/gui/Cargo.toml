@@ -1,6 +1,6 @@
 [package]
 name = "ludifolio-gui"
-version.workspace = true
+version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Ludifolio の GPUI の画面（exe を起動すると開く。Windows だけ）"

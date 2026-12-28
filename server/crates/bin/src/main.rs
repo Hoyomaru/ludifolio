@@ -252,7 +252,7 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: DateTime
         }
     }
     let lock_path = paths.lock.clone();
-    let app = Arc::new(App::new(a, paths, port, token, started_at));
+    let app = Arc::new(App::new(env!("CARGO_PKG_VERSION"), a, paths, port, token, started_at));
     // 窓は Windows だけ（GPUI の画面は Windows でだけ組み立てる。ほかの OS は待ち受けだけ）
     let result = if app.has_window() {
         serve_with_gui(app, listener)

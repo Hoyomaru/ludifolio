@@ -1,6 +1,6 @@
 [package]
 name = "ludifolio-core"
-version.workspace = true
+version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Ludifolio の中身（判定・ファイルの読み書き・名前をそろえる処理など。画面や HTTP を持たない）"

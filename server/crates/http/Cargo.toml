@@ -1,6 +1,6 @@
 [package]
 name = "ludifolio-http"
-version.workspace = true
+version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Ludifolio の HTTP の受け口（axum）。要求を app の dispatch に渡す"

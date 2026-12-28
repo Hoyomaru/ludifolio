@@ -1,6 +1,6 @@
 [package]
 name = "platform"
-version.workspace = true
+version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Ludifolio の OS の部品（Windows の API と、ほかの OS でテストするための代わり）"

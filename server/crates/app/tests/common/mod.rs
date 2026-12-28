@@ -22,6 +22,9 @@ pub use ludifolio_core::testutil::long_temp_dir as temp_dir;
 const PORT: u16 = 18700;
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+/// テストの Ludifolio の版（作り物）
+pub const VERSION: &str = "4.0.0";
+
 /// リポジトリの根（拡張機能 extension/ のある所）
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
@@ -71,7 +74,7 @@ impl Srv {
         args(&mut a);
         let mut paths = Paths::new(repo_root(), data.to_path_buf());
         paths.user_dirs = ludifolio_core::dedupe::UserDirs::under(&data.join("user"));
-        let app = App::new(a, paths, PORT, TOKEN.to_string(), clock::now());
+        let app = App::new(VERSION, a, paths, PORT, TOKEN.to_string(), clock::now());
         Srv {
             app: Arc::new(app),
             data: data.to_path_buf(),

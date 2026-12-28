@@ -142,6 +142,9 @@ pub use ludifolio_core::fsx::BrokenCopy;
 pub type Finisher = fn(&App, Value, Option<Payload>) -> Result<Value, ApiError>;
 
 pub struct App {
+    /// 今の Ludifolio の版（server/Cargo.toml の workspace の版。exe の crates/bin が渡す）。
+    /// ここで env!("CARGO_PKG_VERSION") を読むと、版を上げるたびに、このクレートを使う物を全部組み立て直すことになる
+    pub version: &'static str,
     pub args: Args,
     pub paths: Paths,
     pub port: u16,
@@ -182,9 +185,10 @@ fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl App {
-    pub fn new(args: Args, paths: Paths, port: u16, token: String, started_at: DateTime) -> App {
+    pub fn new(version: &'static str, args: Args, paths: Paths, port: u16, token: String, started_at: DateTime) -> App {
         let show_work = args.work.clone();
         let mut app = App {
+            version,
             args,
             paths,
             port,
@@ -613,6 +617,7 @@ mod tests {
     fn app() -> App {
         let root = std::env::temp_dir().join(format!("owned-web-test-server-{}", std::process::id()));
         App::new(
+            "1.0.0",
             Args::default(),
             Paths::new(root.clone(), root.join("data")),
             18731,

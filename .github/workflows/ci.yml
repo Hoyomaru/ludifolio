@@ -47,6 +47,10 @@ jobs:
           if [ -n "$others" ]; then echo code=true; else echo code=false; fi >> "$GITHUB_OUTPUT"
           # release の組み立てとライセンスの一覧（build）は、依存・組み立ての設定・一覧の設定が変わった PR だけで確かめる
           deps=$(printf '%s\n' "$files" | grep -E '^(server/(.*/)?(Cargo\.toml|build\.rs)|server/Cargo\.lock|server/about\.(toml|hbs)|\.github/workflows/ci\.yml)$' || true)
+          # ただし、版の番号の行だけが変わったもの（版を出す PR）は数えない。依存の版が変われば、Cargo.lock の checksum の行も変わる
+          if [ -n "$deps" ]; then
+            deps=$(git diff -U0 "$BASE...$HEAD" -- $deps | grep -E '^[-+]' | grep -Ev '^(---|\+\+\+) |^[-+]version = "[0-9.]+"$' || true)
+          fi
           if [ -n "$deps" ]; then echo release=true; else echo release=false; fi >> "$GITHUB_OUTPUT"
 
   js:
@@ -88,7 +92,8 @@ jobs:
         run: for f in tools/*.js; do node --check "$f"; done
 
   # サーバーの exe（server\target\release\ludifolio-bin.exe。Ludifolio.exe の名前で置くもの）を、ふだんと同じ release で組み立てる。
-  # ソースだけの PR では飛ばす（組み立てられるかと窓を持たない exe かは、rust が debug で確かめる）。main への push ではいつも回す
+  # ソースだけの PR と、版の番号だけを上げる PR では飛ばす（組み立てられるかと窓を持たない exe かは、rust が debug で確かめる）。
+  # main への push ではいつも回す
   build:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.release != 'false' }}

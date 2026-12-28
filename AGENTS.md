@@ -30,7 +30,7 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 - 必須のチェック `js`・`build`・`rust`・`linux` が通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。テストが落ちている PR に auto-merge を付けない。
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。
 - Dependabot の PR は、メジャーと `wxt`・`gpui-kit` 以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
-- 手元の重い組み立て（全体の clippy・全体のテスト・`--release`）は、1 つずつ回す。始める前に、ほかの cargo が動いていないかを `tasklist` で見て（`cargo.exe`。ほかのプロジェクトの物も）、動いていたら 10 分までは終わるのを待つ。重なるとメモリの空きがほとんどなくなる。10 分たっても終わらなければ、並べる数を減らして回す（環境変数 `CARGO_BUILD_JOBS=4`）。確かめる中身と回数は減らさない。
+- 手元の重い組み立て（全体の clippy・全体のテスト・`--release`）は、1 つずつ回す。始める前に、ほかの cargo が動いていないかを `tasklist` で見て（`cargo.exe`。ほかのプロジェクトの物も）、動いていたら 10 分までは終わるのを待つ。重なるとメモリの空きがほとんどなくなる。10 分たっても終わらなければ、並べる数を減らして回す（環境変数 `CARGO_BUILD_JOBS=4`）。
 - CI と Release を待つときは、待つコマンドを 1 本だけ裏で動かし、その間に次の作業を進める（`gh pr checks <PRの番号> --watch --fail-fast`、`gh run watch <実行の番号> --exit-status`）。`sleep` をはさんで何度も見に行かない。
 - 文章（README・docs・コメント・PR）は日本語で、むずかしい言葉を避けて書く。ファイルを足したら CONTRIBUTING.md の「ファイル」の表も直す。
 - 画面のボタンの名前や動きを変えたら、docs の使い方のページも同じ PR で直す（docs はボタンの名前を画面と同じ字で書いている。前の名前で探して直す）。

@@ -30,6 +30,7 @@ fn playnite_json_follows_the_library() {
     let srv = Srv::start_watching(&data, |a| {
         a.fake_dlsite = true;
         a.fake_launch = true;
+        a.playnite_look_ms = 200;
     });
     let file = data.join("playnite.json");
     let read = || -> Value {
@@ -42,7 +43,7 @@ fn playnite_json_follows_the_library() {
     };
 
     // It: 集める前は書かない。集めると、フォルダの作品だけを、起動する exe つきで書く
-    assert!(!wait_until(3, || file.exists()));
+    assert!(!wait_until(1, || file.exists()));
     srv.job(library::start_collect);
     assert!(wait_until(15, || file.exists()));
     let v = read();
@@ -115,7 +116,7 @@ fn playnite_json_follows_the_library() {
     // It: 変わらなければ書き直さない（プラグインが、変わったものと取りちがえないように）
     let modified = || std::fs::metadata(&file).unwrap().modified().unwrap();
     let before = modified();
-    std::thread::sleep(std::time::Duration::from_secs(3));
+    std::thread::sleep(std::time::Duration::from_secs(1));
     assert_eq!(modified(), before);
 
     // It: 変えてすぐ終わっても、終わるときに書く

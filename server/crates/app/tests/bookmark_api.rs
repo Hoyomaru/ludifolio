@@ -138,7 +138,9 @@ fn delete_edge_with_extension() {
     assert_eq!(*steps, 1);
     let url = srv.write(|app| check::op_open(app, id, 0));
     assert!(url.starts_with("https://www.dlsite.com/maniax/#gpt-bookmarks="), "{url}");
-    assert!(!srv.write(|app| check::op_wait(app, id, 0)).wait());
+    // （ふだんは 10 秒待つ。書き換わらないことを見るだけなので、短くする）
+    let w = srv.write(|app| check::op_wait(app, id, 0));
+    assert!(!w.wait_up_to(std::time::Duration::from_millis(500)));
     assert_eq!(std::fs::read_dir(data.join("bookmark-backups")).unwrap().count(), 1);
 }
 

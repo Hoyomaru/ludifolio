@@ -28,6 +28,8 @@ pub struct Args {
     pub play_poll_seconds: u64,
     /// 終わるとき、動いている処理が区切りまで進むのをこの秒数まで待つ
     pub quit_wait_seconds: u64,
+    /// playnite.json の元のファイルが変わったかを見る間（ミリ秒）。起動の引数にはなく、テストだけが短くする
+    pub playnite_look_ms: u64,
     /// ライブラリで、この作品だけを出して開く（作品の鍵。もう動いていれば、そちらに渡す）
     pub work: Option<String>,
     /// 窓を開かず、この作品（フォルダ）のセーブを退避して終わる（遊び終わったとき。設定で切ってあれば何もしない）
@@ -48,6 +50,7 @@ impl Default for Args {
             fake_play_seconds: 0,
             play_poll_seconds: 5,
             quit_wait_seconds: 1800,
+            playnite_look_ms: 2000,
             work: None,
             backup_saves: None,
         }

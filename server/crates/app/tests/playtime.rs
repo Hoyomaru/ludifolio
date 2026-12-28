@@ -166,13 +166,13 @@ fn quit_while_playing_ends_soon() {
 #[cfg_attr(not(windows), ignore = "遊んでいる作り物を cmd と ping で起動し、Windows のプロセスの一覧で見張る")]
 fn idle_does_not_stop_while_playing() {
     let d = new_play_data("c");
-    let srv = start_play(&d, 8, |a| a.idle_seconds = 2);
+    let srv = start_play(&d, 5, |a| a.idle_seconds = 2);
 
     // It: 合図が途絶えても遊んでいる間は動き、遊び終わったら終わる
     assert!(srv.read(|app| Ok(server::ping(app))).is_some());
     assert!(launch(&srv, &d.work));
     // ここから合図を送らない（画面を閉じたのと同じ）。合図の期限 2 秒を過ぎても終わらない
-    assert!(!srv.wait_exit(5));
+    assert!(!srv.wait_exit(3));
     assert!(srv.wait_exit(30));
 }
 

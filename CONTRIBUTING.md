@@ -246,7 +246,7 @@ Linux では、Windows の答えに頼るもの（ごみ箱・並び・短い名
 **組み立ての設定**は 2 つあります（`server/Cargo.toml`）。
 
 - `--release`：手元で使う exe と、CI の `build`。LTO をかけないので、ソースを変えたあとの組み立てが速い（約 10 秒）
-- `--profile dist`：配る exe（`server\target\dist\ludifolio-bin.exe`）。LTO があり、Release のときだけ組み立てる（exe は 1 割ほど小さい）
+- `--profile dist`：配る exe（`server\target\dist\ludifolio-bin.exe`）。LTO（thin）があり、Release のときだけ組み立てる（exe は 4% ほど小さい）
 
 テストと clippy は debug で回します。`server\target` を小さくするため、debug のデバッグ情報は行番号だけにしています。デバッガで変数を見たいときは、`[profile.dev]` の `debug` を外します。
 

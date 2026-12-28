@@ -1,5 +1,5 @@
 // リポジトリの形のテスト：入れ忘れ・起動ファイル・もうないファイル（前は tests/owned-repo.Tests.ps1）。
-// サーバーの中身とは関係ないが、Linux でも回る core のテストに置く（CI の linux ジョブと Windows の rust ジョブの両方で回る）。
+// サーバーの中身とは関係ないが、Linux でも回る core のテストに置く（CI の linux ジョブと Windows の rust ジョブの両方で回る。文書だけの PR では linux だけ）。
 // Pester の Describe 1 つを #[test] のまとまりにし、It は 1 つずつ #[test] にした（前の結果を使わないので）
 
 use std::io::Write;

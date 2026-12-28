@@ -23,6 +23,6 @@ description: ludifolio で変更を PR にしてマージまで運ぶ手順。�
 
 ## 気をつけること
 
-- 変わったのが文書だけ（`docs/`・`*.md`・`LICENSE`・`.github/SECURITY.md`・`.github/ISSUE_TEMPLATE/`）なら、CI は `build`・`linux` を飛ばす。飛ばしても「通った」扱い
+- 変わったのが文書だけ（`docs/`・`*.md`・`LICENSE`・`.agents/`・`.claude/`・`.github/SECURITY.md`・`.github/ISSUE_TEMPLATE/`）なら、CI は `build`・`rust` を飛ばす（1 分かからずに終わる）。飛ばしても「通った」扱い
 - PR をいくつも積んだときは、下から 1 つずつマージする
 - 個人のデータ（`.gitignore` に並んでいる物）はコミットしない

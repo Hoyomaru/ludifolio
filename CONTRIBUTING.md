@@ -143,7 +143,7 @@ Ludifolio のライブラリを Playnite 10 に並べるプラグインです（
 | `.github/dependabot.yml`・`.github/workflows/dependabot-auto-merge.yml` | GitHub Actions・拡張機能の npm・サーバーの Rust の依存の版を、毎月まとめて上げる PR（公開から 7 日たった版だけ）と、その PR に auto-merge を付ける仕組み。メジャーの更新と、`wxt`（0.x）・`gpui-kit`（画面の部品）は、中身を見てから手でマージする。`gpui-kit` を上げるときは、窓を写して前の版と比べる |
 | `.github/ISSUE_TEMPLATE/` | issue のフォーム（`bug_report.yml`）と、空の issue を止めて docs へ案内する `config.yml` |
 | `.github/SECURITY.md` | 安全にかかわる不具合の知らせ方 |
-| `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定とひな形。新しい依存のライセンスが `accepted` になければ、CI の `build` が落ちる。足してよいかを確かめてから足す |
+| `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定とひな形。新しい依存のライセンスが `accepted` になければ、CI の `linux` が落ちる。足してよいかを確かめてから足す |
 | `biome.json` | JavaScript・TypeScript の lint の設定（書式は見ない） |
 | `tools/clean.js`・`tests/clean.test.js` | 手元の作業フォルダの片付け（[片付け](#片付け)）と、そのテスト |
 | `tools/make-icon.py` | `ludifolio.ico` と拡張機能のアイコンを作り直す（Python と Pillow が要る）。ロゴの形を変えたら、`logo.svg` とこのファイルの点を両方直す。`docs/favicon.ico` は `ludifolio.ico` の写し |
@@ -295,9 +295,9 @@ push と PR で、`.github/workflows/ci.yml` が次を回します。**必須の
 |---|---|
 | `changes` | 変わったのが文書だけかなどを見分け、要らないジョブを飛ばす |
 | `js`（Ubuntu） | 拡張機能のテスト・型・組み立て、Playnite のプラグインの組み立てとテスト、手元の道具のテストと構文、lint |
-| `build`（Windows） | exe の組み立て（`--release`）、ターミナルの窓を出さない exe か、ライセンスの一覧が作れるか |
+| `build`（Windows） | exe の組み立て（`--release`）、ターミナルの窓を出さない exe か |
 | `rust`（Windows） | 書き方（rustfmt・clippy）と Rust のテスト全部（nextest） |
-| `linux`（Ubuntu） | Linux で組み立てて、Linux で回せるテスト |
+| `linux`（Ubuntu） | Linux で組み立てて、Linux で回せるテスト。依存や一覧の設定が変わったときは、ライセンスの一覧が作れるかも見る |
 
 - PR で変わったのが文書だけ（`docs/`・`*.md`・`LICENSE`・`.agents/`・`.claude/`・`.github/SECURITY.md`・`.github/ISSUE_TEMPLATE/`）のときは、`build`・`rust` を飛ばし、`linux` は `repo_files.rs` だけを回します
 - PR で `build` が回るのは、依存・組み立ての設定（`Cargo.toml`・`Cargo.lock`・`build.rs`）・ライセンスの一覧の設定・`ci.yml` が変わったときだけです。版の番号の行だけが変わったとき（版を出す PR）は回しません。飛ばしたときは、`rust` が debug の exe で、ターミナルの窓を出さない exe かを確かめます

@@ -50,7 +50,7 @@ jobs:
           echo "$files"
           others=$(printf '%s\n' "$files" | grep -Ev '^(docs/.*|\.agents/.*|\.claude/.*|[^/]*\.md|LICENSE|\.github/SECURITY\.md|\.github/ISSUE_TEMPLATE/.*)$' || true)
           if [ -n "$others" ]; then echo code=true; else echo code=false; fi >> "$GITHUB_OUTPUT"
-          # release の組み立てとライセンスの一覧（build）は、依存・組み立ての設定・一覧の設定が変わった PR だけで確かめる
+          # release の組み立て（build）とライセンスの一覧（linux）は、依存・組み立ての設定・一覧の設定が変わった PR だけで確かめる
           deps=$(printf '%s\n' "$files" | grep -E '^(server/(.*/)?(Cargo\.toml|build\.rs)|server/Cargo\.lock|server/about\.(toml|hbs)|\.github/workflows/ci\.yml)$' || true)
           # ただし、版の番号の行だけが変わったもの（版を出す PR）は数えない。依存の版が変われば、Cargo.lock の checksum の行も変わる
           if [ -n "$deps" ]; then
@@ -122,13 +122,6 @@ jobs:
           $b = [IO.File]::ReadAllBytes((Resolve-Path server/target/release/ludifolio-bin.exe).Path)
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
           if ($sub -ne 2) { Write-Host "::error::ludifolio-bin.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
-      # Release の ZIP に入れるライセンスの一覧が作れるか（server/about.toml にないライセンスの依存が入ると、ここで止まる）
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
-        with:
-          tool: cargo-about@0.9.3
-      - name: ライセンスの一覧が作れるか
-        working-directory: server
-        run: cargo about generate about.hbs -o target/THIRD-PARTY-LICENSES.html
 
   # Rust 版のサーバー（server\）の書き方の確認（rustfmt・clippy）と Rust のテスト。サーバーのテストは全部ここで回す：
   # 各クレートの単体テスト、HTTP の振る舞い（crates/app/tests。exe を起動せず dispatch を直接呼ぶ）、
@@ -204,3 +197,13 @@ jobs:
       - name: app の HTTP のテストと、exe を起動するテスト
         if: env.CODE == 'true'
         run: cargo test -p ludifolio-app --test '*' -p ludifolio-bin --test '*'
+      # Release の ZIP に入れるライセンスの一覧が作れるか（server/about.toml にないライセンスの依存が入ると、ここで止まる）。
+      # 依存・一覧の設定が変わった PR だけで確かめる（build と同じ）。見るのは配る exe（Windows）の依存だけ（about.toml の targets）なので、
+      # どの OS で作っても中身は同じ。いちばん長い build（Windows）の後ろに並べず、先に終わるここで回す
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        if: needs.changes.outputs.release != 'false'
+        with:
+          tool: cargo-about@0.9.3
+      - name: ライセンスの一覧が作れるか
+        if: needs.changes.outputs.release != 'false'
+        run: cargo about generate about.hbs -o target/THIRD-PARTY-LICENSES.html

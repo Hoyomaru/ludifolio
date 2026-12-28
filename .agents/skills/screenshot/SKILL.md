@@ -14,15 +14,23 @@ description: ludifolio の docs に載せる画面の画像を撮る手順。Lud
 
 ## Ludifolio の窓（GPUI）
 
-- 入力は `PostMessage`（`WM_LBUTTONDOWN`/`UP`・`WM_CHAR`・`WM_MOUSEWHEEL`）で窓だけに送る。`SetForegroundWindow`＋本物のマウスは使わない
-- 写すのは `PrintWindow`（flag 2 = `PW_RENDERFULLCONTENT`）で窓だけ。`CopyFromScreen` は使わない
-- スクリプトは pwsh で動かす（BOM なしの日本語のコメントを Windows PowerShell 5.1 が読み違えるため）
-- 作り物のデータは、一時フォルダに作る。ふだん使っている Ludifolio の `data` を使わない
-  - `server/` で `cargo build -p ludifolio-bin` を回し、`target\debug\ludifolio-bin.exe -DataDir <一時フォルダ>\data -Port 18890 -FakeDLsite -FakeLaunch -NoRecycle` で起動する（ネットにもごみ箱にも触らない。この名前の exe なら、デスクトップにショートカットを置かない）
-  - 起動する前に `settings.json` を置く（`Sources` に作り物のファイル、`GameDirs` に作り物のゲームフォルダ）。ないと、この PC のブラウザのブックマークが入る
-  - `update-check.json` に `{"allow":false,"lastRun":"<今の版>"}` を置くと、新しい版のお知らせの帯が出ない
-  - ライブラリなら、`library.json`・`as-results.json`・`library-notes.json`・`covers/index.json` と表紙（560×420）を置けば、「作品を集める」を押さなくても出る。目録の作品のフォルダは、本当に作っておく（ないと一覧から外れる）
-- 窓の画像には、見えない縁（左・右・下に 8 ピクセルの黒）が入るので切る
+このフォルダの `gui.py`（Python と Pillow が要る）を使う。窓を動かすスクリプトを、その場で書き起こさない。足りない操作があれば `gui.py` に足す。
+
+```
+cd server && cargo build -p ludifolio-bin && cd ..
+python .agents/skills/screenshot/gui.py demo  <作業フォルダ> 40      # 作り物のデータ（40 件）
+python .agents/skills/screenshot/gui.py start <作業フォルダ>         # 窓が閉じるまで動き続けるので、裏で動かす
+python .agents/skills/screenshot/gui.py do    <作業フォルダ> i s:first c:320,115 "t:灯台" i s:search
+python .agents/skills/screenshot/gui.py stop  <作業フォルダ>
+```
+
+- 作業フォルダは一時フォルダに作る。ふだん使っている Ludifolio の `data` を使わない
+- `start` は、fastsh の `session` か Bash の `run_in_background` で動かす。`do` は、窓が出るまで自分で待つ
+- 操作（`c:` 押す・`t:` 打つ・`w:` ホイール・`s:` 写す など）の一覧は、`gui.py` の頭にある。場所は、写した画像のピクセルと同じ
+- 操作のあとは `i`（画面が止まるまで待つ）を使う。`z:秒` は、時間そのものを確かめるときだけ
+- 見えない別のデスクトップで動かし、入力も撮影もこの窓だけにする。使っている人の画面・マウス・キーボードには触らない（`SetForegroundWindow`・本物のマウス・`CopyFromScreen` は使わない）
+- ネットにもごみ箱にも触らない引数（`-FakeDLsite -FakeLaunch -NoRecycle`）で起動する
+- `demo` が作るのは、ライブラリの目録・表紙・設定・ブックマーク。ほかの画面のデータ（`as-results.json`・`library-notes.json` など）は、起動の前に `<作業フォルダ>/data` に作り物を足す
 
 ## Edge の拡張機能の画面
 

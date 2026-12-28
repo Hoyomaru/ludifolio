@@ -128,7 +128,7 @@ Ludifolio のライブラリを Playnite 10 に並べるプラグインです（
 | `docs/_config.yml`・`docs/favicon.ico` | GitHub Pages（https://hoyomaru.github.io/ludifolio/）の設定とタブのアイコン。Pages は main の `docs/` をそのまま公開する（`docs/dev` は除く） |
 | `docs/dev/` | 開発の経緯（`history.md`）と、AI に作業を頼むときの例（`prompts.md`）。Pages と ZIP には載せない |
 | `AGENTS.md`・`CLAUDE.md` | AI のエージェントの手引き。中身は `AGENTS.md` にあり、`CLAUDE.md` は Claude Code がそれを読むための 1 行だけ |
-| `.agents/skills/`・`.claude/skills/` | AI のエージェントが決まった作業をするときの手順（`pr`・`release`・`screenshot`）。中身は `.agents/skills/` にあり、`.claude/skills/` は案内だけ |
+| `.agents/skills/`・`.claude/skills/` | AI のエージェントが決まった作業をするときの手順（`pr`・`release`・`screenshot`）。`screenshot` の `gui.py` は、作り物のデータで Ludifolio を見えない所に起動し、押す・打つ・写す道具。中身は `.agents/skills/` にあり、`.claude/skills/` は案内だけ |
 
 - docs から docs の外へのリンクは、Pages と ZIP で切れないよう、GitHub の URL で書きます
 - 画面のボタンの名前は、画面と同じ字で「」に入れて書きます。画面のほうを変えたら、docs も探して直します

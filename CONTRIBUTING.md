@@ -248,6 +248,8 @@ Linux では、Windows の答えに頼るもの（ごみ箱・並び・短い名
 
 テストと clippy は debug で回します。`server\target` を小さくするため、debug のデバッグ情報は行番号だけにしています。デバッガで変数を見たいときは、`[profile.dev]` の `debug` を外します。
 
+同時に組み立てる数は、`server/.cargo/config.toml` で 8 にしています（メモリを使いすぎないため）。変えたいときは、環境変数 `CARGO_BUILD_JOBS` に数を入れて回します。CI は、runner の CPU の数（4）をこれで入れています。
+
 ### 拡張機能のテストと組み立て
 
 Node.js 22 以上を使います。最初と、`package-lock.json` が変わったときに `npm ci` を回します（WXT の型 `.wxt/` もできます）。

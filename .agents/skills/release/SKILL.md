@@ -24,6 +24,7 @@ description: ludifolio の新しい版（vX.Y.Z）を出す手順。版の番号
 6. `.github/workflows/release.yml` が動き、exe を組み立て、ライセンスの一覧（`cargo about`）を作り、ZIP を 2 つ付けて Release を公開する。終わるまで見て、失敗したらログを読む
    - タグと組み立てた manifest の版がちがう、または CHANGELOG に欄がないと、何も作らずに止まる
 7. Release のページで、ZIP が 2 つ（`Ludifolio-X.Y.Z-windows-x64.zip`・`Ludifolio-windows-x64.zip`）あることを確かめる
+8. `node tools/clean.js` で、マージ済みのブランチと、もう使わない組み立て結果（`server\target` の古い物）を片付ける。cargo が動いていないときに回す
 
 ## 気をつけること
 

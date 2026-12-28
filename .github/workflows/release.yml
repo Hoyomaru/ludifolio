@@ -5,8 +5,12 @@
 # 開発の物（server・tests・tools など）は入れない。ソース一式は GitHub が自動で付ける「Source code」にある。
 # Release の説明は CHANGELOG.md のその版の欄から作る。欄がない・版が組み立てた manifest.json と違うときは止める。
 # 付け直したいときは、Actions の画面からタグを指定して動かす（同じ名前の ZIP は置き換える）。
-# ジョブは 2 つに分ける：組み立て（build）は読み取りだけの権限で、依存のクレート・npm・外のアクションを動かす。
-# Release に書けるのは公開（publish）だけで、こちらは build が作った ZIP を付けるほかは何も動かさない
+# ジョブは 4 つに分ける。
+# - exe：配る exe の組み立て。1 回の Release のほとんど（約 14 分）がこれなので、ほかの物はこれと並べて作る
+# - parts：ほかの物（ライセンスの一覧・拡張機能・Playnite のプラグイン・Release の説明）。版や CHANGELOG の食い違いも、exe を待たずにここで止まる
+# - pack：exe と parts を ZIP にまとめる
+# - publish：公開。Release に書けるのはここだけで、pack が作った ZIP を付けるほかは何も動かさない
+# publish のほかは読み取りだけの権限で、依存のクレート・npm・外のアクションを動かす
 name: Release
 
 on:
@@ -26,7 +30,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  exe:
     runs-on: windows-latest
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
@@ -41,6 +45,29 @@ jobs:
       - name: 組み立て
         working-directory: server
         run: cargo build --profile dist
+      # 窓を持たない exe（PE のサブシステムが Windows GUI = 2）か。コンソールの exe だと、開くたびにターミナルの窓が出る
+      - name: 窓を持たない exe か
+        shell: pwsh
+        run: |
+          $b = [IO.File]::ReadAllBytes((Resolve-Path server/target/dist/ludifolio-bin.exe).Path)
+          $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
+          if ($sub -ne 2) { Write-Host "::error::窓を持たない exe ではありません（サブシステム $sub）"; exit 1 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exe
+          path: server/target/dist/ludifolio-bin.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  parts:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
       # exe に入っている依存のクレートのライセンスの一覧（設定は server/about.toml、形は server/about.hbs）。ZIP に入れる
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
@@ -64,7 +91,7 @@ jobs:
       - name: Playnite のプラグインの組み立て
         run: dotnet build playnite -c Release
       # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす
-      - name: ZIP と Release の説明を作る
+      - name: 版を確かめ、Release の説明を作り、ZIP に入れる物を集める
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -79,33 +106,63 @@ jobs:
           if ($start -lt 0) { Write-Host "::error::CHANGELOG.md に「## [$ver]」の欄がありません"; exit 1 }
           $notes = New-Object System.Collections.Generic.List[string]
           for ($i = $start + 1; $i -lt $lines.Count -and $lines[$i] -notmatch '^## |^\[[^\]]+\]: '; $i++) { $notes.Add($lines[$i]) }
-          New-Item -ItemType Directory -Force release | Out-Null
-          $notesFile = 'release/notes.md'
+          New-Item -ItemType Directory -Force parts | Out-Null
           # 説明の中の docs/ などへのリンクは、Release の画面ではリポジトリの外を指すので、タグの中を指すように直す
           $base = "https://github.com/$env:GITHUB_REPOSITORY/blob/$env:TAG/"
-          ($notes -join "`n").Trim() -replace '\]\((?!https?:|#)', "]($base" | Set-Content $notesFile -Encoding utf8
-          $exe = (Resolve-Path server/target/dist/ludifolio-bin.exe).Path
-          # 窓を持たない exe（PE のサブシステムが Windows GUI = 2）か。コンソールの exe だと、開くたびにターミナルの窓が出る
-          $b = [IO.File]::ReadAllBytes($exe)
-          $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
-          if ($sub -ne 2) { Write-Host "::error::窓を持たない exe ではありません（サブシステム $sub）"; exit 1 }
+          ($notes -join "`n").Trim() -replace '\]\((?!https?:|#)', "]($base" | Set-Content parts/notes.md -Encoding utf8
+          Copy-Item server/target/THIRD-PARTY-LICENSES.html parts/
+          # 「.」で始まるフォルダ（.output）のままだと upload-artifact が送らないので、写してから渡す
+          Copy-Item $extDir parts/extension -Recurse
+          # Playnite のプラグイン（Toolbox.exe pack と同じ形：ファイルを根に置いた ZIP）
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path playnite/bin/Release/net462).Path, (Join-Path $PWD 'parts/Ludifolio.pext'))
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parts
+          path: parts/
+          if-no-files-found: error
+          retention-days: 7
+
+  pack:
+    needs: [exe, parts]
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: exe
+          path: in/exe
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: parts
+          path: in/parts
+      - name: ZIP を作る
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = $env:TAG -replace '^v', ''
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item in/parts/notes.md release/notes.md
           $zip = Join-Path $PWD "release/Ludifolio-$ver-windows-x64.zip"
           git archive --format=zip --prefix=ludifolio/ -o $zip HEAD -- README.md CHANGELOG.md LICENSE docs ':(exclude)docs/dev' ':(exclude)docs/_config.yml'
           if ($LASTEXITCODE) { exit 1 }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z = [IO.Compression.ZipFile]::Open($zip, 'Update')
           try {
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $exe, 'ludifolio/Ludifolio.exe', 'Optimal')
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Resolve-Path server/target/THIRD-PARTY-LICENSES.html).Path, 'ludifolio/THIRD-PARTY-LICENSES.html', 'Optimal')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Resolve-Path in/exe/ludifolio-bin.exe).Path, 'ludifolio/Ludifolio.exe', 'Optimal')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Resolve-Path in/parts/THIRD-PARTY-LICENSES.html).Path, 'ludifolio/THIRD-PARTY-LICENSES.html', 'Optimal')
             # 組み立てた拡張機能を ludifolio/extension/ に入れる（使う人は、このフォルダを Edge で「展開して読み込み」する）
+            $extDir = (Resolve-Path in/parts/extension).Path
             foreach ($f in Get-ChildItem $extDir -Recurse -File) {
               $rel = $f.FullName.Substring($extDir.Length + 1).Replace('\', '/')
               [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $f.FullName, "ludifolio/extension/$rel", 'Optimal')
             }
-            # Playnite のプラグイン（Toolbox.exe pack と同じ形：ファイルを根に置いた ZIP）
-            $pext = Join-Path $PWD 'playnite/bin/Ludifolio.pext'
-            [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path playnite/bin/Release/net462).Path, $pext)
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $pext, 'ludifolio/playnite/Ludifolio.pext', 'Optimal')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Resolve-Path in/parts/Ludifolio.pext).Path, 'ludifolio/playnite/Ludifolio.pext', 'Optimal')
           } finally { $z.Dispose() }
           # 同じ中身を、版の入らない名前でも付ける（README から releases/latest/download/Ludifolio-windows-x64.zip で取れる）
           Copy-Item $zip (Join-Path $PWD 'release/Ludifolio-windows-x64.zip')
@@ -117,7 +174,7 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: build
+    needs: pack
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:

@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # 同時に組み立てる数を、runner の CPU の数（4）にする（server/.cargo/config.toml の 8 は手元のためのもの）
+  CARGO_BUILD_JOBS: 4
+
 # 同じ PR に続けて push したら、前の実行は取り消す（main への push は取り消さない）
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

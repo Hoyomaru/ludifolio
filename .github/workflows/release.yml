@@ -30,6 +30,8 @@ jobs:
     runs-on: windows-latest
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
+      # 同時に組み立てる数を、runner の CPU の数（4）にする（server/.cargo/config.toml の 8 は手元のためのもの）
+      CARGO_BUILD_JOBS: 4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

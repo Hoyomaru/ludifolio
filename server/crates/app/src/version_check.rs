@@ -9,9 +9,6 @@ use crate::server::{ApiError, App};
 use crate::settings::{read_saved, set_broken_aside};
 use platform::clock::Timestamp;
 
-/// 今の Ludifolio の版（server/Cargo.toml の workspace の版。extension/package.json の版（拡張機能の manifest の版になる）とそろえる）
-pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
-
 fn now() -> i64 {
     Timestamp::now().as_second()
 }
@@ -78,10 +75,10 @@ impl Action {
 pub fn status(app: &App) -> Result<View, ApiError> {
     let mut s = read_state(app)?;
     if s.last_run.is_none() {
-        s.last_run = Some(CURRENT.to_string());
+        s.last_run = Some(app.version.to_string());
         save_state(app, &s)?;
     }
-    Ok(view(&s, CURRENT, now()))
+    Ok(view(&s, app.version, now()))
 }
 
 /// 操作して保存する。答えは操作したあとの状態
@@ -91,7 +88,7 @@ pub fn act(app: &App, a: &Action) -> Result<View, ApiError> {
         Action::Allow => s.allow = Some(true),
         Action::Deny => s.allow = Some(false),
         Action::Dismiss => s.dismissed = s.latest.clone(),
-        Action::Seen => s.last_run = Some(CURRENT.to_string()),
+        Action::Seen => s.last_run = Some(app.version.to_string()),
         Action::Record { version, url, error } => {
             let result = match (version.as_deref(), error.as_deref()) {
                 (Some(v), _) if parse_version(v).is_some() => {
@@ -109,5 +106,5 @@ pub fn act(app: &App, a: &Action) -> Result<View, ApiError> {
         }
     }
     save_state(app, &s)?;
-    Ok(view(&s, CURRENT, now()))
+    Ok(view(&s, app.version, now()))
 }

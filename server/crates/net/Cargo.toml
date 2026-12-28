@@ -1,6 +1,6 @@
 [package]
 name = "net"
-version.workspace = true
+version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Ludifolio のネットの部品（表紙・作品名を取る。ureq）"

@@ -190,6 +190,31 @@ fn exe_and_extension_versions_match() {
 }
 
 #[test]
+fn only_the_exe_crate_has_the_release_version() {
+    // It: 版（workspace の版）を使うのは exe の crates/bin だけ。ほかのクレートは 0.0.0 のまま。
+    // クレートの版が変わると、cargo は中身が同じでも全部を組み立て直し、前の組み立て結果も target に残す
+    let crates = root().join("server/crates");
+    let mut seen = 0;
+    for dir in std::fs::read_dir(&crates).unwrap() {
+        let name = dir.unwrap().file_name().into_string().unwrap();
+        let Ok(toml) = std::fs::read_to_string(crates.join(&name).join("Cargo.toml")) else {
+            continue;
+        };
+        seen += 1;
+        let want = if name == "bin" {
+            "version.workspace = true"
+        } else {
+            "version = \"0.0.0\""
+        };
+        assert!(
+            toml.lines().any(|l| l.trim() == want),
+            "crates/{name}/Cargo.toml の版は「{want}」にしてください"
+        );
+    }
+    assert!(seen >= 7, "server/crates のクレートを読めていない（{seen}）");
+}
+
+#[test]
 fn playnite_plugin_id_is_kept() {
     // It: Playnite のプラグインの番号が、はじめのままで、2 か所でそろっている。
     // 変えると、使っている人の Playnite に入っている作品が、このプラグインのものでなくなる

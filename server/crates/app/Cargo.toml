@@ -1,6 +1,6 @@
 [package]
 name = "ludifolio-app"
-version.workspace = true
+version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Ludifolio の App の状態と操作（型のある操作・HTTP の 3 本・裏の処理の後始末・終わり方）。HTTP の部品は持たない"

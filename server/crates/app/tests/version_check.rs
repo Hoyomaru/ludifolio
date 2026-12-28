@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use ludifolio_app::version_check::{self, Action, CURRENT, View};
+use ludifolio_app::version_check::{self, Action, View};
 use serde_json::Value;
 
 fn act(srv: &Srv, a: Action) -> View {
@@ -35,11 +35,11 @@ fn ask_allow_record_dismiss() {
 
     // It: 初めては尋ねる。前の版の記録がないので「更新しました」は出さず、今の版を覚える
     let v = status(&srv);
-    assert_eq!(v.current, CURRENT);
+    assert_eq!(v.current, VERSION);
     assert!(v.ask);
     assert!(!v.due);
     assert_eq!(v.updated, None);
-    assert_eq!(state(&srv)["lastRun"], CURRENT);
+    assert_eq!(state(&srv)["lastRun"], VERSION);
 
     // It: 確かめてよいと答えると、確かめに行く時になる
     let v = act(&srv, Action::Allow);
@@ -108,7 +108,7 @@ fn updated_once_after_version_up() {
     let srv = Srv::start(&data, |_| {});
 
     // It: 版が上がっていたら「更新しました」を出す
-    assert_eq!(status(&srv).updated.as_deref(), Some(CURRENT));
+    assert_eq!(status(&srv).updated.as_deref(), Some(VERSION));
     // It: 見たら、もう出さない
     assert_eq!(act(&srv, Action::Seen).updated, None);
     assert_eq!(status(&srv).updated, None);

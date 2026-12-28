@@ -459,7 +459,7 @@ impl Shell {
                     .on_click(cx.listener(move |this, _, window, cx| this.show(route, window, cx)))
             }))
             .child(div().flex_1())
-            .child(ui::faint(format!("v{}", ludifolio_app::version_check::CURRENT)).px_2())
+            .child(ui::faint(format!("v{}", self.api.app().version)).px_2())
     }
 }
 

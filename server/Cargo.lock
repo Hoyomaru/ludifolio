@@ -4333,7 +4333,7 @@ dependencies = [
 
 [[package]]
 name = "ludifolio-bin"
-version = "4.12.1"
+version = "4.12.2"
 dependencies = [
  "ludifolio-app",
  "ludifolio-core",

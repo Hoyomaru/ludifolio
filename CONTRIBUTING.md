@@ -308,12 +308,12 @@ push と PR で、`.github/workflows/ci.yml` が次を回します。**必須の
 
 1. `CHANGELOG.md` の「## [未リリース]」を「## [X.Y.Z] - 日付」に変え、上に空の「## [未リリース]」を作ります。いちばん下のリンクの行も足します。`extension/package.json` と `server/Cargo.toml` の版が、どちらも X.Y.Z になっているかも見ます（[拡張機能の版と ID](#拡張機能の版と-id)）。これを PR にしてマージします
 2. main で注釈付きのタグを付けて push します：`git tag -a vX.Y.Z -m vX.Y.Z` → `git push origin vX.Y.Z`。`v*` のタグは、あとから付け替え・削除ができません（ルールセット）
-3. `.github/workflows/release.yml` が、配る exe と拡張機能を組み立てて、Release を出します。組み立てるジョブ（`build`）は読み取りだけの権限で、Release に書くのは `publish` だけです
-   - タグと組み立てた manifest の版がちがう、または CHANGELOG にその版の欄がないときは、何も作らずに止まります
+3. `.github/workflows/release.yml` が、配る exe と拡張機能を組み立てて、Release を出します。exe（`exe`）と、拡張機能・プラグイン・ライセンスの一覧（`parts`）を並べて組み立て、`pack` が ZIP にします。ここまでは読み取りだけの権限で、Release に書くのは `publish` だけです
+   - タグと組み立てた manifest の版がちがう、または CHANGELOG にその版の欄がないときは、Release を作らずに止まります（`parts` が数分で落ちます）
    - 下書きの Release を作り、説明は CHANGELOG のその版の欄にします（`docs/…` などのリンクは、そのタグの中を指すように直します）
    - ZIP を 2 つ付けてから公開します：`Ludifolio-X.Y.Z-windows-x64.zip` と、同じ中身の `Ludifolio-windows-x64.zip`（README から `releases/latest/download/` でいつも最新を取るため）
 
-ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです：`Ludifolio.exe`・`extension`（組み立てた物）・`playnite/Ludifolio.pext`（組み立てたプラグインをまとめた物）・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`（`cargo about` で作る）。入れる物を変えるときは、`release.yml` の `git archive` の行（拡張機能は、その下の `extension/` に入れる所）を直します。
+ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです：`Ludifolio.exe`・`extension`（組み立てた物）・`playnite/Ludifolio.pext`（組み立てたプラグインをまとめた物）・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`（`cargo about` で作る）。入れる物を変えるときは、`release.yml` の `pack` の `git archive` の行（拡張機能は、その下の `extension/` に入れる所）を直します。
 
 付け直したいときは、Actions の画面で「Release」をタグを指定して動かします（ZIP は置き換え、説明はそのまま）。`release.yml` を変えたときは、`dry_run` にチェックを付けて動かすと、組み立てだけを試せます。
 

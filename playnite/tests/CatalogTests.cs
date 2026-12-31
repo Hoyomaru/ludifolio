@@ -62,6 +62,7 @@ namespace Ludifolio.Playnite.Tests
             Assert.AreEqual(new DateTime(2026, 12, 1), g.ReleasedOn());
             Assert.AreEqual("架空の館を歩く話。<br>&lt;鍵&gt; は 3 つ &amp; 扉は 1 つ", g.IntroHtml());
             Assert.AreEqual("covers/RJ01000060_bg.jpg", g.Background);
+            Assert.AreEqual(("架空の館シリーズ", 90, "全年齢", "ロールプレイング"), (g.Series, g.Score, g.Age, g.Kind));
             Assert.IsFalse(c.Games[1].Installed);
             Assert.AreEqual(-1, c.Games[1].Size);
             Assert.IsNull(c.Games[1].ReleasedOn());
@@ -76,13 +77,17 @@ namespace Ludifolio.Playnite.Tests
             // 初めて・前の版の控え（info がない）・まだ作品情報がなかったときは、全部
             foreach (var last in new[] { null, new SyncedGame { Id = full.Id }, SyncedGame.Of(games[1]) })
             {
-                CollectionAssert.AreEquivalent(new[] { "maker", "genres", "released", "intro", "background" }, SyncedGame.NewInfo(last, full).ToArray());
+                CollectionAssert.AreEquivalent(new[] { "maker", "genres", "released", "intro", "background", "series", "score", "age", "kind" }, SyncedGame.NewInfo(last, full).ToArray());
             }
             // 1 度渡したら、もう渡さない。足りなかったものが来たら、それだけ
             Assert.IsEmpty(SyncedGame.NewInfo(full, full));
             var first = SyncedGame.Of(games[0]);
             first.Info.Remove("background");
             Assert.AreEqual("background", SyncedGame.NewInfo(first, full).Single());
+            // プラグイン 1.3.0 の控えには、シリーズ・評価・年齢区分・形式がない
+            var before = SyncedGame.Of(games[0]);
+            before.Info.RemoveAll(i => new[] { "series", "score", "age", "kind" }.Contains(i));
+            CollectionAssert.AreEquivalent(new[] { "series", "score", "age", "kind" }, SyncedGame.NewInfo(before, full).ToArray());
             // Ludifolio のほうから一度なくなって戻っても、渡し直さない
             var gone = SyncedGame.Of(new CatalogGame { Id = full.Id });
             gone.KeepInfo(full);

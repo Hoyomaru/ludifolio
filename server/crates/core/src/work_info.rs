@@ -1,4 +1,4 @@
-// DLsite の作品情報（サークル・ジャンル・発売日・短い説明・背景の画像）。Playnite に渡す写し（playnite.rs）に入れる。
+// DLsite の作品情報（サークル・ジャンル・発売日・短い説明・背景の画像・シリーズ・評価・年齢区分・作品の形式）。Playnite に渡す写し（playnite.rs）に入れる。
 // 設定で「Playnite に出す作品情報も取る」を選んだときだけ、表紙のあとに取る（Ludifolio の画面には出さない）。
 // 中身は covers\info.json、背景は covers\<番号>_bg.jpg など。表紙とちがい、1 回に 1 件しか尋ねられない（送るのは番号だけ）
 
@@ -22,6 +22,9 @@ const BACKGROUND_MAX_MB: usize = 5;
 const GIVE_UP_AFTER: usize = 3;
 /// info.json を保存する間（件。1 件ごとに書くと、そのたびに Playnite に渡す写しも作り直す）
 const SAVE_EVERY: usize = 10;
+/// 取る欄の番号。欄を足したら上げる（小さい番号で覚えている作品は、次に取り直す）。
+/// 2：シリーズ・評価・年齢区分・作品の形式（4.13.0〜）
+const FIELDS: u32 = 2;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -35,6 +38,16 @@ pub struct WorkInfo {
     pub intro: String,
     /// 背景の画像（covers の中のファイル名。なければ空）
     pub background: String,
+    /// シリーズの名前
+    pub series: String,
+    /// 買った人の評価（100 点満点。まだなければ 0）
+    pub score: u32,
+    /// 年齢区分（「全年齢」「R-15」「18禁」）
+    pub age: String,
+    /// 作品の形式（「ロールプレイング」など）
+    pub kind: String,
+    /// 取ったときの欄の番号（FIELDS。前の版の記録にはないので 0）
+    pub fields: u32,
     /// DLsite に作品がなかった（次からは飛ばす）
     pub missing: bool,
     pub at: String,
@@ -95,6 +108,21 @@ fn parse_product(json: &str) -> Result<Option<(WorkInfo, Vec<String>)>, String> 
         genres,
         released,
         intro: text_of(o, "intro_s").replace("\r\n", "\n"),
+        series: text_of(o, "series_name"),
+        // 星 5 つが 50
+        score: get_ci(o, "rate_average_star")
+            .and_then(Value::as_u64)
+            .filter(|n| *n <= 50)
+            .map_or(0, |n| n as u32 * 2),
+        age: match get_ci(o, "age_category").and_then(Value::as_u64) {
+            Some(1) => "全年齢",
+            Some(2) => "R-15",
+            Some(3) => "18禁",
+            _ => "",
+        }
+        .into(),
+        kind: text_of(o, "work_type_string"),
+        fields: FIELDS,
         ..WorkInfo::default()
     };
     let images = list_of(o, "image_samples")
@@ -105,6 +133,7 @@ fn parse_product(json: &str) -> Result<Option<(WorkInfo, Vec<String>)>, String> 
 }
 
 /// codes のうち、まだ取っていない DLsite の作品の作品情報を取り、covers に保存する。
+///   前の版で取った作品（欄が足りないもの）も取り直す。もう取ってある背景は、そのまま使う。
 ///   作品がなかったものは missing として覚え、次は飛ばす。つながらないものは覚えない（次に取り直す）。
 ///   背景は、見本の画像の 1 枚目（だめなら 2 枚目）。どちらもだめなら、背景なしで覚える。
 ///   ctx があれば進み具合を書き、やめるを見る（やめても、取れた分は残る）
@@ -119,7 +148,8 @@ pub fn update_work_infos(
     let mut infos = read_work_infos(covers)?;
     let mut keys: Vec<String> = Vec::new();
     for k in codes.iter().filter(|c| DLSITE_CODE_RE.is_match(c)).map(|c| upper_invariant(c)) {
-        if !infos.contains_key(&k) && !keys.contains(&k) {
+        let taken = infos.get(&k).is_some_and(|i| i.missing || i.fields >= FIELDS);
+        if !taken && !keys.contains(&k) {
             keys.push(k);
         }
     }
@@ -151,23 +181,34 @@ pub fn update_work_infos(
                 continue;
             }
             Ok(None) => {
-                let gone = WorkInfo {
-                    missing: true,
-                    at: now_text(),
-                    ..WorkInfo::default()
-                };
-                infos.insert(key.clone(), gone);
+                // 前に取ってあれば、その中身は残す（取ったあとに、お店からなくなった作品）
+                match infos.get_mut(key) {
+                    Some(old) => old.fields = FIELDS,
+                    None => {
+                        let gone = WorkInfo {
+                            missing: true,
+                            at: now_text(),
+                            ..WorkInfo::default()
+                        };
+                        infos.insert(key.clone(), gone);
+                    }
+                }
                 r.missing += 1;
             }
             Ok(Some((mut info, images))) => {
-                info.background = images
-                    .iter()
-                    .take(2)
-                    .find_map(|url| {
-                        sleep_ms(gap_ms.min(300));
-                        save_image(f, url, "", covers, &format!("{key}_bg"), BACKGROUND_MAX_MB).ok()
-                    })
-                    .unwrap_or_default();
+                let old = infos.get(key).map(|i| i.background.clone()).unwrap_or_default();
+                info.background = if !old.is_empty() && covers.join(&old).is_file() {
+                    old
+                } else {
+                    images
+                        .iter()
+                        .take(2)
+                        .find_map(|url| {
+                            sleep_ms(gap_ms.min(300));
+                            save_image(f, url, "", covers, &format!("{key}_bg"), BACKGROUND_MAX_MB).ok()
+                        })
+                        .unwrap_or_default()
+                };
                 info.at = now_text();
                 infos.insert(key.clone(), info);
                 r.got += 1;
@@ -194,6 +235,7 @@ mod tests {
 
     const HOUSE: &str = r#"[{"workno":"RJ01000001","maker_name":" 架空サークル ","regist_date":"2026-12-01 16:00:00",
         "genres":[{"name":"探索"},{"name":"パズル"},{"name":"探索"},{"name":null}],"intro_s":"架空の館を\r\n歩く話",
+        "series_name":"架空の館シリーズ","rate_average_star":45,"age_category":3,"work_type_string":"ロールプレイング",
         "image_samples":[{"url":"//evil.example/0.jpg"},{"url":"//img.dlsite.jp/1.jpg"},{"url":"//img.dlsite.jp/2.jpg"}]}]"#;
 
     #[test]
@@ -202,12 +244,22 @@ mod tests {
         assert_eq!((i.maker.as_str(), i.released.as_str()), ("架空サークル", "2026-12-01"));
         assert_eq!(i.genres, ["探索", "パズル"]);
         assert_eq!(i.intro, "架空の館を\n歩く話");
+        assert_eq!(
+            (i.series.as_str(), i.score, i.age.as_str(), i.kind.as_str()),
+            ("架空の館シリーズ", 90, "18禁", "ロールプレイング")
+        );
         assert_eq!(images, ["https://img.dlsite.jp/1.jpg", "https://img.dlsite.jp/2.jpg"]);
         // 欄がない・null でも読む（見本の画像のない作品は null）
-        let (i, images) = parse_product(r#"[{"regist_date":"近日","genres":null,"image_samples":null}]"#)
-            .unwrap()
-            .unwrap();
-        assert_eq!((i, images.len()), (WorkInfo::default(), 0));
+        let (i, images) = parse_product(
+            r#"[{"regist_date":"近日","genres":null,"image_samples":null,"series_name":null,"rate_average_star":null,"age_category":9}]"#,
+        )
+        .unwrap()
+        .unwrap();
+        let empty = WorkInfo {
+            fields: FIELDS,
+            ..WorkInfo::default()
+        };
+        assert_eq!((i, images.len()), (empty, 0));
         assert!(parse_product("[]").unwrap().is_none());
         for bad in ["{}", "[1]", "null", "<html>"] {
             assert!(parse_product(bad).is_err(), "{bad}");
@@ -277,6 +329,39 @@ mod tests {
     }
 
     #[test]
+    fn takes_again_what_an_older_version_took() {
+        let d = temp_dir("work-info-fields");
+        std::fs::write(
+            info_path(&d),
+            r#"{"RJ01000001":{"maker":"前の名前","background":"RJ01000001_bg.png","at":"x"},
+                "RJ01000002":{"maker":"お店からなくなった","at":"x"},
+                "RJ01000004":{"maker":"つながらない","at":"x"},"RJ01000005":{"missing":true,"at":"x"}}"#,
+        )
+        .unwrap();
+        std::fs::write(d.join("RJ01000001_bg.png"), "x").unwrap();
+        let f = Test::default();
+        let list = codes(&["RJ01000001", "RJ01000002", "RJ01000004", "RJ01000005"]);
+        let r = update_work_infos(&list, &d, &f, 0, None).unwrap();
+        assert_eq!((r.got, r.missing, r.failed), (1, 1, 1));
+        let infos = read_work_infos(&d).unwrap();
+        let house = &infos["RJ01000001"];
+        assert_eq!((house.maker.as_str(), house.score), ("架空サークル", 90));
+        // 背景は取り直さない
+        assert_eq!(house.background, "RJ01000001_bg.png");
+        assert!(!d.join("RJ01000001_bg.jpg").exists());
+        // もうない作品・つながらない作品は、前の中身のまま
+        assert_eq!(
+            (infos["RJ01000002"].maker.as_str(), infos["RJ01000002"].missing),
+            ("お店からなくなった", false)
+        );
+        assert_eq!(infos["RJ01000004"].maker, "つながらない");
+        // 次は、つながらなかったものだけ
+        f.asked.borrow_mut().clear();
+        update_work_infos(&list, &d, &f, 0, None).unwrap();
+        assert_eq!(*f.asked.borrow(), ["RJ01000004"]);
+    }
+
+    #[test]
     fn gives_up_when_it_cannot_connect() {
         let d = temp_dir("work-info-offline");
         let f = Test::default();
@@ -302,6 +387,7 @@ mod tests {
         let r = update_work_infos(&[code], &d, &crate::covers::NetFetch, 0, None).unwrap();
         assert_eq!((r.got, r.failed), (1, 0), "{}", r.error);
         let info = read_work_infos(&d).unwrap().into_values().next().unwrap();
+        assert!(!info.age.is_empty() && !info.kind.is_empty());
         assert!(!info.maker.is_empty() && !info.released.is_empty() && d.join(&info.background).is_file());
     }
 }

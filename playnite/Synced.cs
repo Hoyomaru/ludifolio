@@ -1,6 +1,6 @@
 // 前に Playnite へ写した中身の控え（プラグインのデータの置き場の synced.json）。
 // 作品名・表紙・リンクは Playnite で手で直せるので、Ludifolio のほうが変わったときだけ書き換え、手で直したものを毎回戻さない。
-// 作品情報（サークル・ジャンル・発売日・説明・背景）は、空の欄に 1 度だけ入れる。手で空にしたものを、また入れない。
+// 作品情報（サークル・ジャンル・発売日・説明・背景・シリーズ・評価・年齢区分・形式）は、空の欄に 1 度だけ入れる。手で空にしたものを、また入れない。
 // Playnite の部品を使わない（Playnite がなくてもテストできるように）
 using System;
 using System.Collections.Generic;
@@ -47,6 +47,10 @@ namespace Ludifolio.Playnite
         public const string InfoReleased = "released";
         public const string InfoIntro = "intro";
         public const string InfoBackground = "background";
+        public const string InfoSeries = "series";
+        public const string InfoScore = "score";
+        public const string InfoAge = "age";
+        public const string InfoKind = "kind";
 
         /// <summary>g にある作品情報の名前</summary>
         private static IEnumerable<string> InfoOf(CatalogGame g)
@@ -70,6 +74,22 @@ namespace Ludifolio.Playnite
             if (!string.IsNullOrEmpty(g.Background))
             {
                 yield return InfoBackground;
+            }
+            if (!string.IsNullOrEmpty(g.Series))
+            {
+                yield return InfoSeries;
+            }
+            if (g.Score > 0)
+            {
+                yield return InfoScore;
+            }
+            if (!string.IsNullOrEmpty(g.Age))
+            {
+                yield return InfoAge;
+            }
+            if (!string.IsNullOrEmpty(g.Kind))
+            {
+                yield return InfoKind;
             }
         }
 

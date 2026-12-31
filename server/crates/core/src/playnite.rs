@@ -54,7 +54,7 @@ pub struct Game {
     pub translated: bool,
     /// まだ数えていなければ -1
     pub size: i64,
-    /// サークルかブランド。ここから background までは、設定で「作品情報も取る」を選んだ DLsite の作品だけ（ほかは空。work_info.rs）
+    /// サークルかブランド。ここから kind までは、設定で「作品情報も取る」を選んだ DLsite の作品だけ（ほかは空。work_info.rs）
     pub maker: String,
     pub genres: Vec<String>,
     /// 発売日（2026-12-01 の形）
@@ -63,6 +63,14 @@ pub struct Game {
     pub intro: String,
     /// 背景の画像のファイル（data からの相対パス）
     pub background: String,
+    /// シリーズの名前。ここから kind までは 4.13.0〜
+    pub series: String,
+    /// 買った人の評価（100 点満点。まだなければ 0）
+    pub score: u32,
+    /// 年齢区分（「全年齢」「R-15」「18禁」）
+    pub age: String,
+    /// 作品の形式（「ロールプレイング」など）
+    pub kind: String,
     /// Ludifolio で選んだ exe（書かない。exes を決めるのに使う）
     #[serde(skip)]
     pub saved_exe: String,
@@ -147,6 +155,10 @@ fn game_of(it: &ItemView, infos: &WorkInfos) -> Game {
         } else {
             format!("covers/{}", info.background)
         },
+        series: info.series,
+        score: info.score,
+        age: info.age,
+        kind: info.kind,
         saved_exe: it.exe.clone(),
     }
 }
@@ -297,6 +309,10 @@ mod tests {
             released: "2026-12-01".into(),
             intro: "架空の館を歩く話".into(),
             background: "RJ01000060_bg.jpg".into(),
+            series: "架空の館シリーズ".into(),
+            score: 90,
+            age: "全年齢".into(),
+            kind: "ロールプレイング".into(),
             ..WorkInfo::default()
         };
         let infos = WorkInfos::from([("RJ01000060".to_string(), info)]);
@@ -321,6 +337,10 @@ mod tests {
             ("架空サークル", ["探索".to_string()].as_slice(), "2026-12-01", "架空の館を歩く話")
         );
         assert_eq!(g.background, "covers/RJ01000060_bg.jpg");
+        assert_eq!(
+            (g.series.as_str(), g.score, g.age.as_str(), g.kind.as_str()),
+            ("架空の館シリーズ", 90, "全年齢", "ロールプレイング")
+        );
         // 番号も AS の結果も表紙もないもの
         let mut it = item("path:/ゲーム/x", "");
         it.code = String::new();
@@ -354,6 +374,10 @@ mod tests {
             released: "2026-12-01".into(),
             intro: "架空の館を歩く話。\n<鍵> は 3 つ & 扉は 1 つ".into(),
             background: "covers/RJ01000060_bg.jpg".into(),
+            series: "架空の館シリーズ".into(),
+            score: 90,
+            age: "全年齢".into(),
+            kind: "ロールプレイング".into(),
             saved_exe: "Game.exe".into(),
         };
         let garden = Game {

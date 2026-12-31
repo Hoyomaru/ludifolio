@@ -15,7 +15,7 @@ resolver = "3"
 [workspace.package]
 # Ludifolio の版。使うのは exe の crates/bin だけ（App::new に渡す）。ほかのクレートは 0.0.0 のままにする：
 # クレートの版が変わると、cargo は中身が同じでも別の物として全部を組み立て直し、前の組み立て結果も target に残す
-version = "4.13.0"
+version = "4.14.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false

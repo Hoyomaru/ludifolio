@@ -31,6 +31,8 @@ pub struct Paths {
     pub extension: PathBuf,
     /// 更新の状態（AS の結果・持っている作品・版を直した記録）
     pub state: PathBuf,
+    /// DLsite の作品ページの、いちばん新しい更新（設定で選んだときだけ）
+    pub dlsite_news: PathBuf,
     /// フォルダ名を変えた記録（戻すのに使う）
     pub rename_logs: PathBuf,
     /// 古い版・重なった作品を消す前に写したセーブ
@@ -75,6 +77,7 @@ impl Paths {
             links: data_dir.join("links.json"),
             backups: data_dir.join("bookmark-backups"),
             state: data_dir.join("as-results.json"),
+            dlsite_news: data_dir.join("dlsite-updates.json"),
             rename_logs: data_dir.join("rename-logs"),
             save_backups: data_dir.join("save-backups"),
             patch_backups: data_dir.join("patch-backups"),
@@ -177,6 +180,8 @@ pub struct App {
     arrivals: Mutex<crate::arrivals::ArrivalState>,
     /// Playnite に渡す写しを、いつ書いたか
     playnite: Mutex<crate::playnite::ExportState>,
+    /// DLsite の更新情報を尋ねている様子
+    dlsite_news: Mutex<crate::dlsite_news::NewsState>,
     finishers: HashMap<&'static str, Finisher>,
 }
 
@@ -218,6 +223,7 @@ impl App {
             patch: Mutex::default(),
             arrivals: Mutex::default(),
             playnite: Mutex::default(),
+            dlsite_news: Mutex::default(),
             finishers: HashMap::new(),
         };
         crate::check::register_finishers(&mut app);
@@ -324,6 +330,10 @@ impl App {
 
     pub(crate) fn playnite(&self) -> MutexGuard<'_, crate::playnite::ExportState> {
         guard(&self.playnite)
+    }
+
+    pub(crate) fn dlsite_news(&self) -> MutexGuard<'_, crate::dlsite_news::NewsState> {
+        guard(&self.dlsite_news)
     }
 
     pub fn arrivals(&self) -> MutexGuard<'_, crate::arrivals::ArrivalState> {

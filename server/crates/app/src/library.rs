@@ -323,6 +323,7 @@ pub(crate) fn fake_covers(app: &App) -> Result<Option<covers::FakeFetch>, ApiErr
     Ok(Some(covers::FakeFetch {
         info: get("info").map_or_else(|| "{}".to_string(), Value::to_string),
         products: get("products").and_then(Value::as_object).cloned().unwrap_or_default(),
+        revisions: get("revisions").and_then(Value::as_object).cloned().unwrap_or_default(),
     }))
 }
 

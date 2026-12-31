@@ -30,6 +30,8 @@ pub struct Args {
     pub quit_wait_seconds: u64,
     /// playnite.json の元のファイルが変わったかを見る間（ミリ秒）。起動の引数にはなく、テストだけが短くする
     pub playnite_look_ms: u64,
+    /// DLsite の更新情報を尋ねる作品があるかを見る間（ミリ秒）。これも、テストだけが短くする
+    pub dlsite_look_ms: u64,
     /// ライブラリで、この作品だけを出して開く（作品の鍵。もう動いていれば、そちらに渡す）
     pub work: Option<String>,
     /// 窓を開かず、この作品（フォルダ）のセーブを退避して終わる（遊び終わったとき。設定で切ってあれば何もしない）
@@ -51,6 +53,7 @@ impl Default for Args {
             play_poll_seconds: 5,
             quit_wait_seconds: 1800,
             playnite_look_ms: 2000,
+            dlsite_look_ms: 60_000,
             work: None,
             backup_saves: None,
         }

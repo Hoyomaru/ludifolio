@@ -38,6 +38,7 @@ pub struct SettingsPatch {
     pub bookmark_folder: Option<String>,
     pub extension_ready: Option<bool>,
     pub playnite_info: Option<bool>,
+    pub dlsite_news: Option<bool>,
     pub auto_saves: Option<bool>,
 }
 
@@ -99,6 +100,9 @@ pub fn update(app: &App, p: &SettingsPatch) -> Result<Settings, ApiError> {
     }
     if let Some(v) = p.playnite_info {
         set_ci(o, "PlayniteInfo", json!(v));
+    }
+    if let Some(v) = p.dlsite_news {
+        set_ci(o, "DlsiteNews", json!(v));
     }
     if let Some(v) = p.auto_saves {
         set_ci(o, "AutoSaves", json!(v));

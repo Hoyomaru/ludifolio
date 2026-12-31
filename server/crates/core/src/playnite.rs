@@ -10,7 +10,7 @@ use crate::stores;
 use crate::title::{ci_eq, ci_key};
 use crate::work_info::WorkInfos;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// 形の番号。プラグインは、知っている番号より大きければ読まずに知らせる
@@ -50,6 +50,8 @@ pub struct Game {
     pub links: Vec<Link>,
     /// AS に新しい版がある
     pub update: bool,
+    /// 日付から見て、新しい版があるかもしれない（更新の画面の「新しい版かもしれないもの」「DLsite に、もっと新しい版が出ているもの」。4.13.0〜）
+    pub maybe_update: bool,
     /// 翻訳・パッチがある
     pub translated: bool,
     /// まだ数えていなければ -1
@@ -82,9 +84,9 @@ pub struct Link {
     pub url: String,
 }
 
-/// ライブラリの行から作る。アーカイブは起動できないので出さない。exe はまだ（ディスクを見るので fill_exes で）。
+/// ライブラリの行から作る。maybe は、日付から見て新しい版があるかもしれない作品の番号（ci_key の形）。アーカイブは起動できないので出さない。exe はまだ（ディスクを見るので fill_exes で）。
 /// 同じ番号のフォルダが 2 つ以上あれば、フォルダがあるもの・新しい版・あとで変わったものの順に 1 つを選ぶ（Playnite は番号ごとに 1 つ）
-pub fn games(items: &[ItemView], infos: &WorkInfos) -> Vec<Game> {
+pub fn games(items: &[ItemView], infos: &WorkInfos, maybe: &HashSet<String>) -> Vec<Game> {
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut picked: Vec<&ItemView> = Vec::new();
     for it in items.iter().filter(|i| !i.is_archive) {
@@ -97,7 +99,7 @@ pub fn games(items: &[ItemView], infos: &WorkInfos) -> Vec<Game> {
             }
         }
     }
-    picked.into_iter().map(|it| game_of(it, infos)).collect()
+    picked.into_iter().map(|it| game_of(it, infos, maybe)).collect()
 }
 
 fn is_better(a: &ItemView, b: &ItemView) -> bool {
@@ -110,7 +112,7 @@ fn is_better(a: &ItemView, b: &ItemView) -> bool {
     }
 }
 
-fn game_of(it: &ItemView, infos: &WorkInfos) -> Game {
+fn game_of(it: &ItemView, infos: &WorkInfos, maybe: &HashSet<String>) -> Game {
     let mut links: Vec<Link> = Vec::new();
     let mut store = "";
     if let Some((name, url)) = stores::page_link(&it.code) {
@@ -131,6 +133,7 @@ fn game_of(it: &ItemView, infos: &WorkInfos) -> Game {
         .and_then(|c| c.strip_prefix('/'))
         .map(|c| c.split_once("?v=").unwrap_or((c, "")))
         .unwrap_or_default();
+    let update = found.is_some_and(|a| a.cmp == "新しい版あり");
     let info = infos.get(&cover_key(&it.code, &it.name)).cloned().unwrap_or_default();
     Game {
         id: it.key.clone(),
@@ -143,7 +146,8 @@ fn game_of(it: &ItemView, infos: &WorkInfos) -> Game {
         cover_at: cover_at.into(),
         store: store.into(),
         links,
-        update: found.is_some_and(|a| a.cmp == "新しい版あり"),
+        update,
+        maybe_update: !update && maybe.contains(&ci_key(&it.code)),
         translated: it.as_info.as_ref().is_some_and(|a| a.patch),
         size: it.size,
         maker: info.maker,
@@ -316,7 +320,8 @@ mod tests {
             ..WorkInfo::default()
         };
         let infos = WorkInfos::from([("RJ01000060".to_string(), info)]);
-        let g = games(std::slice::from_ref(&it), &infos).remove(0);
+        let maybe = HashSet::from([ci_key("RJ01000060")]);
+        let g = games(std::slice::from_ref(&it), &infos, &maybe).remove(0);
         assert_eq!(
             (g.id.as_str(), g.title.as_str(), g.version.as_str()),
             ("RJ01000060", "架空の館", "1.0")
@@ -325,7 +330,11 @@ mod tests {
             (g.cover.as_str(), g.cover_at.as_str()),
             ("covers/RJ01000060.jpg", "2026-12-01T10%3A00%3A00")
         );
-        assert!(g.installed && g.update && g.translated);
+        // 版で比べて新しいとわかっていれば、「かも」は付けない
+        assert!(g.installed && g.update && !g.maybe_update && g.translated);
+        it.as_info = None;
+        let g2 = games(std::slice::from_ref(&it), &infos, &maybe).remove(0);
+        assert!(!g2.update && g2.maybe_update);
         assert_eq!(
             g.links.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
             ["DLsite", "AS のスレッド"]
@@ -344,8 +353,8 @@ mod tests {
         // 番号も AS の結果も表紙もないもの
         let mut it = item("path:/ゲーム/x", "");
         it.code = String::new();
-        let g = games(&[it], &infos).remove(0);
-        assert!(g.links.is_empty() && g.store.is_empty() && g.cover.is_empty() && !g.update && !g.translated);
+        let g = games(&[it], &infos, &maybe).remove(0);
+        assert!(g.links.is_empty() && g.store.is_empty() && g.cover.is_empty() && !g.update && !g.maybe_update && !g.translated);
         assert!(g.maker.is_empty() && g.genres.is_empty() && g.background.is_empty());
     }
 
@@ -367,6 +376,7 @@ mod tests {
                 url: "https://example.com/RJ01000060".into(),
             }],
             update: true,
+            maybe_update: false,
             translated: true,
             size: 1_234_567_890_123,
             maker: "架空サークル".into(),
@@ -384,6 +394,7 @@ mod tests {
             id: r"path:c:\ゲーム\番号のない庭".into(),
             title: "番号のない庭".into(),
             path: r"C:\ゲーム\番号のない庭".into(),
+            maybe_update: true,
             size: -1,
             ..Game::default()
         };
@@ -412,7 +423,7 @@ mod tests {
             [old.clone(), new.clone(), gone.clone(), zip.clone(), other.clone()],
             [gone, zip, new, other, old],
         ] {
-            let g = games(&list, &WorkInfos::new());
+            let g = games(&list, &WorkInfos::new(), &HashSet::new());
             assert_eq!(g.len(), 2);
             assert_eq!(g.iter().find(|g| g.id == "RJ01000060").unwrap().version, "1.10");
         }

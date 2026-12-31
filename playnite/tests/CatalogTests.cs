@@ -56,6 +56,7 @@ namespace Ludifolio.Playnite.Tests
             Assert.AreEqual("DLsite", g.Store);
             Assert.AreEqual("https://example.com/RJ01000060", g.Links.Single().Url);
             Assert.IsTrue(g.Installed && g.Update && g.Translated);
+            Assert.IsTrue(!g.MaybeUpdate && c.Games[1].MaybeUpdate);
             Assert.AreEqual(1234567890123, g.Size);
             Assert.AreEqual("架空サークル", g.Maker);
             CollectionAssert.AreEqual(new[] { "探索", "パズル" }, g.Genres);

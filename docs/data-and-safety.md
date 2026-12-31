@@ -14,6 +14,7 @@
 | `playnite.json` | [Playnite のプラグイン](playnite.md)に渡す、ライブラリの写し。消しても、次に Ludifolio を開くと作り直します |
 | `playnite-played.json` | Playnite のプラグインが書く、[Playnite の記録](playnite.md#playnite-の記録で片付ける)（プレイ状況・遊んだ日と時間）。消しても、次に Playnite を開くと作り直します |
 | `as-results.json` | 前回の AS の結果と、集めた持っている作品（「同じ版だった」の印も） |
+| `dlsite-updates.json` | [DLsite の更新を自動で調べる](update.md#dlsite-の更新を自動で調べる)ときの、作品ごとのいちばん新しい更新の日と版。消しても、また調べます |
 | `dlsite-search-cache.json` | DLsite の検索結果 |
 | `bookmark-backups` | ブックマークのバックアップ |
 | `save-backups` | 退避したセーブ（AppData の分は、中の `%LOCALLOW%`・`%APPDATA%`・`%LOCALAPPDATA%` のフォルダ、レジストリの分は `%HKCU%\PlayerPrefs.json`） |
@@ -38,6 +39,7 @@
 | DLsite | 「フォルダ名」で RJ番号を探すとき（送る前に聞きます） | 検索する言葉（ゲームの中の作品名か、フォルダ名を整えたもの） |
 | AS（拡張機能） | AS のページで「開始」を押したとき | 作品の番号と、作品名で探すときは作品名の前のほう |
 | DLsite（拡張機能） | AS で見つかった版や、手元のものと比べるとき | 作品の番号（更新情報を読みます） |
+| DLsite | 設定で「DLsite の更新情報を自動で調べる」を選んだとき。Ludifolio を開いている間に、同じ作品は 7 日に 1 回 | 作品の番号 |
 | GitHub（`api.github.com`） | 新しい版のお知らせで「確かめる」と答えたとき。7 日に 1 回まで | 最新の Release を尋ねる要求だけ（作品・フォルダ・設定のことは送りません） |
 
 - 新しい版のお知らせは、初めて開いたときに、確かめてよいかを尋ねます。新しい版があっても知らせるだけで、入れ替えはしません。「設定」の「新しい版のお知らせ」で、いつでも変えられ、「今すぐ確かめる」もできます

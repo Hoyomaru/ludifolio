@@ -25,6 +25,7 @@ namespace Ludifolio.Playnite
     public sealed class LudifolioPlugin : LibraryPlugin
     {
         private const string UpdateTag = "新しい版あり";
+        private const string MaybeTag = "新しい版かも";
         private const string TranslatedTag = "翻訳あり";
         private const string NoticeId = "ludifolio-catalog";
 
@@ -242,6 +243,7 @@ namespace Ludifolio.Playnite
         private bool MarkGone(Game game)
         {
             var changed = SetTag(game, UpdateTag, false);
+            changed |= SetTag(game, MaybeTag, false);
             if (game.IsInstalled && !game.OverrideInstallState)
             {
                 game.IsInstalled = false;
@@ -254,6 +256,7 @@ namespace Ludifolio.Playnite
         private bool Update(string file, Game game, CatalogGame now, SyncedGame last, SyncedGame next)
         {
             var changed = SetTag(game, UpdateTag, now.Update);
+            changed |= SetTag(game, MaybeTag, now.MaybeUpdate);
             changed |= SetTag(game, TranslatedTag, now.Translated);
             // 場所と「導入済み」は、Playnite が更新するときと同じ直し方
             if (!game.OverrideInstallState)

@@ -646,6 +646,32 @@ impl SettingsPage {
             )
     }
 
+    fn updates_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::section("更新")
+            .child(ui::help(
+                "Ludifolio を開いている間に、持っている作品を 1 つずつ DLsite に尋ね、手元より新しい更新があれば「更新」の画面と Playnite に出します。同じ作品は 7 日に 1 回です。送るのは作品の番号だけです。",
+            ))
+            .child(
+                Checkbox::new("dlsite-news")
+                    .label("DLsite の更新情報を自動で調べる")
+                    .checked(s.dlsite_news)
+                    .on_click(cx.listener(|this, on: &bool, window, cx| this.set_dlsite_news(*on, window, cx))),
+            )
+    }
+
+    fn set_dlsite_news(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.save(
+            move |_| SettingsPatch {
+                dlsite_news: Some(on),
+                ..Default::default()
+            },
+            "保存しました",
+            &[],
+            window,
+            cx,
+        );
+    }
+
     fn saves_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
         ui::section("セーブ")
             .child(ui::help(
@@ -762,6 +788,7 @@ impl Render for SettingsPage {
                 .child(self.game_dirs_section(&s, cx))
                 .child(self.arrival_dirs_section(&s, cx))
                 .child(self.judge_section())
+                .child(self.updates_section(&s, cx))
                 .child(self.saves_section(&s, cx))
                 .child(self.playnite_section(&s, cx))
                 .child(self.version_section(cx)),
@@ -914,6 +941,18 @@ mod tests {
             assert_eq!(api.settings().unwrap().playnite_info, on);
             assert_eq!(read(cx, &page, |p| p.s.as_ref().unwrap().playnite_info), on);
             assert!(status(cx, &page).is_some_and(|(_, ok)| ok));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn dlsite_news_is_off_until_chosen(cx: &mut TestAppContext) {
+        let d = temp_dir("gui-settings-news");
+        let api = api(&d);
+        let (w, page) = open(cx, |window, cx| SettingsPage::new(api.clone(), window, cx));
+        assert!(!api.settings().unwrap().dlsite_news);
+        for on in [true, false] {
+            act(cx, w, &page, |p, window, cx| p.set_dlsite_news(on, window, cx));
+            assert_eq!(api.settings().unwrap().dlsite_news, on);
         }
     }
 

@@ -5,6 +5,8 @@ mod common;
 use common::*;
 use ludifolio_app::library;
 use ludifolio_app::settings::{self, SettingsPatch};
+use ludifolio_app::updates;
+use ludifolio_core::testutil::write_dated;
 use serde_json::{Value, json};
 
 #[test]
@@ -128,4 +130,76 @@ fn playnite_json_follows_the_library() {
     srv.app.life().running = false;
     assert!(srv.wait_exit(15));
     assert_eq!(game("架空の館（DLsite）")["update"], false);
+}
+
+#[test]
+fn dlsite_news_reach_playnite() {
+    let t = temp_dir("dlsite-news-app");
+    let data = t.join("data");
+    let games = t.join("ゲーム-news");
+    let work = |name: &str| {
+        let dir = games.join(name);
+        write_dated(&dir.join("Game.exe"), "x", "2023-10-01");
+        dir
+    };
+    let (house, garden) = (work("[RJ01000060] 架空の館 v1.0"), work("[RJ01000061] 架空の庭 v1.0"));
+    new_updates_data(&data, &[&games]);
+    let news = |date: &str| json!([{ "release_date": date, "content_update_type": ["不具合修正"], "info": "Ver1.2に更新" }]);
+    write_fake_dlsite(
+        &data,
+        &json!({ "search": {}, "titles": {}, "info": {},
+                 "revisions": { "RJ01000060": news("2024年02月03日"), "RJ01000061": news("2024年02月03日") } }),
+    );
+    let owned = |code: &str, dir: &std::path::Path, ver: &str| json!({ "Code": code, "Path": s(dir), "Name": dir.file_name().unwrap().to_str(), "Version": ver, "FileDate": "2023-10-01" });
+    write(
+        &data.join("as-results.json"),
+        &json!({ "ReceivedAt": "2026-12-01T10:00:00", "Head": head(),
+                 "Rows": [row("RJ01000060", "1.0", "1.0", "手元と同じ版"), row("RJ01000061", "1.2", "1.0", "新しい版あり")],
+                 "Owned": [owned("RJ01000060", &house, "1.0"), owned("RJ01000061", &garden, "1.0")] })
+        .to_string(),
+    );
+    let srv = Srv::start_watching(&data, |a| {
+        a.fake_dlsite = true;
+        a.playnite_look_ms = 200;
+        a.dlsite_look_ms = 200;
+    });
+    let tags = |id: &str| -> (bool, bool) {
+        let text = std::fs::read_to_string(data.join("playnite.json")).unwrap_or_default();
+        let v: Value = serde_json::from_str(&text).unwrap_or_default();
+        let list = v["games"].as_array().cloned().unwrap_or_default();
+        let g = list.into_iter().find(|g| g["id"] == id).unwrap_or_default();
+        (g["update"] == true, g["maybeUpdate"] == true)
+    };
+    srv.job(library::start_collect);
+    assert!(wait_until(15, || tags("RJ01000061") == (true, false)));
+
+    // It: 設定で選ぶまでは、DLsite に尋ねない
+    let file = data.join("dlsite-updates.json");
+    assert!(!wait_until(1, || file.exists()));
+    assert_eq!(srv.read(updates::view).rows.len(), 1);
+    let set = |on: bool| {
+        let p = SettingsPatch {
+            dlsite_news: Some(on),
+            ..Default::default()
+        };
+        srv.write(|app| settings::update(app, &p));
+    };
+
+    // It: 選ぶと自分で尋ねて、更新の画面と、Playnite に渡す写しに出す。版で比べて新しいとわかっているものは、そのまま
+    set(true);
+    assert!(wait_until(15, || tags("RJ01000060") == (false, true)));
+    assert_eq!(tags("RJ01000061"), (true, false));
+    let rows = srv.read(updates::view).rows;
+    let r = rows.iter().find(|r| r.code == "RJ01000060").unwrap();
+    assert_eq!((r.suggested.as_str(), r.maybe()), ("v1.2", true));
+
+    // It: 同じ版だと確かめると外れる
+    srv.write(|app| updates::mark_same(app, "RJ01000060", true));
+    assert!(wait_until(15, || tags("RJ01000060") == (false, false)));
+    srv.write(|app| updates::mark_same(app, "RJ01000060", false));
+    assert!(wait_until(15, || tags("RJ01000060") == (false, true)));
+
+    // It: 設定で切ると、取ってある分も使わない
+    set(false);
+    assert!(wait_until(15, || tags("RJ01000060") == (false, false)));
 }

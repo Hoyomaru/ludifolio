@@ -7,6 +7,8 @@ use crate::fsx;
 use crate::library;
 use crate::server::App;
 use crate::settings;
+use crate::title::ci_key;
+use crate::updates;
 use crate::work_info::{info_path, read_work_infos};
 use ludifolio_core::playnite::{Export, FORMAT, fill_exes, games};
 use std::path::Path;
@@ -32,7 +34,9 @@ fn stamp(app: &App) -> Stamp {
         &p.covers.join("index.json"),
         &info_path(&p.covers),
         &p.state,
-        // 「遊び終わったら退避」の設定
+        // DLsite の更新情報
+        &p.dlsite_news,
+        // 「遊び終わったら退避」と、DLsite の更新情報を使うかの設定
         &p.settings,
     ]
     .iter()
@@ -75,6 +79,15 @@ fn changed(app: &App, st: &ExportState) -> Option<(Stamp, Export)> {
     // 読めない（ほかのソフトが開いているなど）ときは、次に見たときにまた試す。わけはライブラリの画面が知らせる
     let items = library::rows(app).ok()?;
     let infos = read_work_infos(&app.paths.covers).ok()?;
+    // 更新の画面で「新しい版かもしれない」とみるもの。読めなければ、付けずに渡す
+    let maybe = updates::read_now(app)
+        .ok()
+        .and_then(|st| updates::update_dtos(&st).ok())
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.maybe())
+        .map(|r| ci_key(&r.code))
+        .collect();
     let export = Export {
         format: FORMAT,
         ludifolio: std::env::current_exe()
@@ -82,7 +95,7 @@ fn changed(app: &App, st: &ExportState) -> Option<(Stamp, Export)> {
             .unwrap_or_default(),
         open_work: true,
         auto_saves: settings::current(app).ok()?.auto_saves,
-        games: games(&items, &infos),
+        games: games(&items, &infos, &maybe),
     };
     Some((now, export))
 }

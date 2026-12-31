@@ -179,14 +179,22 @@ impl CoverFetch for NetFetch {
 }
 
 /// テスト用（-FakeDLsite）：作品名と表紙は fake-dlsite.json の info、作品情報（work_info.rs）は products（番号 → 中身）、
-/// お店の作品は Steam だけ表紙あり、画像は小さな JPEG の頭だけ
+/// 更新情報（dlsite_news.rs）は revisions（番号 → 更新の並び）、/// お店の作品は Steam だけ表紙あり、画像は小さな JPEG の頭だけ
 pub struct FakeFetch {
     pub info: String,
     pub products: Map<String, Value>,
+    pub revisions: Map<String, Value>,
 }
 
 impl CoverFetch for FakeFetch {
     fn text(&self, url: &str) -> Result<String, String> {
+        if let Some(q) = url.strip_prefix(crate::dlsite_news::DLSITE_REVISION_URL) {
+            let list = self.revisions.get(q.split('&').next().unwrap_or_default());
+            return Ok(
+                serde_json::json!({ "success": true, "list": list.cloned().unwrap_or_else(|| Value::Array(Vec::new())), "more": null })
+                    .to_string(),
+            );
+        }
         Ok(match url.strip_prefix(crate::work_info::DLSITE_PRODUCT_URL) {
             Some(code) => Value::Array(self.products.get(code).cloned().into_iter().collect()).to_string(),
             None => self.info.clone(),

@@ -139,6 +139,10 @@ namespace Ludifolio.Playnite
         [DataMember(Name = "update")]
         public bool Update { get; set; }
 
+        /// <summary>日付から見て、新しい版があるかもしれない（4.12.2 までの playnite.json にはない。false）</summary>
+        [DataMember(Name = "maybeUpdate")]
+        public bool MaybeUpdate { get; set; }
+
         /// <summary>翻訳・パッチがある</summary>
         [DataMember(Name = "translated")]
         public bool Translated { get; set; }

@@ -24,6 +24,7 @@
         }
       ],
       "update": true,
+      "maybeUpdate": false,
       "translated": true,
       "size": 1234567890123,
       "maker": "架空サークル",
@@ -51,6 +52,7 @@
       "store": "",
       "links": [],
       "update": false,
+      "maybeUpdate": true,
       "translated": false,
       "size": -1,
       "maker": "",

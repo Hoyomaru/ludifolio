@@ -41,7 +41,7 @@ Rust の Cargo の Workspace です。根の `server/Cargo.toml` に、依存の
 | `net` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
 | `platform` | OS の部品。`sys`（名前付き Mutex・プロセス・文字コード・ごみ箱・ファイルを開く など）・`reg`（レジストリの利用者の鍵）・`ui`（選ぶ窓・ショートカット・知らせの窓）・`clock`（日付と時刻。どの OS でも同じ。ほかのクレートは jiff をじかに使わず、ここを通す）。`clock` のほかは、Windows では `src/windows/`、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。ほかのクレートは `platform::sys::…` のように直接呼ぶ |
 
-いろいろな画面で使う core の部品は、`title.rs`（作品名の整え・似かた・RJ番号）、`stores.rs`（お店の番号・作品名・表紙の取り方）、`owned.rs`（手元の候補集め・照らし合わせ・`links.json`）、`fsx.rs`（ファイルの読み書き）、`jobs.rs`（裏の処理）、`playtime.rs`（遊んでいる作品の見張り）、`covers.rs`（表紙）、`work_info.rs`（Playnite に出す作品情報）です。
+いろいろな画面で使う core の部品は、`title.rs`（作品名の整え・似かた・RJ番号）、`stores.rs`（お店の番号・作品名・表紙の取り方）、`owned.rs`（手元の候補集め・照らし合わせ・`links.json`）、`fsx.rs`（ファイルの読み書き）、`jobs.rs`（裏の処理）、`playtime.rs`（遊んでいる作品の見張り）、`covers.rs`（表紙）、`work_info.rs`（Playnite に出す作品情報）、`dlsite_news.rs`（DLsite の更新情報）です。
 
 Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした前の PowerShell 版のファイルの名前です（git の履歴にあります）。
 
@@ -58,7 +58,7 @@ Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした
 | 　セーブ | `saves.rs`（「重なった作品」でも使う） | `tools/saves.rs` | `dedupe/saves.rs`・`dedupe/outside.rs`（AppData の保存先）・`dedupe/prefs.rs`（Unity の PlayerPrefs）・`dedupe/auto.rs`（遊び終わったとき）・`dedupe/restore.rs` |
 | 　片付ける | `library.rs` | `tools/cleanup.rs` | `dedupe/cleanup.rs`・`playnite.rs`（Playnite の記録を読む） |
 | 　Playnite に渡す写し | （画面はない） | `playnite.rs`（いつ書くか） | `playnite.rs`（中身の形） |
-| 更新 | `updates/`・`updates_model.rs` | `updates.rs`・`import/mod.rs`（新しい版の取り込み） | `updates.rs`・`work_date.rs`（ファイルの日付から、いつの版かを推す） |
+| 更新 | `updates/`・`updates_model.rs` | `updates.rs`・`dlsite_news.rs`（DLsite の更新情報を、いつ尋ねるか）・`import/mod.rs`（新しい版の取り込み） | `updates.rs`・`dlsite_news.rs`・`work_date.rs`（ファイルの日付から、いつの版かを推す） |
 | 照らし合わせ | `check.rs`・`check_model.rs` | `check.rs` | `wishlist.rs`・`owned.rs` |
 | フォルダ名 | `rename/`・`rename_model.rs` | `tools/rename.rs` | `rename.rs`・`identify/` |
 | 重なった作品 | `dedupe.rs`・`dedupe_model.rs` | `tools/dedupe.rs` | `dedupe/` |
@@ -207,7 +207,7 @@ AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくる�
 - `updates::folder_version`：フォルダ名の版。名前を変える・消すものを決める所（フォルダ名をそろえる・重なった作品・新しい版の取り込み）は、これだけを使う
 - `identify::inside_version`：フォルダ名に版がない作品の、中から読んだ版と読んだ所。まちがうことがあるので、画面に出すときは、どこから読んだかも出す
 - 目録の行（`library::Item`）の `best_version` は、フォルダ名の版、なければ中から読んだもの。ライブラリ・届いたもの・Playnite に渡す写しで使う
-- `work_date::work_date`：中のファイルの日付から推した、いつの版か。版の番号では比べられない作品を、更新の画面で、AS の日付版か DLsite のいちばん新しい更新（拡張機能が結果に付けて送る）と比べるときだけに使う。推定なので、版で比べた答え（「新しい版あり」）とは混ぜない
+- `work_date::work_date`：中のファイルの日付から推した、いつの版か。版の番号では比べられない作品を、更新の画面で、AS の日付版か DLsite のいちばん新しい更新（拡張機能が結果に付けて送る。設定で選べば `dlsite_news.rs` が自分で尋ねる）と比べるときだけに使う。推定なので、版で比べた答え（「新しい版あり」）とは混ぜない
 
 ## テスト
 

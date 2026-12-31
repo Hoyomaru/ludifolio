@@ -20,6 +20,7 @@ use crate::server::{ApiError, App};
 use crate::settings::{self};
 use crate::title::ci_eq;
 use crate::values::{get_ci, ps_string, strict_bool, truthy};
+use ludifolio_core::dlsite_news::read_news;
 use ludifolio_core::error::ReadError;
 use ludifolio_core::stores::is_store_code;
 use serde::{Deserialize, Serialize};
@@ -27,9 +28,12 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// 状態ファイルを読み、メモリの途中結果を重ねる
+/// 状態ファイルを読み、メモリの途中結果と、（設定で選んであれば）DLsite の更新情報を重ねる
 pub fn read_now(app: &App) -> Result<WebState, ReadError> {
     let mut s = read_web_state(&app.paths.state)?;
+    if settings::current(app).is_ok_and(|s| s.dlsite_news) {
+        s.news = read_news(&app.paths.dlsite_news)?;
+    }
     if let Some(p) = &app.updates().pending {
         s.head = p.head.clone();
         s.rows = p.rows.clone();

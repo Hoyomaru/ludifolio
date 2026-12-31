@@ -29,6 +29,8 @@ pub struct Settings {
     pub extension_ready: bool,
     /// 表紙を取るときに、Playnite に出す作品情報（work_info.rs）も取る
     pub playnite_info: bool,
+    /// 持っている作品の DLsite の更新情報を、自動で尋ねる（dlsite_news.rs）
+    pub dlsite_news: bool,
     /// 遊び終わったら、セーブを自動で退避する（はじめはオン）
     pub auto_saves: bool,
 }
@@ -158,6 +160,7 @@ pub fn to_dto(raw: &Value) -> Result<Settings, ApiError> {
         bookmark_folder: get("BookmarkFolder").map(ps_string).unwrap_or_default(),
         extension_ready: get("ExtensionReady").is_some_and(truthy),
         playnite_info: get("PlayniteInfo").is_some_and(truthy),
+        dlsite_news: get("DlsiteNews").is_some_and(truthy),
         auto_saves: get("AutoSaves").is_none_or(truthy),
     })
 }

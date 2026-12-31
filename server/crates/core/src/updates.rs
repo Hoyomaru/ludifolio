@@ -8,6 +8,7 @@
 
 use crate::bookmark_file::ps_compact_json;
 use crate::dedupe::{compare_work_version, version_date};
+use crate::dlsite_news::{News, NewsMap};
 use crate::error::ApiError;
 use crate::fsx;
 use crate::identify::{INSIDE_PARALLEL, inside_version, parallel_map, version_from_label, work_code};
@@ -118,6 +119,8 @@ pub struct AsItem {
     pub posted: String,
     pub dlsite_date: String,
     pub dlsite_ver: String,
+    /// dlsite_date は、Ludifolio が DLsite に尋ねたもの（dlsite_news.rs）
+    pub asked: bool,
     pub patch: bool,
     pub count: i64,
     /// 番号でなく作品名で見つけたもの（同じ作品か、確かめてもらう）
@@ -273,6 +276,8 @@ pub struct WebState {
     pub wish_head: Vec<String>,
     pub wish_rows: Vec<Vec<String>>,
     pub wish_received_at: Option<String>,
+    /// DLsite の更新情報（別のファイル。ここには書かない。設定で選んだときだけ、読むときに重ねる）
+    pub news: NewsMap,
 }
 
 impl WebState {
@@ -587,11 +592,11 @@ pub struct ByDate {
     pub near: bool,
     /// 同じ版だと確かめた（「同じ版だった」を押した。もっと新しい日付のものが出たら外れる）
     pub same: bool,
-    /// DLsite の更新と比べた（AS のスレッドに日付も、比べられる版も書いていない）。AS に新しい版があるかはわからない
+    /// DLsite の更新と比べた（AS のスレッドに日付も、比べられる版も書いていないか、AS にあるのは手元の版まで）。AS に新しい版があるかはわからない
     pub dlsite: bool,
     /// DLsite のその更新の版（書いてなければ空）
     pub dlsite_ver: String,
-    /// AS の最新のスレッドが投稿された日（わからなければ空）
+    /// AS の最新のスレッドが投稿された日（わからないか、入っている版がわかっていれば空）
     pub posted: String,
 }
 
@@ -602,14 +607,39 @@ impl ByDate {
     }
 }
 
-/// 版の番号で比べられたか、比べるものがなければ None。手元のほうが後の日付か、同じ日でも None
+/// AS の最新が手元の版までだと、版の番号で比べてわかっているか
+fn as_settled(i: &AsItem) -> bool {
+    ["手元と同じ版", "手元の方が新しい"].iter().any(|c| ci_eq(&i.cmp, c))
+}
+
+/// 日付で比べる：まず AS の日付版と、手元より新しくなければ DLsite の更新と。手元のほうが後の日付か、同じ日なら None。
+/// AS に入っている版がわかっているときに DLsite と比べるのは、Ludifolio が尋ねたもの（設定で選んだときだけ）に限る
 fn by_date(o: &OwnedWork, i: &AsItem, same: &str) -> Option<ByDate> {
-    if ["手元と同じ版", "手元の方が新しい"].iter().any(|c| ci_eq(&i.cmp, c)) {
-        return None;
-    }
+    let settled = as_settled(i);
     let as_date = version_date(&version_key(&i.version));
-    let latest = as_date.or_else(|| clock::parse_date(&i.dlsite_date))?;
-    let dlsite = as_date.is_none();
+    let by_as = as_date.filter(|_| !settled).and_then(|d| newer_by_date(o, i, same, d, false));
+    let clear = |d: &ByDate| !d.near && !d.same;
+    if by_as.as_ref().is_some_and(clear) {
+        return by_as;
+    }
+    let known = settled || as_date.is_some();
+    let by_dlsite = clock::parse_date(&i.dlsite_date)
+        .filter(|_| !known || i.asked)
+        .and_then(|d| newer_by_date(o, i, same, d, true))
+        .map(|mut d| {
+            if known {
+                d.posted.clear();
+            }
+            d
+        });
+    if by_as.is_some() && !by_dlsite.as_ref().is_some_and(clear) {
+        return by_as;
+    }
+    by_dlsite
+}
+
+/// 新しいほうの日付 latest（dlsite なら DLsite の更新、ほかは AS の日付版）を、手元と比べる
+fn newer_by_date(o: &OwnedWork, i: &AsItem, same: &str, latest: Date, dlsite: bool) -> Option<ByDate> {
     let my_ver = version_key(&o.version);
     // DLsite の版の番号が手元と比べられるなら、日付より先に見る。中から読んだ版は、書き直し忘れて古いことがあるので、日付も見る
     let order = if dlsite {
@@ -671,15 +701,32 @@ fn update_rows(st: &WebState, info: &AsInfo) -> Vec<UpdateRow> {
         .iter()
         .filter(|o| !o.code.is_empty())
         .filter_map(|o| {
-            let i = info.get(&o.code)?;
+            let news = st.news.get(&upper_invariant(&o.code)).filter(|n| !n.date.is_empty());
+            let i = match (info.get(&o.code), news) {
+                (None, None) => return None,
+                (i, n) => with_news(i.cloned().unwrap_or_default(), n),
+            };
+            let i = &i;
             let folder_ver = folder_version(&o.name);
             let fk = version_key(&folder_ver);
-            let suggested = suggested_version(i);
-            let fixed = !fk.is_empty() && ci_eq(&fk, &version_key(suggested));
-            let by_date = if ci_eq(&i.cmp, "新しい版あり") || (fixed && fixed_by_date(i, &fk)) {
+            let mut suggested = suggested_version(i);
+            let is = |ver: &str| !fk.is_empty() && ci_eq(&fk, &version_key(ver));
+            let mut fixed = is(suggested);
+            // 名前を直した記録があるか。AS で比べていない作品（見つからないなど）は、これがなければ、もともと新しい版かもしれない
+            let renamed = !st.log_of(&o.code).is_empty();
+            let by_date = if ci_eq(&i.cmp, "新しい版あり") || (fixed && fixed_by_date(i, &fk) && (i.found || renamed)) {
                 None
             } else {
-                Some(by_date(o, i, st.same_of(&o.code))?)
+                let by = by_date(o, i, st.same_of(&o.code));
+                // AS にあるのは手元の版まで：入れる版は DLsite のもの
+                if i.asked && (as_settled(i) || version_date(&version_key(&i.version)).is_some()) && by.as_ref().is_none_or(|d| d.dlsite) {
+                    suggested = dlsite_version(i);
+                    fixed = is(suggested);
+                }
+                if by.is_none() && !(fixed && renamed && i.asked) {
+                    return None;
+                }
+                by
             };
             let inside = !o.version_from.is_empty();
             Some(UpdateRow {
@@ -712,12 +759,26 @@ fn update_rows(st: &WebState, info: &AsInfo) -> Vec<UpdateRow> {
     rows
 }
 
+/// AS の結果に、Ludifolio が DLsite に尋ねた更新を重ねる（拡張機能が送ったもののほうが新しければ、そのまま）
+fn with_news(mut i: AsItem, news: Option<&News>) -> AsItem {
+    if let Some(n) = news.filter(|n| n.date >= i.dlsite_date) {
+        if n.date > i.dlsite_date || !n.ver.is_empty() {
+            i.dlsite_ver = n.ver.clone();
+        }
+        i.dlsite_date = n.date.clone();
+        i.asked = true;
+    }
+    i
+}
+
+/// DLsite のいちばん新しい更新の版。書いてなければ日付
+fn dlsite_version(i: &AsItem) -> &str {
+    if i.dlsite_ver.is_empty() { &i.dlsite_date } else { &i.dlsite_ver }
+}
+
 /// フォルダ名に入れる版の案：AS の最新の版。AS に版がなければ、DLsite のいちばん新しい更新の版か日付
 fn suggested_version(i: &AsItem) -> &str {
-    [&i.version, &i.dlsite_ver, &i.dlsite_date]
-        .into_iter()
-        .find(|v| !v.is_empty())
-        .map_or("", |v| v.as_str())
+    if i.version.is_empty() { dlsite_version(i) } else { &i.version }
 }
 
 /// 日付で比べた作品で、調べたあとにフォルダ名の版（fk）を新しいものにしたか（「直した」で残すため。調べたときからその版なら、もともと新しい）
@@ -760,6 +821,13 @@ pub struct UpdateRowView {
     pub suggested: String,
     /// 版の番号では比べられず、日付で比べたもの（版で比べたものは None）
     pub by_date: Option<ByDate>,
+}
+
+impl UpdateRowView {
+    /// 日付から見て、新しい版かもしれないもの（済んだもの・同じ版らしいものは除く）
+    pub fn maybe(&self) -> bool {
+        !self.fixed && self.by_date.as_ref().is_some_and(|d| !d.same && !d.near)
+    }
 }
 
 fn update_dto(r: &UpdateRow, undo_log: &str) -> UpdateRowView {
@@ -1141,6 +1209,102 @@ mod tests {
         assert_eq!(
             got(&st),
             [line("RJ01000001", "v1.05", true), line("RJ01000002", "v2024-02-03", true)]
+        );
+    }
+
+    /// Ludifolio が DLsite に尋ねた更新は、AS で見つからない作品と、AS にあるのが手元の版までの作品でも比べる
+    #[test]
+    fn rows_by_asked_updates() {
+        let head = s(&[
+            "作品コード",
+            "種類",
+            "最新",
+            "バージョン",
+            "URL",
+            "手元の版",
+            "手元と比べて",
+            "投稿日",
+        ]);
+        let row = |n: u32, ver: &str, cmp: &str| s(&[&format!("RJ0100000{n}"), "スレッド", "★", ver, "https://x/", "", cmp, "2024-02-10"]);
+        let owned = |n: u32, name: &str| OwnedWork {
+            code: format!("RJ0100000{n}"),
+            name: name.into(),
+            version: folder_version(name),
+            file_date: "2023-10-01".into(),
+            ..OwnedWork::default()
+        };
+        let news = |date: &str, ver: &str| News {
+            at: 1,
+            date: date.into(),
+            ver: ver.into(),
+        };
+        let mut st = WebState {
+            received_at: Some("2026-12-01T10:00:00".into()),
+            head,
+            rows: vec![
+                s(&["RJ01000001", "なし"]),
+                row(3, "v1.10", "手元と同じ版"),
+                row(4, "2023-10-01", ""),
+                row(5, "2023-11-13", ""),
+                row(6, "v1.20", "新しい版あり"),
+                row(7, "v1.10", "手元と同じ版"),
+            ],
+            owned: vec![
+                owned(1, "AS にない"),
+                owned(2, "まだ AS で調べていない v1.05"),
+                owned(3, "AS と同じ版 v1.10"),
+                owned(4, "AS の日付と同じ"),
+                owned(5, "AS のほうにもある"),
+                owned(6, "版で比べた v1.10"),
+                owned(7, "DLsite に更新がない v1.10"),
+            ],
+            ..WebState::default()
+        };
+        // 尋ねていなければ、これまでどおり
+        let got = |st: &WebState| -> Vec<(String, String, bool, bool)> {
+            let v = update_dtos(st).unwrap();
+            v.into_iter()
+                .map(|r| (r.code[9..].to_string(), r.suggested.clone(), r.fixed, r.maybe()))
+                .collect()
+        };
+        let line = |n: u32, ver: &str, fixed: bool, maybe: bool| (n.to_string(), ver.to_string(), fixed, maybe);
+        assert_eq!(got(&st), [line(6, "v1.20", false, false), line(5, "v2023-11-13", false, true)]);
+        for n in 1..=6 {
+            st.news
+                .insert(format!("RJ0100000{n}"), news("2024-02-03", if n == 1 { "" } else { "1.15" }));
+        }
+        st.news.insert("RJ01000007".into(), news("", ""));
+        // もともとその版のものは出ない（3 は、DLsite のほうが新しい）。AS の日付で新しいとわかるものは、AS のまま
+        st.news.get_mut("RJ01000002").unwrap().ver = "1.05".into();
+        let want = [
+            line(6, "v1.20", false, false),
+            line(1, "v2024-02-03", false, true),
+            line(3, "v1.15", false, true),
+            line(4, "v1.15", false, true),
+            line(5, "v2023-11-13", false, true),
+        ];
+        assert_eq!(got(&st), want);
+        // 入っている版がわかっているスレッドを「新しい版が入っていそう」と言わない
+        let v = update_dtos(&st).unwrap();
+        let by = |n: usize| v[n].by_date.as_ref().unwrap();
+        assert!(by(2).dlsite && !by(2).posted_after() && !by(3).posted_after());
+        assert!(!by(4).dlsite);
+
+        // 同じ版だと確かめたら、かもしれないものから外れる
+        st.set_same("RJ01000003", Some("2024-02-03"));
+        assert!(!update_dtos(&st).unwrap().iter().any(|r| r.code == "RJ01000003" && r.maybe()));
+        // 名前を直したら「直した」で残る（戻せるように）
+        st.owned[0].name = "AS にない v2024-02-03".into();
+        st.owned[2].name = "AS と同じ版 v1.15".into();
+        for n in [0, 2] {
+            st.owned[n].version = folder_version(&st.owned[n].name);
+            let code = st.owned[n].code.clone();
+            st.set_log(&code, "記録.json".into());
+        }
+        let v = got(&st);
+        assert!(
+            v.contains(&line(1, "v2024-02-03", true, false)) && v.contains(&line(3, "v1.15", true, false)),
+            "{v:?}"
         );
     }
 

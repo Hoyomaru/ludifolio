@@ -6,6 +6,7 @@ pub mod arrivals;
 pub mod bookmark_file;
 pub mod covers;
 pub mod dedupe;
+pub mod dlsite_news;
 pub mod error;
 pub mod fsx;
 pub mod html_entities;

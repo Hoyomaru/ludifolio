@@ -1,7 +1,7 @@
 # タグ vX.Y.Z を push したら、Release を作る。順番は、下書きの Release を作る → ZIP を付ける → 公開する。
 # ZIP は使う人に要る物だけ（Ludifolio.exe・extension・heronite・docs（docs/dev は除く）・README・CHANGELOG・LICENSE・THIRD-PARTY-LICENSES.html）。
 # extension は、WXT で組み立てた物（extension/.output/chrome-mv3 の中身）を入れる。元のファイル（extension/ の中）は入れない。
-# heronite は、拡張機能のフォルダをまとめた Ludifolio.heronite-ext（中身はただの ZIP）だけを入れる。
+# heronite は、拡張機能のフォルダをまとめた Ludifolio.heronite-ext（中身はただの ZIP）と、Heronite が新しい版を見つけるためのリスト index.json を入れる。
 # 開発の物（server・tests・tools など）は入れない。ソース一式は GitHub が自動で付ける「Source code」にある。
 # Release の説明は CHANGELOG.md のその版の欄から作る。欄がない・版が組み立てた manifest.json と違うときは止める。
 # 付け直したいときは、Actions の画面からタグを指定して動かす（同じ名前の ZIP は置き換える）。
@@ -118,6 +118,9 @@ jobs:
           # Heronite の拡張機能（ファイルを根に置いた ZIP）
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path heronite).Path, (Join-Path $PWD 'parts/Ludifolio.heronite-ext'))
+          # その隣に置くリスト。Heronite はこれを読んで、拡張機能の新しい版を知らせる
+          node tools/heronite-list.js parts/Ludifolio.heronite-ext parts/heronite-index.json
+          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: parts
@@ -165,6 +168,7 @@ jobs:
               [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $f.FullName, "ludifolio/extension/$rel", 'Optimal')
             }
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Resolve-Path in/parts/Ludifolio.heronite-ext).Path, 'ludifolio/heronite/Ludifolio.heronite-ext', 'Optimal')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Resolve-Path in/parts/heronite-index.json).Path, 'ludifolio/heronite/index.json', 'Optimal')
           } finally { $z.Dispose() }
           # 同じ中身を、版の入らない名前でも付ける（README から releases/latest/download/Ludifolio-windows-x64.zip で取れる）
           Copy-Item $zip (Join-Path $PWD 'release/Ludifolio-windows-x64.zip')

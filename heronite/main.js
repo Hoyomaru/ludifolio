@@ -120,7 +120,7 @@ async function readList(ctx, handle) {
       continue;
     }
     if (!(doc?.format >= 1) || !Array.isArray(doc.games)) throw new Problem('heronite.json の形がちがいます。Ludifolio を一度開くと、作り直します');
-    if (doc.format > KNOWN_FORMAT) throw new Problem('Ludifolio のほうが新しいので読めません。新しい ZIP の heronite の中の Ludifolio.heronite-ext を入れ直してください');
+    if (doc.format > KNOWN_FORMAT) throw new Problem('Ludifolio のほうが新しいので読めません。Heronite の「アドオン」→「拡張機能」で、Ludifolio の拡張機能を更新してください');
     return { dir, games: doc.games.filter((g) => g?.id && g.path) };
   }
   throw new Problem('選んだフォルダに heronite.json がありません。Ludifolio のフォルダを選び、Ludifolio の「作品を集める」を押してください');

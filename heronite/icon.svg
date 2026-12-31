@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 523 597" width="523" height="597">
+  <!-- Ludifolio のロゴ（白い線の L）。docs/images/banner.png の右の印と同じ形。線はすべて 45 度 -->
+  <g fill="#ffffff">
+    <path fill-rule="evenodd" d="M0 186 L165 21 V432 H503 L338 597 H0 Z M65 214 L99 180 V498 H344 L310 532 H65 Z"/>
+    <path d="M198 0 H264 V333 H523 V400 H198 Z"/>
+  </g>
+</svg>

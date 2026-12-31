@@ -6,6 +6,13 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.14.0] - 2026-12-31
+
+ゲームのランチャー Heronite に、Ludifolio の作品を並べられるようにした版です。
+
+- Playnite のプラグインは、次の大きい版で外す予定です。Heronite に移るときは、この版で、Playnite で遊んだ時間を引き継いでください（Playnite にプラグインが入っていれば、Heronite に作品を並べるときに入ります）
+- 拡張機能の版が 4.14.0 になります（中身は 4.12.1 と同じです）。4.5.0 以降から更新するときは、次に Ludifolio から AS や DLsite を開いたときに自動で新しくなります
+
 ### 追加
 
 - ゲームのランチャー Heronite に、Ludifolio のライブラリの作品を表紙つきで並べる拡張機能を付けました。Playnite で遊んだ時間も引き継ぎます。Playnite のプラグインは、これまでどおり使えます。入れる前に変えておく設定があるので、[Heronite で見る・遊ぶ](docs/heronite.md)を読んでから入れてください
@@ -432,7 +439,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.13.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.14.0...HEAD
+[4.14.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.13.0...v4.14.0
 [4.13.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.12.2...v4.13.0
 [4.12.2]: https://github.com/Hoyomaru/ludifolio/compare/v4.12.1...v4.12.2
 [4.12.1]: https://github.com/Hoyomaru/ludifolio/compare/v4.12.0...v4.12.1

@@ -12,8 +12,7 @@
 | [重なった作品](duplicates.md) | 同じ作品が 2 つ以上あるものを片付ける・[セーブを守る](duplicates.md#セーブを守る) |
 | [ブックマーク](bookmarks.md) | まとめて追加・バックアップから戻す・Edge のブックマークを書き換えるとき |
 | [拡張機能](extension.md) | 拡張機能「Ludifolio」の入れ方と更新・[つながらないとき](extension.md#つながらないとき)・[AS Patch Finder](extension.md#as-patch-finder) |
-| [Playnite で見る・遊ぶ](playnite.md) | Playnite に Ludifolio の作品を並べるプラグインの入れ方・出るもの・[作品が出ないとき](playnite.md#作品が出ないとき) |
-| [Heronite で見る・遊ぶ](heronite.md) | Heronite に Ludifolio の作品を並べる拡張機能の入れ方・[先に変えておく設定](heronite.md#先に変えておく設定)・出るもの |
+| [Heronite で見る・遊ぶ](heronite.md) | Heronite に Ludifolio の作品を並べる拡張機能の入れ方・[先に変えておく設定](heronite.md#先に変えておく設定)・出るもの・[Playnite からの移り方](heronite.md#playnite-から移る) |
 | [保存されるもの・安全のこと](data-and-safety.md) | `data` フォルダに置く物・ネットに送る物・ファイルを触る範囲・待ち受けのこと |
 | [困ったとき](troubleshooting.md) | 起動できない・つながらない・展開できない・[元に戻したい](troubleshooting.md#元に戻したい)・不具合の知らせ方 |
 

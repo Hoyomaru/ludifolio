@@ -119,22 +119,18 @@ fn saves_are_backed_up_after_playing() {
     assert!(list()[0].auto && list()[0].target == s(&d.work));
     assert!(wait_until(10, || play_row(&srv).saves.is_some_and(|x| x.count == 1)));
 
-    // It: Playnite のプラグインから頼まれたときも同じ。変わっていなければ退避しない
-    let ask = |work: &str| tools::backup_after_play(&srv.app.paths, work);
-    ask(&s(&d.work));
+    // It: ほか（Heronite など）から起動したゲームも同じ。変わっていなければ退避しない
+    let play_outside = || {
+        let game = RunningGame::start(&d.work.join("Game.exe"));
+        assert!(wait_until(30, || play_row(&srv).playing));
+        drop(game);
+        assert!(wait_until(30, || !play_row(&srv).playing));
+    };
+    play_outside();
     assert_eq!(list().len(), 1);
     write(&save, "2 章まで");
-    ask(&s(&d.work));
-    assert_eq!(list().len(), 2);
-
-    // It: まだ動いているとき・ライブラリにない場所は退避しない
-    write(&save, "3 章のはじめ");
-    let game = RunningGame::start(&d.work.join("Game.exe"));
-    ask(&s(&d.work));
-    drop(game);
-    ask(&s(&d.data));
-    assert_eq!(list().len(), 2);
-    assert!(srv.read_data("error.log").contains("ライブラリにない作品"));
+    play_outside();
+    assert!(wait_until(10, || list().len() == 2));
 
     // It: 設定で切ると、退避しない
     let off = SettingsPatch {
@@ -142,7 +138,8 @@ fn saves_are_backed_up_after_playing() {
         ..Default::default()
     };
     assert!(!srv.write(|app| settings::update(app, &off)).auto_saves);
-    ask(&s(&d.work));
+    write(&save, "3 章のはじめ");
+    play_outside();
     assert_eq!(list().len(), 2);
 }
 

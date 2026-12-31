@@ -1,4 +1,4 @@
-// Heronite（ゲームのランチャー）の拡張機能（heronite\）に、ライブラリの写し（data\playnite.json）を書き直したと知らせる。
+// Heronite（ゲームのランチャー）の拡張機能（heronite\）に、ライブラリの写し（data\heronite.json）を書き直したと知らせる。
 // 拡張機能はファイルを見張れないので、動いている Heronite の exe に heronite:// の住所を渡す（二重起動になり、動いているほうへ引き渡されて終わる）。
 // OS に住所を開いてもらう形にしないのは、動いていないときに Heronite を開いてしまうため
 

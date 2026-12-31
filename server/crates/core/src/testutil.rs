@@ -57,7 +57,7 @@ pub fn write_dated(path: &std::path::Path, text: &str, date: &str) {
         .unwrap();
 }
 
-/// ほか（Playnite など）から起動されて動いているゲームの作り物：PING.EXE を exe の名前で写して動かす。手放すと終わらせる
+/// ほか（Heronite など）から起動されて動いているゲームの作り物：PING.EXE を exe の名前で写して動かす。手放すと終わらせる
 #[cfg(windows)]
 pub struct RunningGame(std::process::Child);
 

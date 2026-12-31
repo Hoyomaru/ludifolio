@@ -16,8 +16,8 @@ use crate::title::{ci_eq, ci_key};
 use crate::updates;
 use crate::values::{get_ci, truthy};
 use crate::work_info;
+use ludifolio_core::heronite::read_played;
 use ludifolio_core::pathsep::SEP;
-use ludifolio_core::playnite::read_played;
 use platform::clock::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -196,7 +196,7 @@ pub fn view(app: &App) -> Result<LibraryView, ApiError> {
     })
 }
 
-/// 一覧の行だけ（目録も見張りも変えない。Playnite に渡す写しを作るとき）
+/// 一覧の行だけ（目録も見張りも変えない。Heronite に渡す写しを作るとき）
 pub(crate) fn rows(app: &App) -> Result<Vec<ItemView>, ApiError> {
     Ok(rows_of(app, &read_catalog(&app.paths.library)?)?.1)
 }
@@ -210,7 +210,7 @@ fn rows_of(app: &App, cat: &Catalog) -> Result<(Option<String>, Vec<ItemView>), 
     let notes = read_notes(&app.paths.library_notes)?;
     // 表紙は見た目だけなので、読めなくても一覧は出す（書くのは「表紙を取る」だけで、そちらは読めなければ止まる）
     let covers = covers::read_cover_index(&app.paths.covers).unwrap_or_default();
-    let played = read_played(&app.paths.playnite_played);
+    let played = read_played(&app.paths.played, &app.paths.playnite_played);
     let items = library_dtos(&cat.items, info.as_ref(), &notes, &covers, &app.play().sessions, &played);
     Ok((st.received_at, items))
 }
@@ -339,7 +339,7 @@ pub(crate) fn cover_fetch(fake: Option<covers::FakeFetch>) -> (Box<dyn CoverFetc
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CoversTaken {
     pub covers: CoverResult,
-    /// Playnite に出す作品情報（設定で選んだときだけ取る）
+    /// Heronite に出す作品情報（設定で選んだときだけ取る）
     pub info: Option<CoverResult>,
 }
 
@@ -361,7 +361,7 @@ pub fn start_covers(app: &App) -> Result<JobId<CoversTaken>, ApiError> {
             "表紙を取れる作品（RJ番号か、Steam などお店の番号のわかる作品）がありません。先に「集め直す」を押してください。".into(),
         ));
     }
-    let with_info = settings::current(app)?.playnite_info;
+    let with_info = settings::current(app)?.work_info;
     let fake = fake_covers(app)?;
     let dir = app.paths.covers.clone();
     app.jobs

@@ -6,6 +6,16 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+### 変更
+
+- Heronite の拡張機能が 1.1.0 になります。Heronite で遊んだ時間・最後に遊んだ日・付けた状態が、Ludifolio のライブラリに出て、「作品を片付ける…」の絞り込みと並べ替えに使えます。4.14.0 の拡張機能から新しくしたときは、Ctrl+K の「Ludifolio：フォルダを選ぶ」で、もう一度フォルダを選んでください
+- Playnite で付けたプレイ状況を、Heronite に引き継ぐようにしました
+
+### 削除
+
+- Playnite のプラグインをやめました。この版を開くと、Playnite からは Ludifolio の作品を起動できなくなるので、Playnite でプラグインを消してください。遊んだ時間などは Heronite に引き継げます（[Playnite から移る](docs/heronite.md#playnite-から移る)）
+- Playnite のプラグインだけが使っていた、起動の引数 `-Work`・`-BackupSaves` をなくしました
+
 ## [4.14.0] - 2026-12-31
 
 ゲームのランチャー Heronite に、Ludifolio の作品を並べられるようにした版です。

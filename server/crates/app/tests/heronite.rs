@@ -1,4 +1,4 @@
-// Playnite に渡すライブラリの写し（data\playnite.json）を、変わるたびに書き直すか。
+// Heronite に渡すライブラリの写し（data\heronite.json）を、変わるたびに書き直すか。
 // 書くのは見張り（watch.rs）なので、Srv::start_watching で exe と同じ見張りを回す。作品名・パスはすべて架空のもの
 
 mod common;
@@ -10,10 +10,10 @@ use ludifolio_core::testutil::write_dated;
 use serde_json::{Value, json};
 
 #[test]
-fn playnite_json_follows_the_library() {
-    let t = temp_dir("playnite");
-    let data = t.join("playnite");
-    let games = t.join("ゲーム-playnite");
+fn heronite_json_follows_the_library() {
+    let t = temp_dir("heronite");
+    let data = t.join("heronite");
+    let games = t.join("ゲーム-heronite");
     let house = games.join("[RJ01000060] 架空の館 v1.0");
     let garden = games.join("番号のない庭");
     write(&house.join("Game.exe"), "x");
@@ -32,9 +32,9 @@ fn playnite_json_follows_the_library() {
     let srv = Srv::start_watching(&data, |a| {
         a.fake_dlsite = true;
         a.fake_launch = true;
-        a.playnite_look_ms = 200;
+        a.heronite_look_ms = 200;
     });
-    let file = data.join("playnite.json");
+    let file = data.join("heronite.json");
     let read = || -> Value {
         let text = std::fs::read_to_string(&file).unwrap_or_default();
         serde_json::from_str(&text).unwrap_or_default()
@@ -46,8 +46,12 @@ fn playnite_json_follows_the_library() {
 
     // It: 集める前は書かない。集めると、フォルダの作品だけを、起動する exe つきで書く
     assert!(!wait_until(1, || file.exists()));
+    // （4.x の Playnite のプラグインに渡していた写しは片付ける。プラグインが書いた記録は残す）
+    write(&data.join("playnite.json"), "{}");
+    write(&data.join("playnite-played.json"), "{}");
     srv.job(library::start_collect);
     assert!(wait_until(15, || file.exists()));
+    assert!(!data.join("playnite.json").exists() && data.join("playnite-played.json").exists());
     let v = read();
     assert_eq!((&v["format"], v["games"].as_array().unwrap().len()), (&json!(1), 2));
     let g = game("[RJ01000060] 架空の館 v1.0");
@@ -76,7 +80,7 @@ fn playnite_json_follows_the_library() {
 
     // It: 設定で選ぶと、「表紙を取る」で作品情報も取り、書き直す
     let on = SettingsPatch {
-        playnite_info: Some(true),
+        work_info: Some(true),
         ..Default::default()
     };
     srv.write(|app| settings::update(app, &on));
@@ -92,22 +96,13 @@ fn playnite_json_follows_the_library() {
     assert!(data.join("covers/RJ01000060_bg.jpg").exists());
     assert_eq!(game("番号のない庭")["genres"], json!([]));
 
-    // It: 「遊び終わったら退避」の設定も伝える（切ると、プラグインは退避を頼まない）
-    assert_eq!(read()["autoSaves"], true);
-    let off = SettingsPatch {
-        auto_saves: Some(false),
-        ..Default::default()
-    };
-    srv.write(|app| settings::update(app, &off));
-    assert!(wait_until(15, || read()["autoSaves"] == false));
-
-    // It: プラグインが書いた Playnite の記録を、同じ番号の作品に付ける
+    // It: 拡張機能が書いた Heronite の記録を、同じ番号の作品に付ける
     write(
-        &data.join("playnite-played.json"),
+        &data.join("heronite-played").join("1798700000000.json"),
         r#"{"format":1,"games":[{"id":"rj01000060","last":"2026-12-01T21:05:00","seconds":5400,"status":"クリア済み"}]}"#,
     );
     let items = srv.read(library::view).items;
-    let played = |path: &std::path::Path| items.iter().find(|i| i.path == s(path)).unwrap().playnite.clone();
+    let played = |path: &std::path::Path| items.iter().find(|i| i.path == s(path)).unwrap().played.clone();
     let p = played(&house).unwrap();
     assert_eq!(
         (p.status.as_str(), p.last.as_deref(), p.seconds),
@@ -115,7 +110,7 @@ fn playnite_json_follows_the_library() {
     );
     assert_eq!(played(&garden), None);
 
-    // It: 変わらなければ書き直さない（プラグインが、変わったものと取りちがえないように）
+    // It: 変わらなければ書き直さない（Heronite に、むだに知らせないように）
     let modified = || std::fs::metadata(&file).unwrap().modified().unwrap();
     let before = modified();
     std::thread::sleep(std::time::Duration::from_secs(1));
@@ -133,7 +128,7 @@ fn playnite_json_follows_the_library() {
 }
 
 #[test]
-fn dlsite_news_reach_playnite() {
+fn dlsite_news_reach_heronite() {
     let t = temp_dir("dlsite-news-app");
     let data = t.join("data");
     let games = t.join("ゲーム-news");
@@ -160,11 +155,11 @@ fn dlsite_news_reach_playnite() {
     );
     let srv = Srv::start_watching(&data, |a| {
         a.fake_dlsite = true;
-        a.playnite_look_ms = 200;
+        a.heronite_look_ms = 200;
         a.dlsite_look_ms = 200;
     });
     let tags = |id: &str| -> (bool, bool) {
-        let text = std::fs::read_to_string(data.join("playnite.json")).unwrap_or_default();
+        let text = std::fs::read_to_string(data.join("heronite.json")).unwrap_or_default();
         let v: Value = serde_json::from_str(&text).unwrap_or_default();
         let list = v["games"].as_array().cloned().unwrap_or_default();
         let g = list.into_iter().find(|g| g["id"] == id).unwrap_or_default();
@@ -185,7 +180,7 @@ fn dlsite_news_reach_playnite() {
         srv.write(|app| settings::update(app, &p));
     };
 
-    // It: 選ぶと自分で尋ねて、更新の画面と、Playnite に渡す写しに出す。版で比べて新しいとわかっているものは、そのまま
+    // It: 選ぶと自分で尋ねて、更新の画面と、Heronite に渡す写しに出す。版で比べて新しいとわかっているものは、そのまま
     set(true);
     assert!(wait_until(15, || tags("RJ01000060") == (false, true)));
     assert_eq!(tags("RJ01000061"), (true, false));

@@ -3,7 +3,7 @@
 Ludifolio を直す人のための手引きです。使い方は [README](README.md) と [docs/](docs/README.md) に、大きな作り替えで決めたこととそのわけは [開発の経緯](docs/dev/history.md) にあります。AI のエージェントに頼むときは、[AGENTS.md](AGENTS.md) と [頼み方の例](docs/dev/prompts.md) も見てください。
 
 - [進め方](#進め方)
-- [ファイル](#ファイル)：[アプリ](#アプリserver)・[画面とファイル](#画面とファイル)・[拡張機能](#拡張機能extension)・[Playnite のプラグイン](#playnite-のプラグインplaynite)・[Heronite の拡張機能](#heronite-の拡張機能heronite)・[文書](#文書)・[GitHub と道具](#github-と道具)
+- [ファイル](#ファイル)：[アプリ](#アプリserver)・[画面とファイル](#画面とファイル)・[拡張機能](#拡張機能extension)・[Heronite の拡張機能](#heronite-の拡張機能heronite)・[文書](#文書)・[GitHub と道具](#github-と道具)
 - 決まりごと：[画面の決まり](#画面の決まり)・[文字コード](#文字コード)・[ファイルの保存](#ファイルの保存)・[フォルダを動かす消す操作](#フォルダを動かす消す操作)・[作品の番号とお店](#作品の番号とお店)
 - [テスト](#テスト)：[サーバー（Rust）](#サーバーrust)・[拡張機能](#拡張機能のテストと組み立て)・[CI](#ci)
 - [版を出す](#版を出す)・[拡張機能の版と ID](#拡張機能の版と-id)・[片付け](#片付け)
@@ -19,8 +19,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 |---|---|
 | `server/` | `server/` で `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings`・直したクレートのテスト（[サーバー](#サーバーrust)） |
 | `extension/` | `extension/` で `npm test`・`npm run typecheck`・`npm run build`、根で lint |
-| `playnite/` | 根で `dotnet build playnite -c Release` と `dotnet test playnite/tests`。形（`playnite.json`）を変えたら `server/` の `cargo test` も |
-| `heronite/` | 根で `node --test "tests/*.test.js"` と lint。形（`playnite.json`）を変えたら `server/` の `cargo test` も |
+| `heronite/` | 根で `node --test "tests/*.test.js"` と lint。形（`heronite.json`）を変えたら `server/` の `cargo test` も |
 | `tools/clean.js` | 根で `node --test "tests/*.test.js"` と lint |
 | 文書だけ | `server/` で `cargo test --test repo_files`（リンクの先があるか・もうないファイルを案内していないか） |
 
@@ -37,12 +36,12 @@ Rust の Cargo の Workspace です。根の `server/Cargo.toml` に、依存の
 | `bin` | exe。起動・二重起動の防止・終わり方。窓を持たない exe で、GPUI の窓を開く（`-NoBrowser` のときは開かない）。`build.rs` と `assets/ludifolio.ico` は exe に入れるアイコンと名前 |
 | `gui` | GPUI の画面。Windows だけで組み立てる（Linux では `--exclude ludifolio-gui`）。操作は `api.rs` から、app の型のある操作を同じプロセスの中で呼ぶ |
 | `app` | App の状態と操作。画面が呼ぶ型のある操作（`server::run`。1 つずつ順に動かし、終わる途中は変える操作を断る）、HTTP で受ける 3 本（`server.rs` の `dispatch`）、裏の処理の後始末、終わり方の見張り（`watch.rs`）、前の版（3.x まで）のデータが残っていれば始めない（`old_data.rs`） |
-| `http` | HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動が、開いている窓を前に出す。`-Work` で頼まれた作品も渡す）・`GET /api/ping` だけで、ほかは 404。要求を `dispatch` に渡し、答えに安全のための見出しを付ける |
+| `http` | HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動が、開いている窓を前に出す）・`GET /api/ping` だけで、ほかは 404。要求を `dispatch` に渡し、答えに安全のための見出しを付ける |
 | `core` | 判定などの中身。画面・HTTP・App の状態は持たない。Linux でもテストする |
 | `net` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
 | `platform` | OS の部品。`sys`（名前付き Mutex・プロセス・文字コード・ごみ箱・ファイルを開く など）・`reg`（レジストリの利用者の鍵）・`ui`（選ぶ窓・ショートカット・知らせの窓）・`clock`（日付と時刻。どの OS でも同じ。ほかのクレートは jiff をじかに使わず、ここを通す）。`clock` のほかは、Windows では `src/windows/`、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。ほかのクレートは `platform::sys::…` のように直接呼ぶ |
 
-いろいろな画面で使う core の部品は、`title.rs`（作品名の整え・似かた・RJ番号）、`stores.rs`（お店の番号・作品名・表紙の取り方）、`owned.rs`（手元の候補集め・照らし合わせ・`links.json`）、`fsx.rs`（ファイルの読み書き）、`jobs.rs`（裏の処理）、`playtime.rs`（遊んでいる作品の見張り）、`covers.rs`（表紙）、`work_info.rs`（Playnite に出す作品情報）、`dlsite_news.rs`（DLsite の更新情報）です。
+いろいろな画面で使う core の部品は、`title.rs`（作品名の整え・似かた・RJ番号）、`stores.rs`（お店の番号・作品名・表紙の取り方）、`owned.rs`（手元の候補集め・照らし合わせ・`links.json`）、`fsx.rs`（ファイルの読み書き）、`jobs.rs`（裏の処理）、`playtime.rs`（遊んでいる作品の見張り）、`covers.rs`（表紙）、`work_info.rs`（Heronite に出す作品情報）、`dlsite_news.rs`（DLsite の更新情報）です。
 
 Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした前の PowerShell 版のファイルの名前です（git の履歴にあります）。
 
@@ -57,9 +56,8 @@ Rust のコメントに出てくる `owned-*.ps1` は、書き直す元にした
 | 　作品を取り込む | `add_work.rs` | `import/new_work.rs`・`import/expand.rs`（展開） | `rename.rs`（名前） |
 | 　パッチ | `patch.rs` | `import/patch.rs` | `patching.rs` |
 | 　セーブ | `saves.rs`（「重なった作品」でも使う） | `tools/saves.rs` | `dedupe/saves.rs`・`dedupe/outside.rs`（AppData の保存先）・`dedupe/prefs.rs`（Unity の PlayerPrefs）・`dedupe/auto.rs`（遊び終わったとき）・`dedupe/restore.rs` |
-| 　片付ける | `library.rs` | `tools/cleanup.rs` | `dedupe/cleanup.rs`・`playnite.rs`（Playnite の記録を読む） |
-| 　Playnite に渡す写し | （画面はない） | `playnite.rs`（いつ書くか） | `playnite.rs`（中身の形） |
-| 　Heronite に知らせる | （画面はない） | `heronite.rs`（写しを書き直したら、動いている Heronite に渡す） | |
+| 　片付ける | `library.rs` | `tools/cleanup.rs` | `dedupe/cleanup.rs`・`heronite.rs`（Heronite の記録を読む） |
+| 　Heronite に渡す写し | （画面はない） | `heronite/mod.rs`（いつ書くか）・`heronite/tell.rs`（書き直したら、動いている Heronite に知らせる） | `heronite.rs`（中身の形） |
 | 更新 | `updates/`・`updates_model.rs` | `updates.rs`・`dlsite_news.rs`（DLsite の更新情報を、いつ尋ねるか）・`import/mod.rs`（新しい版の取り込み） | `updates.rs`・`dlsite_news.rs`・`work_date.rs`（ファイルの日付から、いつの版かを推す） |
 | 照らし合わせ | `check.rs`・`check_model.rs` | `check.rs` | `wishlist.rs`・`owned.rs` |
 | フォルダ名 | `rename/`・`rename_model.rs` | `tools/rename.rs` | `rename.rs`・`identify/` |
@@ -97,41 +95,22 @@ Edge の拡張機能「Ludifolio」の元です。WXT で組み立て、`npm run
 - AS Patch Finder の保存（`auto`）は、必ず `mutateAuto(a => …)` を通して変えます。直接書き換えると、AS のタブを 2 つ開いたときに、もう片方の結果や設定を消します
 - 保存の形（`apf-*`）は変えません。変えると、使っている人の保存が読めなくなります
 
-### Playnite のプラグイン（`playnite/`）
-
-Ludifolio のライブラリを Playnite 10 に並べるプラグインです（C#。Playnite 10 に合わせて .NET Framework 4.6.2）。Ludifolio が書く `data\playnite.json` を読み、Playnite の記録を `data\playnite-played.json` に書くだけで、Ludifolio とは直接つながりません。
-
-| ファイル | 内容 |
-|---|---|
-| `LudifolioPlugin.cs` | Playnite とのやりとり（足す・合わせる・開いたままでも合わせる・起動・メニュー。「Ludifolio で開く」は、exe を `-Work <作品の鍵>` で起動する） |
-| `LudifolioSettings.cs` | 設定（Ludifolio のフォルダ）と、その画面 |
-| `Catalog.cs` | `playnite.json` を読む。形を決めているのは `server/crates/core/src/playnite.rs` |
-| `CatalogWatch.cs` | `playnite.json` が書き変わったかを見る（Playnite を開いたままでも合わせるため） |
-| `Played.cs` | Playnite の記録（プレイ状況・遊んだ日と時間）を `playnite-played.json` に書く。読むのは `server/crates/core/src/playnite.rs` |
-| `Synced.cs` | 前に写した中身の控え（Playnite で手で直したもの・空にしたものを戻さないため） |
-| `extension.yaml` | プラグインの名前と版。プラグインを変えたら `Version` を上げる（Ludifolio の版とは別） |
-| `Ludifolio.Playnite.csproj` | 組み立ての設定。`PlayniteSDK` の版は、いちばん古い対応の Playnite を決めるので、要るときだけ上げる（Dependabot に入れていない） |
-| `tests/` | Playnite の部品を使わないファイルのテスト（MSTest）。`sample.json` は `playnite.json` の見本で、Rust のテストも読み、形がずれたら落ちる |
-
-- `playnite.json` に欄を足すのはかまいません（古いプラグインは読み飛ばします）。前のプラグインで読めなくなる変え方なら、`playnite.rs` の `FORMAT` と `Catalog.KnownFormat` を上げます
-- プラグインの番号（`LudifolioPlugin.Id` と `extension.yaml` の `Id`）は変えません。変えると、使っている人の Playnite に入っている作品が、このプラグインのものでなくなります
-- 本物の Playnite で試すときは、`Playnite.DesktopApp.exe --userdatadir <一時フォルダ>` で起動し、その中の `Extensions\Ludifolio\` に組み立てた物を置きます。ふだんのライブラリには触りません（Playnite は 1 つしか動かないので、先に閉じておく）
-- Playnite 11 は .NET 10 で、プラグインの書き方も変わります。出たら作り直すので、薄いままにしておきます
-
 ### Heronite の拡張機能（`heronite/`）
 
-Ludifolio のライブラリを Heronite に並べる拡張機能です（JavaScript。組み立ては要りません）。Playnite のプラグインと同じ `data\playnite.json` を読み、何も書きません。
+Ludifolio のライブラリを Heronite に並べる拡張機能です（JavaScript。組み立ては要りません）。Ludifolio が書く `data\heronite.json` を読み、Heronite の記録（状態・遊んだ日と時間）を `data\heronite-played\` に書きます。
 
 | ファイル | 内容 |
 |---|---|
 | `extension.toml` | 名前・版・使う権限。変えたら `version` を上げる（Ludifolio の版とは別） |
-| `main.js` | 一覧を読んで、作品・情報・表紙を合わせる |
+| `main.js` | 一覧を読んで、作品・情報・表紙を合わせ、Heronite の記録を書く |
 | `README.md`・`icon.svg` | Heronite の画面に出る説明と印。`icon.svg` は `docs/images/logo.svg` の写し |
 
-- テストは `tests/heronite.test.js`（Heronite の代わりに作り物を渡す。`playnite/tests/sample.json` を読む）
+- テストは `tests/heronite.test.js`（Heronite の代わりに作り物を渡す。`tests/heronite/` の `sample.json` は一覧の、`played.json` は記録の見本で、Rust のテストも読み、形がずれたら落ちる）
+- 一覧に欄を足すのはかまいません（古い拡張機能は読み飛ばします）。前の拡張機能で読めなくなる変え方なら、`server/crates/core/src/heronite.rs` の `FORMAT` と `main.js` の `KNOWN_FORMAT` を上げます
+- Heronite は、頼まれずに動いている拡張機能に、ファイルの上書きをさせません。記録は、書いた時刻の名前の新しいファイルで足し、古いものは Ludifolio が消します
 - `id` と `[library]` の `store` は変えません。変えると、もう並んでいる作品が、この拡張機能のものでなくなります
 - `store.sync` の `coverUrl` を空にしません。空にすると、Heronite が作品名を外のサイトに送って表紙を探します
-- 拡張機能はファイルを見張れないので、写しを書き直したら Ludifolio（`server/crates/app/src/heronite.rs`）が知らせます
+- 拡張機能はファイルを見張れないので、写しを書き直したら Ludifolio（`server/crates/app/src/heronite/tell.rs`）が知らせます
 - 本物の Heronite で試すときは、持ち運び版を使います。環境変数 `HERONITE_DATA_DIR` に一時フォルダを入れ、`heronite.exe --ext-dev <heronite のフォルダ>` で起動します（保存のたびに読み直します）。`heronite.exe ext check heronite` で、入れられる形かを確かめられます
 
 ### 文書
@@ -164,7 +143,7 @@ Ludifolio のライブラリを Heronite に並べる拡張機能です（JavaSc
 | `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定とひな形。新しい依存のライセンスが `accepted` になければ、CI の `linux` が落ちる。足してよいかを確かめてから足す |
 | `biome.json` | JavaScript・TypeScript の lint の設定（書式は見ない） |
 | `tools/clean.js`・`tests/clean.test.js` | 手元の作業フォルダの片付け（[片付け](#片付け)）と、そのテスト |
-| `tests/heronite.test.js` | [Heronite の拡張機能](#heronite-の拡張機能heronite)のテスト |
+| `tests/heronite.test.js`・`tests/heronite/` | [Heronite の拡張機能](#heronite-の拡張機能heronite)のテスト |
 | `tools/make-icon.py` | `ludifolio.ico` と拡張機能のアイコンを作り直す（Python と Pillow が要る）。ロゴの形を変えたら、`logo.svg` とこのファイルの点を両方直す。`docs/favicon.ico` は `ludifolio.ico` の写し |
 
 ## 画面の決まり
@@ -225,7 +204,7 @@ AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくる�
 
 - `updates::folder_version`：フォルダ名の版。名前を変える・消すものを決める所（フォルダ名をそろえる・重なった作品・新しい版の取り込み）は、これだけを使う
 - `identify::inside_version`：フォルダ名に版がない作品の、中から読んだ版と読んだ所。まちがうことがあるので、画面に出すときは、どこから読んだかも出す
-- 目録の行（`library::Item`）の `best_version` は、フォルダ名の版、なければ中から読んだもの。ライブラリ・届いたもの・Playnite に渡す写しで使う
+- 目録の行（`library::Item`）の `best_version` は、フォルダ名の版、なければ中から読んだもの。ライブラリ・届いたもの・Heronite に渡す写しで使う
 - `work_date::work_date`：中のファイルの日付から推した、いつの版か。版の番号では比べられない作品を、更新の画面で、AS の日付版か DLsite のいちばん新しい更新（拡張機能が結果に付けて送る。設定で選べば `dlsite_news.rs` が自分で尋ねる）と比べるときだけに使う。推定なので、版で比べた答え（「新しい版あり」）とは混ぜない
 
 ## テスト
@@ -313,7 +292,7 @@ push と PR で、`.github/workflows/ci.yml` が次を回します。**必須の
 | ジョブ | すること |
 |---|---|
 | `changes` | 変わったのが文書だけかなどを見分け、要らないジョブを飛ばす |
-| `js`（Ubuntu） | 拡張機能のテスト・型・組み立て、Playnite のプラグインの組み立てとテスト、手元の道具のテストと構文、lint |
+| `js`（Ubuntu） | 拡張機能のテスト・型・組み立て、手元の道具のテストと構文、lint |
 | `build`（Windows） | exe の組み立て（`--release`）、ターミナルの窓を出さない exe か |
 | `rust`（Windows） | 書き方（rustfmt・clippy）と Rust のテスト全部（nextest） |
 | `linux`（Ubuntu） | Linux で組み立てて、Linux で回せるテスト。依存や一覧の設定が変わったときは、ライセンスの一覧が作れるかも見る |
@@ -332,7 +311,7 @@ push と PR で、`.github/workflows/ci.yml` が次を回します。**必須の
    - 下書きの Release を作り、説明は CHANGELOG のその版の欄にします（`docs/…` などのリンクは、そのタグの中を指すように直します）
    - ZIP を 2 つ付けてから公開します：`Ludifolio-X.Y.Z-windows-x64.zip` と、同じ中身の `Ludifolio-windows-x64.zip`（README から `releases/latest/download/` でいつも最新を取るため）
 
-ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです：`Ludifolio.exe`・`extension`（組み立てた物）・`playnite/Ludifolio.pext`（組み立てたプラグインをまとめた物）・`heronite/Ludifolio.heronite-ext`（`heronite/` をまとめた物）・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`（`cargo about` で作る）。入れる物を変えるときは、`release.yml` の `pack` の `git archive` の行（拡張機能は、その下の `extension/` に入れる所）を直します。
+ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです：`Ludifolio.exe`・`extension`（組み立てた物）・`heronite/Ludifolio.heronite-ext`（`heronite/` をまとめた物）・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`（`cargo about` で作る）。入れる物を変えるときは、`release.yml` の `pack` の `git archive` の行（拡張機能は、その下の `extension/` に入れる所）を直します。
 
 付け直したいときは、Actions の画面で「Release」をタグを指定して動かします（ZIP は置き換え、説明はそのまま）。`release.yml` を変えたときは、`dry_run` にチェックを付けて動かすと、組み立てだけを試せます。
 

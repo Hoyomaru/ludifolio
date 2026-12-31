@@ -47,9 +47,11 @@ pub struct Paths {
     pub version_check: PathBuf,
     /// 「届いたもの」に出さないもの
     pub arrivals: PathBuf,
-    /// Playnite のプラグインに渡す、ライブラリの写し
-    pub playnite: PathBuf,
-    /// Playnite のプラグインが書く、Playnite の記録（プレイ状況・遊んだ日と時間）。読むだけ
+    /// Heronite の拡張機能に渡す、ライブラリの写し
+    pub heronite: PathBuf,
+    /// Heronite の拡張機能が書く、Heronite の記録（状態・遊んだ日と時間）のフォルダ
+    pub played: PathBuf,
+    /// 4.x の Playnite のプラグインが書いた記録。読むだけ
     pub playnite_played: PathBuf,
     /// 利用者のフォルダ（AppData）。ゲームのフォルダの外のセーブを見る。exe が入れ、テストでは空（この PC のものを見ない）
     pub user_dirs: ludifolio_core::dedupe::UserDirs,
@@ -85,7 +87,8 @@ impl Paths {
             library_notes: data_dir.join("library-notes.json"),
             version_check: data_dir.join("update-check.json"),
             arrivals: data_dir.join("arrivals.json"),
-            playnite: data_dir.join("playnite.json"),
+            heronite: data_dir.join("heronite.json"),
+            played: data_dir.join("heronite-played"),
             playnite_played: data_dir.join("playnite-played.json"),
             user_dirs: Default::default(),
             data_dir,
@@ -133,8 +136,6 @@ pub struct Life {
     pub ping_seen: bool,
     /// 2 つ目の起動から「窓を前に出して」と頼まれた回数（POST /api/show。GPUI の窓が見張って、増えたら前に出す）
     pub show_requests: u64,
-    /// ライブラリで出してほしい作品の鍵（起動の引数 -Work か、2 つ目の起動の頼み）。窓が受け取ったら空にする
-    pub show_work: Option<String>,
 }
 
 pub use ludifolio_core::error::ApiError;
@@ -178,8 +179,8 @@ pub struct App {
     pub patch: Mutex<Option<crate::import::ReadyPatch>>,
     /// 届いたもの（落とし先を前に見たときの様子・「あとで」）
     arrivals: Mutex<crate::arrivals::ArrivalState>,
-    /// Playnite に渡す写しを、いつ書いたか
-    playnite: Mutex<crate::playnite::ExportState>,
+    /// Heronite に渡す写しを、いつ書いたか
+    heronite: Mutex<crate::heronite::ExportState>,
     /// DLsite の更新情報を尋ねている様子
     dlsite_news: Mutex<crate::dlsite_news::NewsState>,
     finishers: HashMap<&'static str, Finisher>,
@@ -191,7 +192,6 @@ fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl App {
     pub fn new(version: &'static str, args: Args, paths: Paths, port: u16, token: String, started_at: DateTime) -> App {
-        let show_work = args.work.clone();
         let mut app = App {
             version,
             args,
@@ -205,7 +205,6 @@ impl App {
                 last_ping: Instant::now(),
                 ping_seen: false,
                 show_requests: 0,
-                show_work,
             }),
             serial: Mutex::new(()),
             finish_lock: Mutex::new(()),
@@ -222,7 +221,7 @@ impl App {
             preview_saves: Mutex::default(),
             patch: Mutex::default(),
             arrivals: Mutex::default(),
-            playnite: Mutex::default(),
+            heronite: Mutex::default(),
             dlsite_news: Mutex::default(),
             finishers: HashMap::new(),
         };
@@ -245,7 +244,7 @@ impl App {
     }
 
     /// 遊んでいる作品のフォルダに触る操作を断る（Assert-NotPlaying）。what は「〜してください」の部分。
-    /// 「起動」で起動したものは見張りの一覧で、ほか（Playnite など）から起動したものは、今動いている exe の場所で見つける
+    /// 「起動」で起動したものは見張りの一覧で、ほか（Heronite など）から起動したものは、今動いている exe の場所で見つける
     pub fn assert_not_playing(&self, paths: &[String], what: &str) -> Result<(), ApiError> {
         crate::playtime::assert_not_playing(&self.play().sessions, paths, what).map_err(ApiError::User)?;
         match crate::playtime::works_running(paths, &self.processes()).first() {
@@ -254,7 +253,7 @@ impl App {
         }
     }
 
-    /// works（作品のフォルダ）のうち、ほか（Playnite など）から起動して動いているものも、遊んでいるものとして見張り始める
+    /// works（作品のフォルダ）のうち、ほか（Heronite など）から起動して動いているものも、遊んでいるものとして見張り始める
     pub fn watch_running(&self, works: &[String]) {
         let running = crate::playtime::works_running(works, &self.processes());
         let mut ps = self.play();
@@ -328,8 +327,8 @@ impl App {
         guard(&self.updates)
     }
 
-    pub(crate) fn playnite(&self) -> MutexGuard<'_, crate::playnite::ExportState> {
-        guard(&self.playnite)
+    pub(crate) fn heronite(&self) -> MutexGuard<'_, crate::heronite::ExportState> {
+        guard(&self.heronite)
     }
 
     pub(crate) fn dlsite_news(&self) -> MutexGuard<'_, crate::dlsite_news::NewsState> {
@@ -524,15 +523,7 @@ pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
         },
         // 窓は GPUI が見張って、増えたら前に出す（-NoBrowser で窓がなければ数えるだけ）
         OverHttp::Show => {
-            // 中身のないものがふつう。読めなくても、窓は前に出す
-            let work = serde_json::from_slice::<Value>(&r.body)
-                .ok()
-                .and_then(|v| Some(v.get("work")?.as_str()?.to_string()))
-                .filter(|w| !w.is_empty());
             let mut life = app.life();
-            if work.is_some() {
-                life.show_work = work;
-            }
             life.show_requests += 1;
             Outgoing::json(200, &json!({ "ok": true }))
         }
@@ -714,13 +705,6 @@ mod tests {
         assert_eq!(body(&req(&a, "POST", "/api/show", "")), json!({ "ok": true }));
         req(&a, "POST", "/api/show", "");
         assert_eq!(a.life().show_requests, 2);
-        assert_eq!(a.life().show_work, None);
-        // 出してほしい作品も渡せる。そのあとの、作品のない頼みや読めない中身では消えない
-        for b in [r#"{"work":"path:c:\\架空\\番号のない庭"}"#, "", "{ 壊れた", r#"{"work":1}"#] {
-            assert_eq!(req(&a, "POST", "/api/show", b).status, 200);
-            assert_eq!(a.life().show_work.as_deref(), Some(r"path:c:\架空\番号のない庭"), "{b}");
-        }
-        assert_eq!(a.life().show_requests, 6);
         // 画面のファイルはもう返さない（画面は GPUI）
         assert_eq!(req(&a, "GET", "/", "").status, 404);
         assert_eq!(req(&a, "GET", "/index.html", "").status, 404);

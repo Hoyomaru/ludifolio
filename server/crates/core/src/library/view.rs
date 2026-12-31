@@ -2,7 +2,7 @@
 
 use super::{Item, ItemSaves, MARKS, Note, Notes, date_str, exists, library_key};
 use crate::covers::{self, CoverIndex};
-use crate::playnite::PlayedWorks;
+use crate::heronite::PlayedWorks;
 use crate::playtime::{Sessions, folder_key};
 use crate::updates::AsInfo;
 use serde::Serialize;
@@ -72,14 +72,14 @@ pub struct ItemView {
     pub memo: String,
     pub exe: String,
     pub playing: bool,
-    /// Playnite の記録（プラグインを入れていなければ None）
-    pub playnite: Option<PlayedView>,
+    /// Heronite の記録（拡張機能を入れていなければ None）
+    pub played: Option<PlayedView>,
 }
 
-/// Playnite の記録
+/// Heronite の記録
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct PlayedView {
-    /// 自分で付けたプレイ状況の名前（なければ空）
+    /// 自分で付けた状態の名前（なければ空）
     pub status: String,
     /// 最後に遊んだ日時（まだなら None）
     pub last: Option<String>,
@@ -119,7 +119,7 @@ pub struct AsView {
 }
 
 /// 目録の行に、AS の結果・印とメモ・表紙を付ける。あるかないかもここで確かめる。
-/// sessions（遊んでいるもの）にあれば playing を真にする。played は Playnite の記録
+/// sessions（遊んでいるもの）にあれば playing を真にする。played は Heronite の記録
 pub fn library_dtos(
     items: &[Item],
     info: Option<&AsInfo>,
@@ -148,7 +148,7 @@ pub fn library_dtos(
             let note = |f: fn(&Note) -> &String| n.map(f).cloned().unwrap_or_default();
             ItemView {
                 playing: sessions.contains_key(&folder_key(&it.path)),
-                playnite: played.get(&key).map(|p| PlayedView {
+                played: played.get(&key).map(|p| PlayedView {
                     status: p.status.clone(),
                     last: (!p.last.is_empty()).then(|| p.last.clone()),
                     seconds: p.seconds,

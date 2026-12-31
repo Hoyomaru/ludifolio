@@ -1,5 +1,5 @@
-// DLsite の作品情報（サークル・ジャンル・発売日・短い説明・背景の画像・シリーズ・評価・年齢区分・作品の形式）。Playnite に渡す写し（playnite.rs）に入れる。
-// 設定で「Playnite に出す作品情報も取る」を選んだときだけ、表紙のあとに取る（Ludifolio の画面には出さない）。
+// DLsite の作品情報（サークル・ジャンル・発売日・短い説明・背景の画像・シリーズ・評価・年齢区分・作品の形式）。Heronite に渡す写し（heronite.rs）に入れる。
+// 設定で「DLsite の作品の、Heronite に出す情報も取る」を選んだときだけ、表紙のあとに取る（Ludifolio の画面には出さない）。
 // 中身は covers\info.json、背景は covers\<番号>_bg.jpg など。表紙とちがい、1 回に 1 件しか尋ねられない（送るのは番号だけ）
 
 use crate::covers::{CoverFetch, CoverResult, DLSITE_CODE_RE, dlsite_image, now_text, save_image, sleep_ms};
@@ -20,7 +20,7 @@ pub const DLSITE_PRODUCT_URL: &str = "https://www.dlsite.com/maniax/api/=/produc
 const BACKGROUND_MAX_MB: usize = 5;
 /// 続けてこの数だけ取れなければ、つながらないとみなしてやめる
 const GIVE_UP_AFTER: usize = 3;
-/// info.json を保存する間（件。1 件ごとに書くと、そのたびに Playnite に渡す写しも作り直す）
+/// info.json を保存する間（件。1 件ごとに書くと、そのたびに Heronite に渡す写しも作り直す）
 const SAVE_EVERY: usize = 10;
 /// 取る欄の番号。欄を足したら上げる（小さい番号で覚えている作品は、次に取り直す）。
 /// 2：シリーズ・評価・年齢区分・作品の形式（4.13.0〜）

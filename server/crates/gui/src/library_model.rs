@@ -29,7 +29,7 @@ pub struct Saves {
     pub latest: Option<DateTime>,
 }
 
-/// Playnite の記録
+/// Heronite の記録
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Played {
     /// 自分で付けたプレイ状況の名前（なければ空）
@@ -85,9 +85,9 @@ pub struct Item {
     pub mark: String,
     pub memo: String,
     pub playing: bool,
-    /// Playnite の記録（プラグインを入れていなければ None）
-    pub playnite: Option<Played>,
-    /// Playnite で最後に遊んでから、LONG_AGO_DAYS 日以上たっている
+    /// Heronite の記録（拡張機能を入れていなければ None）
+    pub played: Option<Played>,
+    /// Heronite で最後に遊んでから、LONG_AGO_DAYS 日以上たっている
     pub long_ago: bool,
 }
 
@@ -106,17 +106,17 @@ pub fn date_of(s: &Option<String>) -> Option<DateTime> {
 
 impl Item {
     pub fn from_view(v: &ItemView, now: DateTime) -> Item {
-        let playnite = v.playnite.as_ref().map(|p| Played {
+        let played = v.played.as_ref().map(|p| Played {
             status: p.status.clone(),
             last: date_of(&p.last),
             seconds: p.seconds,
         });
         Item {
-            long_ago: playnite
+            long_ago: played
                 .as_ref()
                 .and_then(|p| p.last)
                 .is_some_and(|d| now.duration_since(d) >= SignedDuration::from_hours(24 * LONG_AGO_DAYS)),
-            playnite,
+            played,
             key: v.key.clone(),
             path: v.path.clone(),
             name: v.name.clone(),
@@ -254,7 +254,7 @@ pub fn save_text(s: &Saves, now: DateTime) -> String {
     }
 }
 
-/// Playnite の記録：「遊んだ日 11/30・12 時間」（今年でなければ「2025/2/1」）「まだ遊んでいない」
+/// Heronite の記録：「遊んだ日 11/30・12 時間」（今年でなければ「2025/2/1」）「まだ遊んでいない」
 pub fn played_text(p: &Played, now: DateTime) -> String {
     if p.never() {
         return "まだ遊んでいない".into();
@@ -331,33 +331,29 @@ pub fn cover_initial(title: &str) -> String {
     }
 }
 
-/// 印の絞り込みの値のうち、Playnite のプレイ状況のもの（後ろに名前が付く）
-const PLAYNITE_MARK: &str = "playnite:";
+/// 印の絞り込みの値のうち、Heronite の状態のもの（後ろに名前が付く）
+const STATUS_MARK: &str = "heronite:";
 
-/// 印の絞り込みの選択肢（値, 名前）：Ludifolio の印と、Playnite で付けたプレイ状況（今あるものだけ。名前の順）
+/// 印の絞り込みの選択肢（値, 名前）：Ludifolio の印と、Heronite で付けた状態（今あるものだけ。名前の順）
 pub fn mark_choices(d: &Data) -> Vec<(String, String)> {
     let mut out = vec![(String::new(), "すべての印".into()), ("none".into(), "印なし".into())];
     out.extend(d.marks.iter().cloned());
     let status: std::collections::BTreeSet<&str> = d
         .items
         .iter()
-        .filter_map(|i| i.playnite.as_ref())
+        .filter_map(|i| i.played.as_ref())
         .map(|p| p.status.as_str())
         .filter(|s| !s.is_empty())
         .collect();
-    out.extend(
-        status
-            .into_iter()
-            .map(|s| (format!("{PLAYNITE_MARK}{s}"), format!("Playnite：{s}"))),
-    );
+    out.extend(status.into_iter().map(|s| (format!("{STATUS_MARK}{s}"), format!("Heronite：{s}"))));
     out
 }
 
 fn mark_test(mark: &str, it: &Item) -> bool {
-    match (mark, mark.strip_prefix(PLAYNITE_MARK)) {
+    match (mark, mark.strip_prefix(STATUS_MARK)) {
         ("", _) => true,
         ("none", _) => it.mark.is_empty(),
-        (_, Some(status)) => it.playnite.as_ref().is_some_and(|p| p.status == status),
+        (_, Some(status)) => it.played.as_ref().is_some_and(|p| p.status == status),
         _ => it.mark == mark,
     }
 }
@@ -444,8 +440,8 @@ fn show_test(show: &str, it: &Item) -> bool {
         "nover" => it.version.is_empty(),
         "saves" => it.saves.is_some(),
         "outside" => it.outside,
-        // どちらも、Playnite の記録のあるものだけ
-        "unplayed" => it.playnite.as_ref().is_some_and(Played::never),
+        // どちらも、Heronite の記録のあるものだけ
+        "unplayed" => it.played.as_ref().is_some_and(Played::never),
         "longago" => it.long_ago,
         "archive" => it.is_archive,
         "missing" => !it.exists,
@@ -466,12 +462,6 @@ pub fn filter(items: &[Item], text: &str, show: &str, mark: &str) -> Vec<usize> 
         })
         .map(|(i, _)| i)
         .collect()
-}
-
-/// 鍵が key の行の番号（同じ番号のフォルダが 2 つあれば、両方）
-pub fn with_key(items: &[Item], key: &str) -> Vec<usize> {
-    let same = |it: &Item| it.key.to_lowercase() == key.to_lowercase();
-    items.iter().enumerate().filter(|(_, it)| same(it)).map(|(i, _)| i).collect()
 }
 
 /// 種類ごとの数（SHOWS の順）
@@ -524,7 +514,7 @@ pub fn sort(items: &[Item], rows: &mut [usize], key: &str) {
         "save" => Box::new(desc(|it| it.saves.as_ref().and_then(|s| s.latest))),
         // 片付けるものを探すため、長く遊んでいないものから。日のないものは後ろ
         "played" => Box::new(|a: &Item, b: &Item| {
-            let last = |x: &Item| x.playnite.as_ref().and_then(|p| p.last);
+            let last = |x: &Item| x.played.as_ref().and_then(|p| p.last);
             last(a)
                 .is_none()
                 .cmp(&last(b).is_none())
@@ -661,7 +651,7 @@ pub fn covers_text(r: &CoversTaken) -> (String, bool) {
         parts.push(format!("お店に表紙のない作品 {} 件は、次から飛ばします。", c.missing));
     }
     if let Some(i) = info {
-        parts.push(format!("Playnite に出す作品情報を {} 件取りました。", i.got));
+        parts.push(format!("Heronite に出す作品情報を {} 件取りました。", i.got));
         if i.missing > 0 {
             parts.push(format!("DLsite に見つからない作品 {} 件は、次から飛ばします。", i.missing));
         }
@@ -720,7 +710,7 @@ mod tests {
         assert!(!ok);
         assert_eq!(
             t,
-            "表紙を 2 件取りました。\nPlaynite に出す作品情報を 5 件取りました。\nDLsite に見つからない作品 1 件は、次から飛ばします。\n作品情報 3 件は取れませんでした（つながりません）。もう一度押すと取り直します。"
+            "表紙を 2 件取りました。\nHeronite に出す作品情報を 5 件取りました。\nDLsite に見つからない作品 1 件は、次から飛ばします。\n作品情報 3 件は取れませんでした（つながりません）。もう一度押すと取り直します。"
         );
     }
 
@@ -774,7 +764,7 @@ mod tests {
             memo: "途中".into(),
             exe: String::new(),
             playing: true,
-            playnite: Some(PlayedView {
+            played: Some(PlayedView {
                 status: "Beaten".into(),
                 last: Some("2026-05-01T10:00:00".into()),
                 seconds: 7300,
@@ -789,7 +779,7 @@ mod tests {
             cover: Some("C:\\x.jpg".into()),
             size: -1,
             playing: false,
-            playnite: None,
+            played: None,
             ..full.clone()
         };
         let mut v = LibraryView {
@@ -821,8 +811,8 @@ mod tests {
         );
         assert!(it.outside && !d.items[1].outside);
         assert!(it.playing);
-        // Playnite の記録
-        let p = it.playnite.as_ref().unwrap();
+        // Heronite の記録
+        let p = it.played.as_ref().unwrap();
         assert_eq!(played_text(p, now), "遊んだ日 5/1・2 時間");
         assert_eq!(played_text(p, at("2027-01-01T00:00:00")), "遊んだ日 2026/5/1・2 時間");
         assert_eq!(played_text(&Played::default(), now), "まだ遊んでいない");
@@ -832,10 +822,10 @@ mod tests {
             mark_choices(&d)[2..],
             [
                 ("later".to_string(), "あとで".to_string()),
-                ("playnite:Beaten".into(), "Playnite：Beaten".into())
+                ("heronite:Beaten".into(), "Heronite：Beaten".into())
             ]
         );
-        assert_eq!(filter(&d.items, "", "all", "playnite:Beaten"), vec![0]);
+        assert_eq!(filter(&d.items, "", "all", "heronite:Beaten"), vec![0]);
         assert_eq!(filter(&d.items, "", "longago", ""), vec![0]);
         assert_eq!(
             as_state(it),
@@ -1024,7 +1014,7 @@ mod tests {
         // 遊んだ日：古い順。日のないものは後ろ
         let mut items = items;
         for (i, last) in [(0, Some("2026-11-01T00:00:00")), (1, None), (2, Some("2026-02-01T00:00:00"))] {
-            items[i].playnite = Some(Played {
+            items[i].played = Some(Played {
                 last: last.map(at),
                 ..Played::default()
             });

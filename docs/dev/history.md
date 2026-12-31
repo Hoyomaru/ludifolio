@@ -157,10 +157,11 @@ Rust 版は、前の PowerShell 版と同じ答えになるように書き直し
 
 ## 7. Heronite の拡張機能を足す（2026-12-31）
 
-Heronite 2.6.0 で試して決めたことです。Playnite のプラグインは残し、見比べられるようにしました。
+Heronite 2.6.0 で試して決めたことです。4.14.0 では Playnite のプラグインも残し、5.0.0 でやめました（Playnite 10 は新しい機能がほとんど入らず、11 では作り直しが要る。手元の作品が主なので、見やすいほうへ移った）。プラグインのソースは、タグ v4.14.0 の `playnite/` にあります。
 
 - **なくなった作品は、Heronite から外さない**：`store.removeOwned` を番号で呼ぶと、同じ番号の作品が、そのあとの同期に二度と出なくなります（作り直しても戻りません）
 - **`coverUrl` に `https://ludifolio.invalid/…` を入れる**：空だと、設定をオフにしていても、作品名を外のサイトに送って表紙を探します。表紙そのものは `metadata.setArt` で渡します
 - **変わったことは Ludifolio から知らせる**：拡張機能はファイルを見張れません。`heronite://ext/ludifolio/sync` を、動いている Heronite の exe に渡します（動いていなければ何もしない）。受ける側の `activation` は `"uri"` です（`"event:uri"` では届かない）
 - **並べた直後は、情報と表紙を送り直すことがある**：`store.sync` のすぐあとは、まだ「ライブラリにない」と断られます
-- **遊んだ時間は、Heronite から Ludifolio へは戻していない**：まだ作っていないだけです。今は読むだけの権限で、書くには `access = "read-write"` を足します（入れるときの確認にも出ます）
+- **Heronite の記録は、書くたびに新しいファイルにする**：頼まれずに動いている拡張機能は、すでにあるファイルを上書きできません（「overwriting an existing file」で断られる）。新しく作るのはかまわないので、`data\heronite-played\<時刻>.json` に足し、Ludifolio がいちばん新しいものを読んで、古いものを消します
+- **遊び終わったことは `games.changed` で知る**：`changed` に `playtime`・`status` が入ります。`session.recorded` は、起動を見張る権限が別に要るので使っていません

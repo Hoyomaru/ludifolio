@@ -1,7 +1,7 @@
-// Playnite と Heronite に渡すライブラリの写し（data\playnite.json）の中身。読むのは Playnite のプラグイン（playnite\）と Heronite の拡張機能（heronite\）。
-// 形を変えるときは、読む所（playnite\Catalog.cs・heronite\main.js）も同じ PR で直す。前のプラグインで読めなくなる変え方なら FORMAT を上げる。
-// いつ書くかは crates/app の playnite.rs にある。
-// 逆向きに、プラグインが書く Playnite の記録（data\playnite-played.json。プレイ状況・遊んだ日と時間）を読む所も、ここに置く
+// Heronite に渡すライブラリの写し（data\heronite.json）の中身。読むのは Heronite の拡張機能（heronite\main.js）。
+// 形を変えるときは、拡張機能も同じ PR で直す。前の拡張機能で読めなくなる変え方なら FORMAT を上げる。
+// いつ書くかは crates/app の heronite にある。
+// 逆向きに、拡張機能が書く Heronite の記録（data\heronite-played\。状態・遊んだ日と時間）を読む所も、ここに置く
 
 use crate::covers::cover_key;
 use crate::dedupe::compare_work_version;
@@ -11,28 +11,22 @@ use crate::title::{ci_eq, ci_key};
 use crate::work_info::WorkInfos;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// 形の番号。プラグインは、知っている番号より大きければ読まずに知らせる
+/// 形の番号。拡張機能は、知っている番号より大きければ読まずに知らせる
 pub const FORMAT: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Export {
     pub format: u32,
-    /// Ludifolio の exe（Playnite のメニューから開くため）
-    pub ludifolio: String,
-    /// その exe が -Work（この作品を出して開く）を受けるか（4.8.0〜。前の exe に渡すと、知らない引数として止まる）
-    pub open_work: bool,
-    /// ゲームが終わったら、その exe を -BackupSaves（作品のセーブを退避して終わる）で呼んでほしいか（4.9.0〜。設定で切ってあれば false）
-    pub auto_saves: bool,
     pub games: Vec<Game>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Game {
-    /// 作品の鍵（番号。なければパス）。Playnite の GameId にする
+    /// 作品の鍵（番号。なければパス）。Heronite の storeGameId にする
     pub id: String,
     pub title: String,
     pub version: String,
@@ -40,9 +34,9 @@ pub struct Game {
     pub path: String,
     /// フォルダが今あるか（USB メモリを抜いているときなどは false）
     pub installed: bool,
-    /// 起動する exe（作品のフォルダからの相対パス）。2 つ以上あれば、Playnite で起動のときに選ぶ。Ludifolio で選んであれば、それだけ
+    /// 起動する exe（作品のフォルダからの相対パス）。2 つ以上あれば、拡張機能が 1 つを選ぶ。Ludifolio で選んであれば、それだけ
     pub exes: Vec<String>,
-    /// 表紙のファイル（data からの相対パス。なければ空）と、取った日時（変わったら Playnite の表紙も入れ替える）
+    /// 表紙のファイル（data からの相対パス。なければ空）と、取った日時（変わったら Heronite の表紙も入れ替える）
     pub cover: String,
     pub cover_at: String,
     /// お店の名前（番号がわからなければ空）
@@ -50,7 +44,7 @@ pub struct Game {
     pub links: Vec<Link>,
     /// AS に新しい版がある
     pub update: bool,
-    /// 日付から見て、新しい版があるかもしれない（更新の画面の「新しい版かもしれないもの」「DLsite に、もっと新しい版が出ているもの」。4.13.0〜）
+    /// 日付から見て、新しい版があるかもしれない（更新の画面の「新しい版かもしれないもの」「DLsite に、もっと新しい版が出ているもの」）
     pub maybe_update: bool,
     /// 翻訳・パッチがある
     pub translated: bool,
@@ -65,7 +59,7 @@ pub struct Game {
     pub intro: String,
     /// 背景の画像のファイル（data からの相対パス）
     pub background: String,
-    /// シリーズの名前。ここから kind までは 4.13.0〜
+    /// シリーズの名前
     pub series: String,
     /// 買った人の評価（100 点満点。まだなければ 0）
     pub score: u32,
@@ -85,7 +79,7 @@ pub struct Link {
 }
 
 /// ライブラリの行から作る。maybe は、日付から見て新しい版があるかもしれない作品の番号（ci_key の形）。アーカイブは起動できないので出さない。exe はまだ（ディスクを見るので fill_exes で）。
-/// 同じ番号のフォルダが 2 つ以上あれば、フォルダがあるもの・新しい版・あとで変わったものの順に 1 つを選ぶ（Playnite は番号ごとに 1 つ）
+/// 同じ番号のフォルダが 2 つ以上あれば、フォルダがあるもの・新しい版・あとで変わったものの順に 1 つを選ぶ（Heronite は番号ごとに 1 つ）
 pub fn games(items: &[ItemView], infos: &WorkInfos, maybe: &HashSet<String>) -> Vec<Game> {
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut picked: Vec<&ItemView> = Vec::new();
@@ -182,18 +176,18 @@ fn choose_exes(list: Vec<String>, saved: &str) -> Vec<String> {
     }
 }
 
-// ---------- Playnite の記録 ----------
+// ---------- Heronite の記録 ----------
 
-/// 読める形の番号（playnite-played.json。書くのは playnite\Played.cs）
+/// 読める形の番号（書くのは heronite\main.js の writeBack）
 const PLAYED_FORMAT: u32 = 1;
 
-/// Playnite の記録の、作品 1 つ
+/// Heronite の記録の、作品 1 つ
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Played {
-    /// 作品の鍵（playnite.json の id）
+    /// 作品の鍵（heronite.json の id）
     pub id: String,
-    /// 自分で付けたプレイ状況の名前（Playnite で自由に変えられる。はじめのまま・遊ぶと自動で付くものは空）
+    /// 自分で付けた状態の名前（Heronite で自由に足せる。はじめのまま・遊ぶと自動で付くものは空）
     pub status: String,
     /// 最後に遊んだ日時（2026-12-01T21:05:00 の形。まだなら空）
     pub last: String,
@@ -211,22 +205,53 @@ impl PlayedWorks {
     }
 }
 
-/// playnite-played.json を読む。ない・読めない・形が新しすぎるときは空（書くのは Playnite のほうなので、直さない）
-pub fn read_played(path: &Path) -> PlayedWorks {
+/// 記録を 1 つ読む。読めない・形が新しすぎるときは None
+fn read_one(path: &Path) -> Option<PlayedWorks> {
     #[derive(Default, Deserialize)]
     #[serde(default)]
     struct File {
         format: u32,
         games: Vec<Played>,
     }
-    let f: File = crate::settings::read_json(path)
-        .ok()
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
-    if f.format != PLAYED_FORMAT {
-        return PlayedWorks::default();
+    let f: File = serde_json::from_value(crate::settings::read_json(path).ok()?).ok()?;
+    (f.format == PLAYED_FORMAT).then(|| PlayedWorks(f.games.into_iter().map(|g| (ci_key(&g.id), g)).collect()))
+}
+
+/// 記録のファイル（新しい順）。名前は、書いた時刻（1970 年からのミリ秒）.json。
+/// Heronite は、裏で動いている拡張機能に上書きをさせないので、書くたびに新しいファイルが増える
+fn played_files(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<(u64, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .filter_map(|p| Some((p.file_stem()?.to_str()?.parse().ok()?, p)))
+        .collect();
+    files.sort_by(|a, b| b.cmp(a));
+    files.into_iter().map(|(_, p)| p).collect()
+}
+
+/// いちばん新しい、読める記録。before は 4.x の Playnite のプラグインが書いたもの（Heronite の記録がまだなければ、これを使う）
+pub fn read_played(dir: &Path, before: &Path) -> PlayedWorks {
+    played_files(dir)
+        .iter()
+        .find_map(|p| read_one(p))
+        .or_else(|| read_one(before))
+        .unwrap_or_default()
+}
+
+/// 読める記録より古いものを消す（書いている途中かもしれない、もっと新しいものは残す）
+pub fn drop_old_played(dir: &Path) {
+    let files = played_files(dir);
+    if files.len() < 2 {
+        return;
     }
-    PlayedWorks(f.games.into_iter().map(|g| (ci_key(&g.id), g)).collect())
+    if let Some(i) = files.iter().position(|p| read_one(p).is_some()) {
+        for p in &files[i + 1..] {
+            let _ = std::fs::remove_file(p);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -256,15 +281,15 @@ mod tests {
             memo: String::new(),
             exe: String::new(),
             playing: false,
-            playnite: None,
+            played: None,
         }
     }
 
     #[test]
     fn reads_what_the_plugin_writes() {
-        // It: プラグインのテストが書く形と比べる見本（playnite\tests\played.json）を読める
-        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../playnite/tests/played.json");
-        let p = read_played(&sample);
+        // It: 拡張機能のテストが書く形と比べる見本（tests\heronite\played.json）を読める
+        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/heronite/played.json");
+        let p = read_one(&sample).unwrap();
         assert_eq!(
             p.get("rj01000060"),
             Some(&Played {
@@ -277,25 +302,43 @@ mod tests {
         let garden = p.get(r"path:C:\ゲーム\番号のない庭").unwrap();
         assert_eq!((garden.status.as_str(), garden.last.as_str(), garden.seconds), ("", "", 0));
         assert_eq!(p.get("RJ01000099"), None);
-        // ない・壊れている・新しすぎるときは、記録がないとみなす（ファイルはそのまま）
-        let d = crate::testutil::temp_dir("playnite-played");
-        let f = d.join("played.json");
-        assert_eq!(read_played(&f).get("RJ01"), None);
-        for text in [
-            "",
-            "{",
-            "[]",
-            r#"{"format":2,"games":[{"id":"RJ01"}]}"#,
-            r#"{"format":1,"games":5}"#,
-        ] {
-            std::fs::write(&f, text).unwrap();
-            assert_eq!(read_played(&f).get("RJ01"), None, "{text}");
-        }
-        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
     }
 
     #[test]
-    fn maps_what_playnite_shows() {
+    fn newest_readable_record_wins() {
+        let t = crate::testutil::temp_dir("heronite-played");
+        let (dir, before) = (t.join("heronite-played"), t.join("playnite-played.json"));
+        let status = |s: &str| format!(r#"{{"format":1,"games":[{{"id":"RJ01","status":"{s}"}}]}}"#);
+        let now = || read_played(&dir, &before).get("RJ01").map(|p| p.status.clone());
+        // It: まだなければ、Playnite のプラグインが書いたものを使う
+        assert_eq!(now(), None);
+        std::fs::write(&before, status("前の記録")).unwrap();
+        assert_eq!(now().as_deref(), Some("前の記録"));
+        // It: 数の大きいもの（あとで書いたもの）を使う。読めないものは飛ばす
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        put("999.json", &status("古い"));
+        put("1000.json", &status("新しい"));
+        for (name, text) in [
+            ("1001.json", ""),
+            ("1002.json", "{"),
+            ("1003.json", "[]"),
+            ("1004.json", r#"{"format":2,"games":[{"id":"RJ01"}]}"#),
+            ("1005.json", r#"{"format":1,"games":5}"#),
+            ("メモ.json", "{}"),
+        ] {
+            put(name, text);
+        }
+        assert_eq!(now().as_deref(), Some("新しい"));
+        // It: 消すのは、読める記録より古いものだけ
+        drop_old_played(&dir);
+        assert!(!dir.join("999.json").exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 7);
+        assert_eq!(now().as_deref(), Some("新しい"));
+    }
+
+    #[test]
+    fn maps_what_heronite_shows() {
         let mut it = item("RJ01000060", "1.0");
         it.cover = Some("/covers/RJ01000060.jpg?v=2026-12-01T10%3A00%3A00".into());
         it.as_info = Some(AsView {
@@ -359,8 +402,8 @@ mod tests {
     }
 
     #[test]
-    fn plugin_reads_the_same_shape() {
-        // It: 書く形が、プラグインのテストが読む見本（playnite\tests\sample.json）と同じ
+    fn extension_reads_the_same_shape() {
+        // It: 書く形が、拡張機能のテストが読む見本（tests\heronite\sample.json）と同じ
         let house = Game {
             id: "RJ01000060".into(),
             title: "架空の館".into(),
@@ -400,12 +443,9 @@ mod tests {
         };
         let e = Export {
             format: FORMAT,
-            ludifolio: r"C:\ludifolio\Ludifolio.exe".into(),
-            open_work: true,
-            auto_saves: true,
             games: vec![house, garden],
         };
-        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../playnite/tests/sample.json");
+        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/heronite/sample.json");
         let sample = std::fs::read_to_string(sample).unwrap().replace("\r\n", "\n");
         assert_eq!(serde_json::to_string_pretty(&e).unwrap(), sample.trim_end());
     }

@@ -69,8 +69,6 @@ pub struct LibraryPage {
     /// 印の絞り込み（""：すべて、"none"：印なし、ほかは印の値）
     mark: String,
     mark_values: Vec<String>,
-    /// この作品（key）だけを出しているとき（Playnite の「Ludifolio で開く」）。探す・絞り込むを使うと外れる
-    only: Option<String>,
     view: View,
     /// カードの 1 段の数（描くときに窓の幅から決める）
     cols: usize,
@@ -138,7 +136,7 @@ impl LibraryPage {
         let sort_select = cx.new(|cx| SelectState::new(labels(m::SORTS), Some(IndexPath::new(0)), window, cx));
         let arrivals = cx.new(|cx| ArrivalsPanel::new(api.clone(), window, cx));
         let subs = vec![
-            // ほか（Playnite など）で遊んで戻ってきたとき
+            // ほか（Heronite など）で遊んで戻ってきたとき
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.check_playing(window, cx);
@@ -180,7 +178,6 @@ impl LibraryPage {
             sort: 0,
             mark: String::new(),
             mark_values: Vec::new(),
-            only: None,
             view: View::Table,
             cols: 3,
             selected: None,
@@ -247,7 +244,6 @@ impl LibraryPage {
                         } else if !writing {
                             this.fill_note(window, cx);
                         }
-                        this.check_only();
                         this.build_mark_select(window, cx);
                         this.refresh_counts(window, cx);
                         this.update_rows(cx);
@@ -261,51 +257,10 @@ impl LibraryPage {
         .detach();
     }
 
-    /// この作品だけを出す（Playnite の「Ludifolio で開く」）
-    pub fn open_work(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.only = Some(key);
-        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
-        // まだ読んでいなければ、読み終わったときに出る。印・メモを書き換えている途中なら、読み直さない
-        if self.data.is_some() {
-            if !self.note_changed(cx) {
-                self.load(window, cx);
-            } else {
-                self.check_only();
-                self.update_rows(cx);
-            }
-        }
-    }
-
-    /// only の作品がライブラリになければ、知らせて全部を出す
-    fn check_only(&mut self) {
-        let Some(key) = &self.only else { return };
-        if self.data.as_ref().is_some_and(|d| m::with_key(&d.items, key).is_empty()) {
-            self.only = None;
-            self.status = Some((
-                "その作品は、ライブラリにありません。フォルダを動かしたあとなら、「集め直す」を押してください。".into(),
-                false,
-            ));
-        }
-    }
-
-    /// 「この作品だけを出しています」の帯
-    fn only_bar(&self, d: &Data, cx: &mut Context<Self>) -> Option<Div> {
-        let rows = m::with_key(&d.items, self.only.as_ref()?);
-        let title = &d.items[*rows.first()?].title;
-        Some(
-            ui::buttons().child(ui::help(format!("「{title}」だけを出しています。"))).child(
-                Button::new("only-clear")
-                    .label("すべての作品を出す")
-                    .small()
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh_rows(cx))),
-            ),
-        )
-    }
-
     fn build_mark_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = &self.data else { return };
         let (values, names): (Vec<String>, Vec<String>) = m::mark_choices(d).into_iter().unzip();
-        // 選んでいた Playnite のプレイ状況が、もうどの作品にも付いていなければ、すべてに戻す
+        // 選んでいた Heronite の状態が、もうどの作品にも付いていなければ、すべてに戻す
         let selected = values.iter().position(|v| *v == self.mark).unwrap_or_else(|| {
             self.mark.clear();
             0
@@ -338,9 +293,8 @@ impl LibraryPage {
         });
     }
 
-    /// 絞り込みや並べ方を変えたとき：並べ直して、先頭から見せる（1 つの作品だけを出していたら、やめる）
+    /// 絞り込みや並べ方を変えたとき：並べ直して、先頭から見せる
     fn refresh_rows(&mut self, cx: &mut Context<Self>) {
-        self.only = None;
         self.update_rows(cx);
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
@@ -349,10 +303,7 @@ impl LibraryPage {
     fn update_rows(&mut self, cx: &mut Context<Self>) {
         let Some(d) = &self.data else { return };
         let text = self.search.read(cx).value().to_string();
-        let mut rows = match &self.only {
-            Some(key) => m::with_key(&d.items, key),
-            None => m::filter(&d.items, &text, m::SHOWS[self.show].0, &self.mark),
-        };
+        let mut rows = m::filter(&d.items, &text, m::SHOWS[self.show].0, &self.mark);
         m::sort(&d.items, &mut rows, m::SORTS[self.sort].0);
         self.rows = Rc::new(rows);
         cx.notify();
@@ -1040,10 +991,10 @@ impl LibraryPage {
             .when(a.patch, |d| d.child(small("翻訳あり")))
             .when(!mark.is_empty(), |d| d.child(small(mark)))
             .children(
-                it.playnite
+                it.played
                     .as_ref()
                     .filter(|p| !p.status.is_empty())
-                    .map(|p| ui::faint(format!("Playnite：{}", p.status))),
+                    .map(|p| ui::faint(format!("Heronite：{}", p.status))),
             )
     }
 
@@ -1080,7 +1031,7 @@ impl LibraryPage {
 
     /// 遊んだ日と時間（まだ遊んでいなければ出さない）
     fn played(it: &Item, now: DateTime) -> Option<Div> {
-        let p = it.playnite.as_ref().filter(|p| !p.never())?;
+        let p = it.played.as_ref().filter(|p| !p.never())?;
         Some(Self::small_faint(m::played_text(p, now)))
     }
 
@@ -1660,7 +1611,6 @@ impl Render for LibraryPage {
         }
         root.children(Self::notes(d))
             .child(self.tools(cx))
-            .children(self.only_bar(d, cx))
             .child(self.list(d, cx))
             .when(self.job.is_some() || self.status.is_some(), |r| r.child(messages))
             .children(self.work_panel(cx))
@@ -1791,32 +1741,6 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn one_work_is_shown_until_narrowed(cx: &mut TestAppContext) {
-        let (_api, w, page) = page_with_games(cx, "gui-library-only");
-        collect(cx, w, &page);
-        // 絞り込みで隠れていても、その作品だけを出す（番号の大文字小文字は区別しない）
-        act(cx, w, &page, |p, window, cx| {
-            p.search.update(cx, |st, cx| st.set_value("庭", window, cx));
-            p.refresh_rows(cx);
-        });
-        assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
-        act(cx, w, &page, |p, window, cx| p.open_work("rj01000060".into(), window, cx));
-        assert_eq!(shown(cx, &page), vec![HOUSE.to_string()]);
-        // 絞り込みを使うと、ふだんの出し方に戻る
-        act(cx, w, &page, |p, _, cx| p.refresh_rows(cx));
-        assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
-        // 番号のない作品は、フォルダの鍵で
-        let garden = key_of(cx, &page, GARDEN);
-        assert!(garden.starts_with("path:"));
-        act(cx, w, &page, |p, window, cx| p.open_work(garden, window, cx));
-        assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
-        // ライブラリにない作品は、知らせて、全部の出し方に戻す
-        act(cx, w, &page, |p, window, cx| p.open_work("RJ01999999".into(), window, cx));
-        assert!(read(cx, &page, |p| p.only.is_none() && p.status.as_ref().is_some_and(|s| !s.1)));
-        assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
-    }
-
-    #[gpui_kit::test]
     fn collect_without_game_dirs_shows_the_error(cx: &mut TestAppContext) {
         let t = temp_dir("gui-library-nodirs");
         let api = api_with(&t, |_| {});
@@ -1883,10 +1807,10 @@ mod tests {
         assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
     }
 
-    /// Playnite で付けたプレイ状況で絞り込んで、片付ける作品を選べる
+    /// Heronite で付けた状態で絞り込んで、片付ける作品を選べる
     #[gpui_kit::test]
-    fn works_are_picked_by_playnite_status(cx: &mut TestAppContext) {
-        let (api, w, page) = page_with_games(cx, "gui-library-playnite");
+    fn works_are_picked_by_heronite_status(cx: &mut TestAppContext) {
+        let (api, w, page) = page_with_games(cx, "gui-library-heronite");
         collect(cx, w, &page);
         let choose = |cx: &mut TestAppContext, row: usize| {
             act(cx, w, &page, move |p, window, cx| {
@@ -1897,17 +1821,17 @@ mod tests {
                 });
             })
         };
-        // プラグインがまだ書いていなければ、Ludifolio の印だけ
+        // 拡張機能がまだ書いていなければ、Ludifolio の印だけ
         let marks = read(cx, &page, |p| p.mark_values.len());
         let key = key_of(cx, &page, HOUSE);
-        let played = api.app().paths.playnite_played.clone();
+        let played = api.app().paths.played.join("1.json");
         let game = format!(r#"{{"id":"{key}","status":"Beaten","last":"2020-01-02T03:04:05","seconds":60}}"#);
         write(&played, &format!(r#"{{"format":1,"games":[{game}]}}"#));
         act(cx, w, &page, |p, window, cx| p.reopen(window, cx));
         wait_until(cx, &page, |p| p.mark_values.len() == marks + 1);
 
         choose(cx, marks);
-        assert_eq!(read(cx, &page, |p| p.mark.clone()), "playnite:Beaten");
+        assert_eq!(read(cx, &page, |p| p.mark.clone()), "heronite:Beaten");
         assert_eq!(shown(cx, &page), vec![HOUSE.to_string()]);
         act(cx, w, &page, |p, window, cx| p.start_pick(window, cx));
         act(cx, w, &page, |p, _, cx| p.pick_shown(cx));

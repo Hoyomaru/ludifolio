@@ -6,6 +6,13 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [5.0.0] - 2026-12-31
+
+Playnite のプラグインをやめ、Heronite で遊んだ記録を Ludifolio で使えるようにした版です。
+
+- Playnite を使っているときは、入れる前に[Playnite から移る](docs/heronite.md#playnite-から移る)を読んでください
+- 拡張機能の版が 5.0.0 になります（中身は 4.12.1 と同じです）。4.5.0 以降から更新するときは、次に Ludifolio から AS や DLsite を開いたときに自動で新しくなります
+
 ### 変更
 
 - Heronite の拡張機能が 1.1.0 になります。Heronite で遊んだ時間・最後に遊んだ日・付けた状態が、Ludifolio のライブラリに出て、「作品を片付ける…」の絞り込みと並べ替えに使えます。4.14.0 の拡張機能から新しくしたときは、Ctrl+K の「Ludifolio：フォルダを選ぶ」で、もう一度フォルダを選んでください
@@ -450,7 +457,8 @@ Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.14.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.14.0...v5.0.0
 [4.14.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.13.0...v4.14.0
 [4.13.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.12.2...v4.13.0
 [4.12.2]: https://github.com/Hoyomaru/ludifolio/compare/v4.12.1...v4.12.2

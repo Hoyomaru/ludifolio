@@ -1,5 +1,5 @@
-// Playnite に渡すライブラリの写し（data\playnite.json）の中身。読むのは Playnite のプラグイン（playnite\）。
-// 形を変えるときは、プラグインの読む所（playnite\Catalog.cs）も同じ PR で直す。前のプラグインで読めなくなる変え方なら FORMAT を上げる。
+// Playnite と Heronite に渡すライブラリの写し（data\playnite.json）の中身。読むのは Playnite のプラグイン（playnite\）と Heronite の拡張機能（heronite\）。
+// 形を変えるときは、読む所（playnite\Catalog.cs・heronite\main.js）も同じ PR で直す。前のプラグインで読めなくなる変え方なら FORMAT を上げる。
 // いつ書くかは crates/app の playnite.rs にある。
 // 逆向きに、プラグインが書く Playnite の記録（data\playnite-played.json。プレイ状況・遊んだ日と時間）を読む所も、ここに置く
 

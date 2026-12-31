@@ -7,6 +7,7 @@ pub mod bookmark_tools;
 pub mod changes;
 pub mod check;
 pub mod dlsite_news;
+pub mod heronite;
 pub mod import;
 pub mod library;
 pub mod old_data;

@@ -11,7 +11,7 @@
 | `library.json` | ライブラリの目録 |
 | `library-notes.json` | 印・メモ・起動する exe |
 | `covers` | 表紙と、設定で選んだときは、[Playnite に出す作品情報](playnite.md#サークルジャンル発売日説明背景も出す)（`info.json`）と背景の画像 |
-| `playnite.json` | [Playnite のプラグイン](playnite.md)に渡す、ライブラリの写し。消しても、次に Ludifolio を開くと作り直します |
+| `playnite.json` | [Playnite のプラグイン](playnite.md)と [Heronite の拡張機能](heronite.md)に渡す、ライブラリの写し。消しても、次に Ludifolio を開くと作り直します |
 | `playnite-played.json` | Playnite のプラグインが書く、[Playnite の記録](playnite.md#playnite-の記録で片付ける)（プレイ状況・遊んだ日と時間）。消しても、次に Playnite を開くと作り直します |
 | `as-results.json` | 前回の AS の結果と、集めた持っている作品（「同じ版だった」の印も） |
 | `dlsite-updates.json` | [DLsite の更新を自動で調べる](update.md#dlsite-の更新を自動で調べる)ときの、作品ごとのいちばん新しい更新の日と版。消しても、また調べます |
@@ -41,6 +41,8 @@
 | DLsite（拡張機能） | AS で見つかった版や、手元のものと比べるとき | 作品の番号（更新情報を読みます） |
 | DLsite | 設定で「DLsite の更新情報を自動で調べる」を選んだとき。Ludifolio を開いている間に、同じ作品は 7 日に 1 回 | 作品の番号 |
 | GitHub（`api.github.com`） | 新しい版のお知らせで「確かめる」と答えたとき。7 日に 1 回まで | 最新の Release を尋ねる要求だけ（作品・フォルダ・設定のことは送りません） |
+
+Heronite で遊ぶときは、Heronite が作品名を外のサイトに送ることがあります（[先に変えておく設定](heronite.md#先に変えておく設定)）。
 
 - 新しい版のお知らせは、初めて開いたときに、確かめてよいかを尋ねます。新しい版があっても知らせるだけで、入れ替えはしません。「設定」の「新しい版のお知らせ」で、いつでも変えられ、「今すぐ確かめる」もできます
 - 表紙は Ludifolio が取って `data` フォルダに置き、窓はそこから描きます（窓が DLsite やほかのお店に直接つながることはありません）

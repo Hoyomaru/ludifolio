@@ -74,7 +74,7 @@ jobs:
       - name: 拡張機能のテスト（Vitest。extension/tests）
         working-directory: extension
         run: npm test
-      - name: 手元の片付けのテスト（node --test。tests/）
+      - name: 手元の片付けと Heronite の拡張機能のテスト（node --test。tests/）
         run: node --test "tests/*.test.js"
       - name: JavaScript・TypeScript の lint（Biome。設定は biome.json。根には package.json を作らず、版を固定して npx で動かす）
         run: npx --yes @biomejs/biome@2.6.11 lint

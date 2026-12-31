@@ -1,0 +1,37 @@
+# Ludifolio のライブラリを Heronite に並べる拡張機能。変えたら version を上げる（Ludifolio の版とは別）。
+# id と [library] の store は変えない（変えると、もう並んでいる作品が、この拡張機能のものでなくなる）
+api = 1
+id = "ludifolio"
+name = "Ludifolio"
+version = "1.0.0"
+author = "Hoyomaru"
+license = "MIT"
+homepage = "https://github.com/Hoyomaru/ludifolio"
+description = "Ludifolio のライブラリの作品を、表紙つきで並べます。"
+main = "main.js"
+
+[activation]
+on = ["startup", "uri"]
+
+[library]
+store = "ludifolio"
+name = "Ludifolio"
+playtime = "raise"
+
+[permissions.library]
+read = ["games"]
+write = ["metadata", "art", "categories"]
+store = true
+
+[permissions.files]
+pick = [{ id = "data", kind = "folder", access = "read", purpose = "Ludifolio が書いた作品の一覧と表紙を読む（Ludifolio のフォルダか、その中の data）" }]
+
+[permissions.background]
+every = "15m"
+
+[contributes]
+uri = true
+commands = [
+  { id = "choose", label = "Ludifolio：フォルダを選ぶ" },
+  { id = "sync", label = "Ludifolio：今すぐ合わせる" },
+]

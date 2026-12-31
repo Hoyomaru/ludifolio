@@ -6,7 +6,7 @@
 // 待たずに打ち切ると、消している途中で止まり、記録や links.json が書かれないことがある
 
 use crate::server::App;
-use crate::{dlsite_news, playnite, updates};
+use crate::{dlsite_news, heronite, updates};
 use std::time::{Duration, Instant};
 
 /// 見張る間の 200 ミリ秒ごとの間隔
@@ -27,7 +27,7 @@ impl Default for Watch {
 }
 
 impl Watch {
-    /// 毎回の見張り：裏の処理の後始末・AS の途中の結果・DLsite の更新情報・Playnite に渡す写し・遊んでいるゲーム（終わったらセーブを退避）・（窓を開かないとき）合図が途絶えたか
+    /// 毎回の見張り：裏の処理の後始末・AS の途中の結果・DLsite の更新情報・Heronite に渡す写し・遊んでいるゲーム（終わったらセーブを退避）・（窓を開かないとき）合図が途絶えたか
     pub fn tick(&mut self, app: &App) {
         // 操作が動いている間は待たずに次の回にする（後始末は操作の入口でも行う）
         if let Ok(_g) = app.serial.try_lock() {
@@ -36,8 +36,8 @@ impl Watch {
             updates::save_pending_logged(app, false);
             // 設定で選んであれば、DLsite の更新情報を尋ねる
             dlsite_news::tick(app);
-            // ライブラリが変わっていれば、Playnite に渡す写しも書き直す
-            playnite::tick(app);
+            // ライブラリが変わっていれば、Heronite に渡す写しも書き直す
+            heronite::tick(app);
             // 遊んでいるゲームを PlayPollSeconds ごとに確かめる
             let due = {
                 let ps = app.play();
@@ -100,7 +100,7 @@ pub fn finish(app: &App) {
     }
     let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
     updates::save_pending_logged(app, true);
-    playnite::finish(app);
+    heronite::finish(app);
     // 当てずに終えたパッチの、展開したものを片付ける
     crate::import::discard_patch(app);
 }

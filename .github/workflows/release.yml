@@ -1,14 +1,13 @@
 # タグ vX.Y.Z を push したら、Release を作る。順番は、下書きの Release を作る → ZIP を付ける → 公開する。
-# ZIP は使う人に要る物だけ（Ludifolio.exe・extension・playnite・heronite・docs（docs/dev は除く）・README・CHANGELOG・LICENSE・THIRD-PARTY-LICENSES.html）。
+# ZIP は使う人に要る物だけ（Ludifolio.exe・extension・heronite・docs（docs/dev は除く）・README・CHANGELOG・LICENSE・THIRD-PARTY-LICENSES.html）。
 # extension は、WXT で組み立てた物（extension/.output/chrome-mv3 の中身）を入れる。元のファイル（extension/ の中）は入れない。
-# playnite は、組み立てたプラグインをまとめた Ludifolio.pext（Playnite で開くと入る。中身はただの ZIP）だけを入れる。
 # heronite は、拡張機能のフォルダをまとめた Ludifolio.heronite-ext（中身はただの ZIP）だけを入れる。
 # 開発の物（server・tests・tools など）は入れない。ソース一式は GitHub が自動で付ける「Source code」にある。
 # Release の説明は CHANGELOG.md のその版の欄から作る。欄がない・版が組み立てた manifest.json と違うときは止める。
 # 付け直したいときは、Actions の画面からタグを指定して動かす（同じ名前の ZIP は置き換える）。
 # ジョブは 4 つに分ける。
 # - exe：配る exe の組み立て。1 回の Release のほとんど（約 14 分）がこれなので、ほかの物はこれと並べて作る
-# - parts：ほかの物（ライセンスの一覧・拡張機能・Playnite のプラグイン・Release の説明）。版や CHANGELOG の食い違いも、exe を待たずにここで止まる
+# - parts：ほかの物（ライセンスの一覧・拡張機能・Heronite の拡張機能・Release の説明）。版や CHANGELOG の食い違いも、exe を待たずにここで止まる
 # - pack：exe と parts を ZIP にまとめる
 # - publish：公開。Release に書けるのはここだけで、pack が作った ZIP を付けるほかは何も動かさない
 # publish のほかは読み取りだけの権限で、依存のクレート・npm・外のアクションを動かす
@@ -93,12 +92,6 @@ jobs:
         run: |
           npm ci
           npm run build
-      # Playnite のプラグイン（playnite/bin/Release/net462。版は playnite/extension.yaml）
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: '10.0.x'
-      - name: Playnite のプラグインの組み立て
-        run: dotnet build playnite -c Release
       # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす
       - name: 版を確かめ、Release の説明を作り、ZIP に入れる物を集める
         shell: pwsh
@@ -122,10 +115,8 @@ jobs:
           Copy-Item server/target/THIRD-PARTY-LICENSES.html parts/
           # 「.」で始まるフォルダ（.output）のままだと upload-artifact が送らないので、写してから渡す
           Copy-Item $extDir parts/extension -Recurse
-          # Playnite のプラグイン（Toolbox.exe pack と同じ形：ファイルを根に置いた ZIP）
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path playnite/bin/Release/net462).Path, (Join-Path $PWD 'parts/Ludifolio.pext'))
           # Heronite の拡張機能（ファイルを根に置いた ZIP）
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
           [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path heronite).Path, (Join-Path $PWD 'parts/Ludifolio.heronite-ext'))
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -173,7 +164,6 @@ jobs:
               $rel = $f.FullName.Substring($extDir.Length + 1).Replace('\', '/')
               [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $f.FullName, "ludifolio/extension/$rel", 'Optimal')
             }
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Resolve-Path in/parts/Ludifolio.pext).Path, 'ludifolio/playnite/Ludifolio.pext', 'Optimal')
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Resolve-Path in/parts/Ludifolio.heronite-ext).Path, 'ludifolio/heronite/Ludifolio.heronite-ext', 'Optimal')
           } finally { $z.Dispose() }
           # 同じ中身を、版の入らない名前でも付ける（README から releases/latest/download/Ludifolio-windows-x64.zip で取れる）

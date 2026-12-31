@@ -3,15 +3,15 @@
 api = 1
 id = "ludifolio"
 name = "Ludifolio"
-version = "1.0.0"
+version = "1.1.0"
 author = "Hoyomaru"
 license = "MIT"
 homepage = "https://github.com/Hoyomaru/ludifolio"
-description = "Ludifolio のライブラリの作品を、表紙つきで並べます。"
+description = "Ludifolio のライブラリの作品を、表紙つきで並べます。遊んだ時間と状態は、Ludifolio の「片付ける」で使えます。"
 main = "main.js"
 
 [activation]
-on = ["startup", "uri"]
+on = ["startup", "uri", "event:games.changed"]
 
 [library]
 store = "ludifolio"
@@ -19,12 +19,12 @@ name = "Ludifolio"
 playtime = "raise"
 
 [permissions.library]
-read = ["games"]
-write = ["metadata", "art", "categories"]
+read = ["games", "playtime", "activity"]
+write = ["metadata", "art", "categories", "status"]
 store = true
 
 [permissions.files]
-pick = [{ id = "data", kind = "folder", access = "read", purpose = "Ludifolio が書いた作品の一覧と表紙を読む（Ludifolio のフォルダか、その中の data）" }]
+pick = [{ id = "data", kind = "folder", access = "read-write", purpose = "作品の一覧と表紙を読み、遊んだ時間と状態を書く（Ludifolio のフォルダか、その中の data）" }]
 
 [permissions.background]
 every = "15m"

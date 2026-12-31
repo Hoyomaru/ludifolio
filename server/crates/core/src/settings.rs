@@ -27,8 +27,8 @@ pub struct Settings {
     pub threshold: f64,
     pub bookmark_folder: String,
     pub extension_ready: bool,
-    /// 表紙を取るときに、Playnite に出す作品情報（work_info.rs）も取る
-    pub playnite_info: bool,
+    /// 表紙を取るときに、Heronite に出す作品情報（work_info.rs）も取る
+    pub work_info: bool,
     /// 持っている作品の DLsite の更新情報を、自動で尋ねる（dlsite_news.rs）
     pub dlsite_news: bool,
     /// 遊び終わったら、セーブを自動で退避する（はじめはオン）
@@ -159,7 +159,8 @@ pub fn to_dto(raw: &Value) -> Result<Settings, ApiError> {
         threshold,
         bookmark_folder: get("BookmarkFolder").map(ps_string).unwrap_or_default(),
         extension_ready: get("ExtensionReady").is_some_and(truthy),
-        playnite_info: get("PlayniteInfo").is_some_and(truthy),
+        // 4.x までは PlayniteInfo という名前だった
+        work_info: get("WorkInfo").or_else(|| get("PlayniteInfo")).is_some_and(truthy),
         dlsite_news: get("DlsiteNews").is_some_and(truthy),
         auto_saves: get("AutoSaves").is_none_or(truthy),
     })
@@ -279,7 +280,7 @@ mod tests {
         assert_eq!((s.depth, s.threshold, s.extension_ready), (3, 0.6, true));
         assert_eq!(s.bookmark_folder, "");
         let d = to_dto(&Value::Null).unwrap();
-        assert_eq!((d.depth, d.threshold, d.sources.len(), d.playnite_info), (2, 0.6, 0, false));
+        assert_eq!((d.depth, d.threshold, d.sources.len(), d.work_info), (2, 0.6, 0, false));
         assert!(d.auto_saves);
     }
 

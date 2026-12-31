@@ -11,7 +11,6 @@ pub mod heronite;
 pub mod import;
 pub mod library;
 pub mod old_data;
-pub mod playnite;
 pub mod server;
 pub mod settings;
 pub mod shell;

@@ -328,7 +328,7 @@ pub fn start_new_work(app: &App, w: &NewWork, choice: NewWorkChoice) -> Result<J
     let no_recycle = app.args.no_recycle;
     let covers_dir = app.paths.covers.clone();
     let user_dirs = app.paths.user_dirs.clone();
-    let with_info = s.playnite_info;
+    let with_info = s.work_info;
     let fake_covers = library::fake_covers(app)?;
     app.jobs
         .start_for(

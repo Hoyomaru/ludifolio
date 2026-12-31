@@ -70,8 +70,7 @@ fn server_basics() {
 
     // It: 窓を開く 2 つ目（-NoBrowser なし）は、動いているほうに窓を前に出すよう頼んで（POST /api/show）、すぐ終わる
     srv.api("GET", "/api/ping", None);
-    // （作品を付けて頼んでも同じ）
-    let mut p3 = spawn(&args(&["-DataDir", &s(&data), "-Port", "18821", "-Work", "RJ01000060"]));
+    let mut p3 = spawn(&args(&["-DataDir", &s(&data), "-Port", "18821"]));
     assert!(wait_exit(&mut p3, 20));
     assert_eq!(p3.wait().unwrap().code(), Some(0));
     assert_eq!(srv.api("GET", "/api/ping", None)["shown"], 1);
@@ -214,26 +213,6 @@ fn stops_when_old_data_is_left() {
     // It: 今の名前の物がもうあれば、ふつうに始める
     std::fs::write(data.join("settings.json"), "{}").unwrap();
     let mut srv = Server::start(&data, 18824, 30, &[]);
-    kill(&mut srv.process);
-}
-
-#[test]
-fn backup_saves_and_exit() {
-    // Describe: 起動の引数 -BackupSaves（Playnite のプラグインが、ゲームが終わったときに呼ぶ）
-    // It: 待ち受けも窓もなしで、その作品のセーブを退避して終わる。動いている Ludifolio があっても待たない
-    let t = temp_dir("backupsaves");
-    let (data, work) = (t.join("data"), t.join("ゲーム").join("架空の遊び場 v1.0"));
-    std::fs::create_dir_all(work.join("save")).unwrap();
-    std::fs::write(work.join("Game.exe"), "x").unwrap();
-    std::fs::write(work.join("save").join("1.sav"), "x").unwrap();
-    let mut srv = Server::start(&data, 18825, 30, &[]);
-    let items = json!({ "Items": [{ "Path": s(&work), "Name": "架空の遊び場 v1.0" }] });
-    std::fs::write(data.join("library.json"), items.to_string()).unwrap();
-    let mut p = spawn(&args(&["-DataDir", &s(&data), "-BackupSaves", &s(&work)]));
-    assert!(wait_exit(&mut p, 30));
-    assert_eq!(p.wait().unwrap().code(), Some(0));
-    assert_eq!(std::fs::read_dir(data.join("save-backups")).unwrap().count(), 1);
-    assert_eq!(srv.api("GET", "/api/ping", None)["ok"], true);
     kill(&mut srv.process);
 }
 

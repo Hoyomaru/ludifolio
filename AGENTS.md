@@ -3,7 +3,7 @@
 AI のエージェント（Claude Code・Codex など）がこのリポジトリで作業するときの手引き。Claude Code は `CLAUDE.md` からこのファイルを読む。
 決まった作業の手順は `.agents/skills/`（版を出す・PR を出す・画面を写す）、人が AI に頼むときの例は `docs/dev/prompts.md` にある。
 
-Ludifolio は 2 つでできている（ほかに、作品を Playnite に並べるプラグインが `playnite/` に（C#）、Heronite に並べる拡張機能が `heronite/` に（JavaScript）ある）。
+Ludifolio は 2 つでできている（ほかに、作品をランチャーの Heronite に並べる拡張機能が `heronite/` にある。JavaScript）。
 
 - Windows のアプリ `Ludifolio.exe`（`server/`。Rust。画面は GPUI の窓で、HTTP は拡張機能などのための 3 本だけ受ける）
 - Edge の拡張機能「Ludifolio」（`extension/`。TypeScript。WXT で組み立てる。AS Patch Finder とブックマーク係）
@@ -19,7 +19,6 @@ cd extension && npm ci && cd ..   # 拡張機能の依存（最初と、package-
 node --test "tests/*.test.js"   # 手元の片付け（tools/clean.js）と Heronite の拡張機能（heronite/）のテスト
 npx --yes @biomejs/biome@2.6.11 lint   # JS の lint
 cd extension && npm test && npm run typecheck && npm run build && cd ..   # 拡張機能のテスト（Vitest。extension/tests）・型（TypeScript。strict）・組み立て（WXT。.output/chrome-mv3）
-dotnet build playnite -c Release && dotnet test playnite/tests   # Playnite のプラグイン（playnite/ か playnite.json の形を変えたとき。.NET SDK 10 以上）
 ```
 
 Rust 版のサーバー（`server/`）を変えたら、fmt・clippy と、直したクレートのテストを通す（`cargo nextest run --lib -E "package(ludifolio-gui)"`。回し方は CONTRIBUTING.md の「テスト」）。全体のテストは CI が回すので、手元では、起動・終わり方か、いくつものクレートにまたがる所を直したときだけ回す（`cargo nextest run`）。型のある操作と HTTP の 3 本（as-results・show・ping）は `server/crates/app/tests/`（exe を起動せず、画面と同じ操作や dispatch を直接呼ぶ）、exe そのものの動き（起動・二重起動・終わり方）は `server/crates/bin/tests/`（cargo が組み立てた exe をふだんと同じ形で起動する）。
@@ -46,7 +45,7 @@ Rust 版のサーバー（`server/`）を変えたら、fmt・clippy と、直�
 - PowerShell（`*.ps1`）と bat のファイルは足さない（`repo_files.rs` が落ちる）。手元の道具は Node（`tools/*.js`。テストは `tests/*.test.js`。拡張機能のテストは `extension/tests/` の Vitest）か Rust で書く。テストの作り物も `powershell.exe` を呼ばない（`cmd.exe` や Rust で書く）。
 - exe を起動するテスト（`server/crates/bin/tests/`）は、テストごとに別の port を使う（同じプロセスの中で同時に動く）。新しく足すときもほかと重ならない port にする（今は 18820〜18829）。
 - 裏の処理を足すときは、結果の型（`JobResult` を付けた struct。`camelCase`）を作り、`app.jobs.start_for::<型>` で始めて `JobId<型>` を返す。処理・後始末はその型を `into_value()` で返す。画面は `job::start_with` で型のまま受け取る（`v["名前"]` のように JSON を名前で読まない）。
-- `data\playnite.json` の形は、書く側（`server/crates/core/src/playnite.rs`）と読む側（`playnite/Catalog.cs`・`heronite/main.js`）を同じ PR で直す。逆向きの `data\playnite-played.json`（書くのは `playnite/Played.cs`、読むのは同じ `playnite.rs`）も同じ。プラグインの番号（`Id`）は変えない（使っている人の Playnite の作品が、このプラグインのものでなくなる）。
+- `data\heronite.json` の形は、書く側（`server/crates/core/src/heronite.rs`）と読む側（`heronite/main.js`）を同じ PR で直す。逆向きの `data\heronite-played\`（書くのは `main.js`、読むのは `heronite.rs`）も同じ。`heronite/extension.toml` の `id` と `store` は変えない（使っている人の Heronite の作品が、この拡張機能のものでなくなる）。`heronite/` を変えたら、その `version` を上げる。
 - 作品のフォルダを動かす・消す操作を足すときは、最後に `after_folder_changes`（`server/crates/app/src/changes.rs`）を呼ぶ。呼ばないと、ほかの画面に前の場所が残る。
 - テストにドライブ文字（`E:` など）を決め打ちしない（CI で落ちる）。
 - 個人のデータ（`.gitignore` に並んでいるもの：設定・ライブラリの目録・ブックマークの写し・セーブの退避など）はコミットしない。テストのデータは作り物（架空の作品名・番号）だけを使う。

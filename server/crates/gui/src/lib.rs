@@ -163,9 +163,8 @@ impl Shell {
                 let now = shown.app().life().show_requests;
                 if now != seen {
                     seen = now;
-                    let ok = this.update_in(cx, |this, window, cx| {
+                    let ok = this.update_in(cx, |_, window, _| {
                         window.activate_window();
-                        this.open_asked_work(window, cx);
                     });
                     if ok.is_err() {
                         break;
@@ -212,18 +211,7 @@ impl Shell {
             _subs: subs,
         };
         shell.load_version(true, window, cx);
-        shell.open_asked_work(window, cx);
         shell
-    }
-
-    /// 出してほしいと頼まれた作品（起動の引数 -Work か、2 つ目の起動の頼み）があれば、ライブラリでその作品だけを出す
-    fn open_asked_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(key) = self.api.app().life().show_work.take() else {
-            return;
-        };
-        self.page = "library";
-        self.library.update(cx, |p, cx| p.open_work(key, window, cx));
-        cx.notify();
     }
 
     /// 新しい版の知らせの状態を読み直す。first（起動したとき）は、「更新しました」を覚えて「見た」と書き、

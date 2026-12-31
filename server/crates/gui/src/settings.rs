@@ -633,23 +633,23 @@ impl SettingsPage {
             ))
     }
 
-    fn playnite_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
-        ui::section("Playnite")
+    fn heronite_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::section("Heronite")
             .child(ui::help(
-                "Playnite のプラグインを使うときだけの設定です。表紙を取るときに、サークル・ジャンル・発売日・説明・背景の画像・シリーズ・評価・年齢区分・形式も取ります。送るのは作品の番号だけです。1 作品に 2 秒ほど、画像は 1 枚 0.5 MB ほどです。",
+                "Heronite の拡張機能を使うときだけの設定です。表紙を取るときに、サークル・ジャンル・発売日・説明・背景の画像・シリーズ・評価・年齢区分・形式も取ります。送るのは作品の番号だけです。1 作品に 2 秒ほど、画像は 1 枚 0.5 MB ほどです。",
             ))
             .child(
-                Checkbox::new("playnite-info")
-                    .label("DLsite の作品の、Playnite に出す情報も取る")
-                    .checked(s.playnite_info)
-                    .on_click(cx.listener(|this, on: &bool, window, cx| this.set_playnite_info(*on, window, cx))),
+                Checkbox::new("work-info")
+                    .label("DLsite の作品の、Heronite に出す情報も取る")
+                    .checked(s.work_info)
+                    .on_click(cx.listener(|this, on: &bool, window, cx| this.set_work_info(*on, window, cx))),
             )
     }
 
     fn updates_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
         ui::section("更新")
             .child(ui::help(
-                "Ludifolio を開いている間に、持っている作品を 1 つずつ DLsite に尋ね、手元より新しい更新があれば「更新」の画面と Playnite に出します。同じ作品は 7 日に 1 回です。送るのは作品の番号だけです。",
+                "Ludifolio を開いている間に、持っている作品を 1 つずつ DLsite に尋ね、手元より新しい更新があれば「更新」の画面と Heronite に出します。同じ作品は 7 日に 1 回です。送るのは作品の番号だけです。",
             ))
             .child(
                 Checkbox::new("dlsite-news")
@@ -675,7 +675,7 @@ impl SettingsPage {
     fn saves_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
         ui::section("セーブ")
             .child(ui::help(
-                "Ludifolio の「起動」か Playnite から遊んだ作品だけです。1 作品につき新しい 10 個を残し、自動で退避したものだけを古いほうから消します。200 MB を超えるセーブは退避しません。",
+                "Ludifolio の「起動」から遊んだ作品と、Ludifolio を開いている間にほかから遊んだ作品だけです。1 作品につき新しい 10 個を残し、自動で退避したものだけを古いほうから消します。200 MB を超えるセーブは退避しません。",
             ))
             .child(
                 Checkbox::new("auto-saves")
@@ -698,7 +698,7 @@ impl SettingsPage {
         );
     }
 
-    fn set_playnite_info(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_work_info(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let text = if on {
             "保存しました。もう持っている作品の分は、ライブラリの「…」の「表紙を取る」を押すと取ります。"
         } else {
@@ -706,7 +706,7 @@ impl SettingsPage {
         };
         self.save(
             move |_| SettingsPatch {
-                playnite_info: Some(on),
+                work_info: Some(on),
                 ..Default::default()
             },
             text,
@@ -790,7 +790,7 @@ impl Render for SettingsPage {
                 .child(self.judge_section())
                 .child(self.updates_section(&s, cx))
                 .child(self.saves_section(&s, cx))
-                .child(self.playnite_section(&s, cx))
+                .child(self.heronite_section(&s, cx))
                 .child(self.version_section(cx)),
         );
         // 知らせは、下までスクロールしなくても見えるように、画面の下に置いたままにする
@@ -931,15 +931,15 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn playnite_info_is_off_until_chosen(cx: &mut TestAppContext) {
-        let d = temp_dir("gui-settings-playnite");
+    fn work_info_is_off_until_chosen(cx: &mut TestAppContext) {
+        let d = temp_dir("gui-settings-heronite");
         let api = api(&d);
         let (w, page) = open(cx, |window, cx| SettingsPage::new(api.clone(), window, cx));
-        assert!(!api.settings().unwrap().playnite_info);
+        assert!(!api.settings().unwrap().work_info);
         for on in [true, false] {
-            act(cx, w, &page, |p, window, cx| p.set_playnite_info(on, window, cx));
-            assert_eq!(api.settings().unwrap().playnite_info, on);
-            assert_eq!(read(cx, &page, |p| p.s.as_ref().unwrap().playnite_info), on);
+            act(cx, w, &page, |p, window, cx| p.set_work_info(on, window, cx));
+            assert_eq!(api.settings().unwrap().work_info, on);
+            assert_eq!(read(cx, &page, |p| p.s.as_ref().unwrap().work_info), on);
             assert!(status(cx, &page).is_some_and(|(_, ok)| ok));
         }
     }

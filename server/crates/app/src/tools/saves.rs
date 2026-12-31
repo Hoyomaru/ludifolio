@@ -6,7 +6,6 @@ use crate::fsx;
 use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::library::{library_key, read_catalog};
 use crate::owned::leaf;
-use crate::playtime;
 use crate::server::{ApiError, App, Paths};
 use crate::settings;
 use crate::title::ci_eq;
@@ -161,22 +160,6 @@ pub fn auto_backup(paths: &Paths, path: &str) -> bool {
         Err(JobError::Cancelled) => {}
     }
     false
-}
-
-/// 起動の引数 -BackupSaves（Playnite のプラグインが、ゲームが終わったときに呼ぶ）。窓も待ち受けもなしで退避する。
-/// 触るのは退避先と記録に新しいファイルを足すところだけなので、Ludifolio が動いていても困らない
-pub fn backup_after_play(paths: &Paths, path: &str) {
-    let path = path.trim_end_matches(SEP);
-    let known =
-        read_catalog(&paths.library).is_ok_and(|c| c.items.iter().any(|i| !i.is_archive && ci_eq(i.path.trim_end_matches(SEP), path)));
-    if !known {
-        return fsx::write_log(&paths.data_dir, &format!("ライブラリにない作品のセーブは退避しません：{path}"));
-    }
-    // まだ動いている（ランチャーだけが終わった）なら、書いている途中のセーブを写さない
-    let procs = platform::sys::process_snapshot().unwrap_or_default();
-    if playtime::works_running(&[path.to_string()], &procs).is_empty() {
-        auto_backup(paths, path);
-    }
 }
 
 /// 戻す前の下見（変えない）

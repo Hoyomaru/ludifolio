@@ -10,9 +10,10 @@
 | `links.json` | 照らし合わせで確かめた対応 |
 | `library.json` | ライブラリの目録 |
 | `library-notes.json` | 印・メモ・起動する exe |
-| `covers` | 表紙と、設定で選んだときは、[Playnite に出す作品情報](playnite.md#サークルジャンル発売日説明背景も出す)（`info.json`）と背景の画像 |
-| `playnite.json` | [Playnite のプラグイン](playnite.md)と [Heronite の拡張機能](heronite.md)に渡す、ライブラリの写し。消しても、次に Ludifolio を開くと作り直します |
-| `playnite-played.json` | Playnite のプラグインが書く、[Playnite の記録](playnite.md#playnite-の記録で片付ける)（プレイ状況・遊んだ日と時間）。消しても、次に Playnite を開くと作り直します |
+| `covers` | 表紙と、設定で選んだときは、[Heronite に出す作品情報](heronite.md#サークルジャンル発売日説明背景も出す)（`info.json`）と背景の画像 |
+| `heronite.json` | [Heronite の拡張機能](heronite.md)に渡す、ライブラリの写し。消しても、次に Ludifolio を開くと作り直します |
+| `heronite-played` | Heronite の拡張機能が書く、[Heronite の記録](heronite.md#heronite-の記録で片付ける)（状態・遊んだ日と時間）。古いものは Ludifolio が消します |
+| `playnite-played.json` | 4.x の Playnite のプラグインが書いた記録。[Heronite に移る](heronite.md#playnite-から移る)ときに使います。移り終わったら消してかまいません |
 | `as-results.json` | 前回の AS の結果と、集めた持っている作品（「同じ版だった」の印も） |
 | `dlsite-updates.json` | [DLsite の更新を自動で調べる](update.md#dlsite-の更新を自動で調べる)ときの、作品ごとのいちばん新しい更新の日と版。消しても、また調べます |
 | `dlsite-search-cache.json` | DLsite の検索結果 |
@@ -35,7 +36,7 @@
 
 | 送り先 | いつ | 送るもの |
 |---|---|---|
-| DLsite・作品のお店 | 作品名や表紙、Playnite に出す作品情報を取るとき | 作品の番号 |
+| DLsite・作品のお店 | 作品名や表紙、Heronite に出す作品情報を取るとき | 作品の番号 |
 | DLsite | 「フォルダ名」で RJ番号を探すとき（送る前に聞きます） | 検索する言葉（ゲームの中の作品名か、フォルダ名を整えたもの） |
 | AS（拡張機能） | AS のページで「開始」を押したとき | 作品の番号と、作品名で探すときは作品名の前のほう |
 | DLsite（拡張機能） | AS で見つかった版や、手元のものと比べるとき | 作品の番号（更新情報を読みます） |

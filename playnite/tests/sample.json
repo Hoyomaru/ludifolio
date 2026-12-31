@@ -33,7 +33,11 @@
       ],
       "released": "2026-12-01",
       "intro": "架空の館を歩く話。\n<鍵> は 3 つ & 扉は 1 つ",
-      "background": "covers/RJ01000060_bg.jpg"
+      "background": "covers/RJ01000060_bg.jpg",
+      "series": "架空の館シリーズ",
+      "score": 90,
+      "age": "全年齢",
+      "kind": "ロールプレイング"
     },
     {
       "id": "path:c:\\ゲーム\\番号のない庭",
@@ -53,7 +57,11 @@
       "genres": [],
       "released": "",
       "intro": "",
-      "background": ""
+      "background": "",
+      "series": "",
+      "score": 0,
+      "age": "",
+      "kind": ""
     }
   ]
 }

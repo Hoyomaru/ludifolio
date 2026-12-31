@@ -636,7 +636,7 @@ impl SettingsPage {
     fn playnite_section(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
         ui::section("Playnite")
             .child(ui::help(
-                "Playnite のプラグインを使うときだけの設定です。表紙を取るときに、サークル・ジャンル・発売日・説明・背景の画像も取ります。送るのは作品の番号だけです。1 作品に 2 秒ほど、画像は 1 枚 0.5 MB ほどです。",
+                "Playnite のプラグインを使うときだけの設定です。表紙を取るときに、サークル・ジャンル・発売日・説明・背景の画像・シリーズ・評価・年齢区分・形式も取ります。送るのは作品の番号だけです。1 作品に 2 秒ほど、画像は 1 枚 0.5 MB ほどです。",
             ))
             .child(
                 Checkbox::new("playnite-info")

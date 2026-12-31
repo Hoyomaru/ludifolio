@@ -2,6 +2,7 @@
 //   足す・場所を直す：GetGames（Playnite が GameId で照らし合わせ、新しいものを足し、前からあるものは場所と「導入済み」を直す）
 //   残りを合わせる：OnLibraryUpdated（版・タグ・大きさと、変わった作品名・表紙・リンク、空の欄に入れる作品情報。Playnite は 2 回目からは直さない）
 //   開いたままでも合わせる：Look（playnite.json が書き変わったら、足す・合わせるを自分でする。Playnite の更新を始める口はプラグインにない）
+//   「メタデータを取得」：GetMetadataDownloader（取り直したいときに、playnite.json の中身を渡す。ネットには出ない）
 //   起動：GetPlayActions（そのときの playnite.json から探すので、フォルダ名が変わった直後でも動く）
 //   遊び終わったら：OnGameStopped（Ludifolio の exe に、その作品のセーブの退避を頼む）
 //   Playnite の記録を渡す：WritePlayed（プレイ状況・遊んだ日と時間が変わったら、data\playnite-played.json に書く）
@@ -141,10 +142,14 @@ namespace Ludifolio.Playnite
                 InstallSize = g.Size >= 0 ? (ulong?)g.Size : null,
                 CoverImage = cover == null ? null : new MetadataFile(cover),
                 BackgroundImage = background == null ? null : new MetadataFile(background),
-                Developers = string.IsNullOrEmpty(g.Maker) ? null : Names(new[] { g.Maker }),
+                Developers = OneName(g.Maker),
                 Genres = Names(g.Genres ?? new List<string>()),
                 ReleaseDate = released == null ? (ReleaseDate?)null : new ReleaseDate(released.Value),
                 Description = g.IntroHtml(),
+                Series = OneName(g.Series),
+                CommunityScore = g.Score > 0 ? (int?)g.Score : null,
+                AgeRatings = OneName(g.Age),
+                Features = OneName(g.Kind),
                 Links = ToLinks(g),
                 Source = string.IsNullOrEmpty(g.Store) ? null : new MetadataNameProperty(g.Store),
                 Platforms = new HashSet<MetadataProperty> { new MetadataSpecProperty("pc_windows") },
@@ -154,6 +159,11 @@ namespace Ludifolio.Playnite
         private static HashSet<MetadataProperty> Names(IEnumerable<string> names)
         {
             return new HashSet<MetadataProperty>(names.Select(n => new MetadataNameProperty(n)));
+        }
+
+        private static HashSet<MetadataProperty> OneName(string name)
+        {
+            return string.IsNullOrEmpty(name) ? null : Names(new[] { name });
         }
 
         private static List<Link> ToLinks(CatalogGame g)
@@ -325,6 +335,26 @@ namespace Ludifolio.Playnite
                     changed = true;
                 }
             }
+            if (info.Contains(SyncedGame.InfoSeries) && IsEmpty(game.SeriesIds))
+            {
+                game.SeriesIds = new List<Guid> { db.Series.Add(now.Series).Id };
+                changed = true;
+            }
+            if (info.Contains(SyncedGame.InfoScore) && game.CommunityScore == null)
+            {
+                game.CommunityScore = now.Score;
+                changed = true;
+            }
+            if (info.Contains(SyncedGame.InfoAge) && IsEmpty(game.AgeRatingIds))
+            {
+                game.AgeRatingIds = new List<Guid> { db.AgeRatings.Add(now.Age).Id };
+                changed = true;
+            }
+            if (info.Contains(SyncedGame.InfoKind) && IsEmpty(game.FeatureIds))
+            {
+                game.FeatureIds = new List<Guid> { db.Features.Add(now.Kind).Id };
+                changed = true;
+            }
             return changed;
         }
 
@@ -364,6 +394,33 @@ namespace Ludifolio.Playnite
             }
             game.TagIds = ids;
             return true;
+        }
+
+        // ---------- メタデータを取得 ----------
+
+        /// <summary>Playnite の「メタデータを取得」の「公式ストア」。1 回の操作につき 1 つ作られる</summary>
+        public override LibraryMetadataProvider GetMetadataDownloader() => new Downloader(this);
+
+        private sealed class Downloader : LibraryMetadataProvider
+        {
+            private readonly Lazy<Tuple<string, Catalog>> read;
+
+            public Downloader(LudifolioPlugin plugin)
+            {
+                // まとめて取るときに、作品の数だけ読み直さない
+                read = new Lazy<Tuple<string, Catalog>>(() =>
+                {
+                    var c = plugin.ReadCatalog(out var file, out _);
+                    return Tuple.Create(file, c);
+                });
+            }
+
+            public override GameMetadata GetMetadata(Game game)
+            {
+                var g = read.Value.Item2?.Find(game.GameId);
+                // 作品がなければ、空のものを返す（欄は変わらない）
+                return g == null ? new GameMetadata() : ToMetadata(read.Value.Item1, g);
+            }
         }
 
         // ---------- 開いたままでも合わせる ----------

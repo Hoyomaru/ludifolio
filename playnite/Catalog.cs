@@ -147,7 +147,7 @@ namespace Ludifolio.Playnite
         [DataMember(Name = "size")]
         public long Size { get; set; }
 
-        /// <summary>サークルかブランド。ここから Background までは、Ludifolio の設定で「作品情報も取る」を選んだ作品だけ（ほかは空。4.7.0 の playnite.json にはない）</summary>
+        /// <summary>サークルかブランド。ここから Kind までは、Ludifolio の設定で「作品情報も取る」を選んだ作品だけ（ほかは空。4.7.0 の playnite.json にはない）</summary>
         [DataMember(Name = "maker")]
         public string Maker { get; set; }
 
@@ -165,6 +165,22 @@ namespace Ludifolio.Playnite
         /// <summary>背景の画像（playnite.json のあるフォルダからの相対パス）</summary>
         [DataMember(Name = "background")]
         public string Background { get; set; }
+
+        /// <summary>シリーズの名前。ここから Kind までは、4.12.2 までの playnite.json にはない（null と 0）</summary>
+        [DataMember(Name = "series")]
+        public string Series { get; set; }
+
+        /// <summary>買った人の評価（100 点満点。まだなければ 0）</summary>
+        [DataMember(Name = "score")]
+        public int Score { get; set; }
+
+        /// <summary>年齢区分（「全年齢」「R-15」「18禁」）</summary>
+        [DataMember(Name = "age")]
+        public string Age { get; set; }
+
+        /// <summary>作品の形式（「ロールプレイング」など）</summary>
+        [DataMember(Name = "kind")]
+        public string Kind { get; set; }
 
         /// <summary>発売日。なければ null</summary>
         public DateTime? ReleasedOn()

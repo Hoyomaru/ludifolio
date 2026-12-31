@@ -108,6 +108,7 @@ Ludifolio のライブラリを Heronite に並べる拡張機能です（JavaSc
 - テストは `tests/heronite.test.js`（Heronite の代わりに作り物を渡す。`tests/heronite/` の `sample.json` は一覧の、`played.json` は記録の見本で、Rust のテストも読み、形がずれたら落ちる）
 - 一覧に欄を足すのはかまいません（古い拡張機能は読み飛ばします）。前の拡張機能で読めなくなる変え方なら、`server/crates/core/src/heronite.rs` の `FORMAT` と `main.js` の `KNOWN_FORMAT` を上げます
 - Heronite は、頼まれずに動いている拡張機能に、ファイルの上書きをさせません。記録は、書いた時刻の名前の新しいファイルで足し、古いものは Ludifolio が消します
+- 新しい版は、ZIP の `heronite/index.json`（Heronite の「リスト」）で知らせます。Release のときに `tools/heronite-list.js` が作ります。版を上げないと知らせません。許可（`[permissions.*]`）を変えたら、`heronite.exe ext list <書き出すフォルダ> heronite --name Ludifolio` で作り直した説明に、`tools/heronite-list.js` の中を差し替えます（忘れるとテストが落ちます）
 - `id` と `[library]` の `store` は変えません。変えると、もう並んでいる作品が、この拡張機能のものでなくなります
 - `store.sync` の `coverUrl` を空にしません。空にすると、Heronite が作品名を外のサイトに送って表紙を探します
 - 拡張機能はファイルを見張れないので、写しを書き直したら Ludifolio（`server/crates/app/src/heronite/tell.rs`）が知らせます
@@ -144,6 +145,7 @@ Ludifolio のライブラリを Heronite に並べる拡張機能です（JavaSc
 | `biome.json` | JavaScript・TypeScript の lint の設定（書式は見ない） |
 | `tools/clean.js`・`tests/clean.test.js` | 手元の作業フォルダの片付け（[片付け](#片付け)）と、そのテスト |
 | `tests/heronite.test.js`・`tests/heronite/` | [Heronite の拡張機能](#heronite-の拡張機能heronite)のテスト |
+| `tools/heronite-list.js`・`tests/heronite-list.test.js` | Heronite の拡張機能の新しい版を知らせるリスト（`index.json`）を作る道具と、そのテスト |
 | `tools/make-icon.py` | `ludifolio.ico` と拡張機能のアイコンを作り直す（Python と Pillow が要る）。ロゴの形を変えたら、`logo.svg` とこのファイルの点を両方直す。`docs/favicon.ico` は `ludifolio.ico` の写し |
 
 ## 画面の決まり
@@ -311,7 +313,7 @@ push と PR で、`.github/workflows/ci.yml` が次を回します。**必須の
    - 下書きの Release を作り、説明は CHANGELOG のその版の欄にします（`docs/…` などのリンクは、そのタグの中を指すように直します）
    - ZIP を 2 つ付けてから公開します：`Ludifolio-X.Y.Z-windows-x64.zip` と、同じ中身の `Ludifolio-windows-x64.zip`（README から `releases/latest/download/` でいつも最新を取るため）
 
-ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです：`Ludifolio.exe`・`extension`（組み立てた物）・`heronite/Ludifolio.heronite-ext`（`heronite/` をまとめた物）・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`（`cargo about` で作る）。入れる物を変えるときは、`release.yml` の `pack` の `git archive` の行（拡張機能は、その下の `extension/` に入れる所）を直します。
+ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです：`Ludifolio.exe`・`extension`（組み立てた物）・`heronite/Ludifolio.heronite-ext`（`heronite/` をまとめた物）・`heronite/index.json`（その新しい版を知らせるリスト）・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`（`cargo about` で作る）。入れる物を変えるときは、`release.yml` の `pack` の `git archive` の行（拡張機能は、その下の `extension/` に入れる所）を直します。
 
 付け直したいときは、Actions の画面で「Release」をタグを指定して動かします（ZIP は置き換え、説明はそのまま）。`release.yml` を変えたときは、`dry_run` にチェックを付けて動かすと、組み立てだけを試せます。
 
